@@ -106,9 +106,11 @@ verify.py     re-reads each part with stream-unzip and checks names + CRCs
 ```
 
 Packaging: a `pyproject.toml` with `zipseal` and `zipseal-gui` console scripts.
-Run them with `uv run zipseal …` and `uv run zipseal-gui`; once the first PyPI
-upload lands, install the CLI with `uvx zipseal` or `uv tool install zipseal`;
-from a clone, `uv tool install .` installs both. On macOS,
+Run them with `uv run zipseal …` and `uv run zipseal-gui`. Once the first PyPI
+upload lands, run the CLI without installing it with `uvx zipseal`, which uses
+a temporary environment, or install it for later use with
+`uv tool install zipseal`, which puts `zipseal` and `zipseal-gui` on `PATH`.
+From a clone, `uv tool install .` installs both. On macOS,
 `zipseal-gui.command` at the repo root
 runs `uv run --managed-python zipseal-gui` from the clone when double-clicked in Finder, and
 `scripts/set-icon.sh` gives it the `src/zipseal/icon.svg` icon.
