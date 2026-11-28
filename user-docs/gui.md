@@ -19,9 +19,10 @@ frozen app needs no Python and no `uv`.
 | Windows (x64) | Not yet available. | The Windows build is deferred until the core filesystem port lands. See [`TODO.md`](../TODO.md). |
 
 The Linux artifacts are published starting with v0.3.0. The
-[CLI](../README.md#install-the-cli) is published on PyPI (`uvx zipseal`) and
-can be installed with `uv tool install zipseal`, which also puts
-`zipseal-gui` on your `PATH`. The source install remains available.
+[CLI](../README.md#install-the-cli) is configured for PyPI; the first upload is
+pending. The source install remains available. Once it lands, use
+`uvx zipseal`, or `uv tool install zipseal`, which also puts `zipseal-gui` on
+your `PATH`.
 
 The window needs Tk. The frozen app bundles it, and uv's managed Pythons
 include it; a Linux distribution Python may need its Tk package, such as

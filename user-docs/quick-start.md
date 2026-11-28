@@ -1,18 +1,19 @@
 # Quick start
 
-Last reviewed: 2026-11-25
+Last reviewed: 2026-11-28
 
 ## Install
 
 zipseal needs Python 3.11 or later and [`uv`](https://docs.astral.sh/uv/).
 
-Run it without installing:
+PyPI publishing is configured; the first upload is pending. The source install
+works now. Once it lands, run it without installing:
 
 ```sh
 uvx zipseal --help
 ```
 
-Install it:
+Or install it after the first upload:
 
 ```sh
 uv tool install zipseal

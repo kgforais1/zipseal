@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Last reviewed: 2026-11-25
+Last reviewed: 2026-11-28
 
 Single source of truth for AI coding agents in this repository. `CLAUDE.md` is a
 thin pointer back here.
@@ -12,8 +12,9 @@ cap. `zipseal-gui` is a Tkinter window over the same core. The design lives in
 
 ## Status
 
-v0.3.0 is the latest published release (macOS and Linux); the CLI is
-published on PyPI and remains source-installable. The Windows app is deferred.
+v0.3.0 is the latest published release (macOS and Linux); PyPI publishing is
+configured and the first upload is pending, while the CLI remains
+source-installable. The Windows app is deferred.
 The v1 plan is complete and archived in
 [`dev-docs/plans/archive/`](dev-docs/plans/archive/). The frozen GUI
 executables plan covers macOS and Linux; Windows is deferred. Future work is

@@ -293,9 +293,9 @@ First upload (v0.3.0):
    tag. The one exception is a partial upload: re-run the same unchanged tag
    to add the missing file, as above, and never re-cut the tag.
 
-The package is published as `zipseal`; users can run `uvx zipseal` or
-`uv tool install zipseal`. The GitHub source install remains documented in
-the README.
+The package will be published as `zipseal`; the first upload is pending. Once
+it lands, users can run `uvx zipseal` or `uv tool install zipseal`. The GitHub
+source install remains documented in the README.
 
 The v0.3.0 tag predates the PyPI readme/URLs metadata in this PR; its package
 page will show the tag's simpler metadata. The new metadata applies to the

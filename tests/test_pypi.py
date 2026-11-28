@@ -62,6 +62,16 @@ def test_pypi_publish_concurrency_is_per_tag() -> None:
     assert concurrency["cancel-in-progress"] is False
 
 
+def test_pypi_publish_checks_out_a_tag_ref() -> None:
+    """A same-named branch must never win over the release tag."""
+    steps = _workflow()["jobs"]["publish"]["steps"]
+    checkout = [step for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")]
+    assert len(checkout) == 1
+    assert checkout[0]["with"]["ref"] == (
+        "refs/tags/${{ github.event.release.tag_name || inputs.tag }}"
+    )
+
+
 def test_pypi_publish_rerun_uploads_only_missing_files() -> None:
     """A failed partial upload can be completed without a version bump."""
     steps = _workflow()["jobs"]["publish"]["steps"]
