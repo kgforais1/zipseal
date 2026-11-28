@@ -1133,11 +1133,11 @@ only if Phase 3 signing is approved. Linux needs no secrets, and
   tag is on `main` and equals `pyproject.toml`, smokes the wheel's CLI, and
   uploads with `pypa/gh-action-pypi-publish` v1.14.3 (pinned SHA). `ci.yml`
   builds and smokes the package on PRs. `pyproject.toml` gains the PyPI
-  readme, URLs, keywords and classifiers. The first `0.3.0` upload awaits the
-  PyPI pending publisher and `pypi` environment setup; the name `zipseal` is
-  still free (404). The v0.3.0 tag predates the readme/URLs metadata, so its
-  PyPI page will use the tag's simpler metadata; the new metadata applies to
-  the next tag, or cut 0.3.1 first if that page is required.
+  readme, URLs, keywords and classifiers. The first `0.3.0` upload completed
+  2026-11-28 in run 46201930145; the pending publisher converted, and the name
+  `zipseal` is claimed. The v0.3.0 tag predates the readme/URLs metadata, so
+  its PyPI page uses the tag's simpler metadata; the new metadata applies to
+  the next tag.
 
 - 2026-11-28 (PyPI review): Addressed the PR #39 findings. The README uses
   absolute repository URLs, because PyPI renders `readme` relative links

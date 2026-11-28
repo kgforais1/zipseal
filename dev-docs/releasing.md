@@ -278,7 +278,7 @@ one of its two files, rerun the workflow for the same tag: `skip-existing`
 uploads just the missing file. Never bump the version to recover a partial
 upload, because the files already on PyPI are immutable.
 
-First upload (v0.3.0):
+First upload (v0.3.0, completed 2026-11-28 in run 46201930145):
 
 1. In GitHub, create the `pypi` environment with at least one required
    reviewer. The workflow's environment is the approval gate.
@@ -286,22 +286,24 @@ First upload (v0.3.0):
    `kgforais1`, repository `zipseal`, workflow `pypi.yml`, environment
    `pypi`.
 3. Run the `PyPI` workflow from `main` with tag `v0.3.0`; approve the `pypi`
-   environment. The project is claimed on the first upload.
+   environment. The project is claimed on the first upload. For v0.3.0 this
+   completed on 2026-11-28; the pending publisher converted to a normal
+   publisher.
 4. Later releases: publish the GitHub release draft after acceptance; the
    `release: published` event starts the workflow; approve the `pypi`
    environment. Do not re-run a fully published version; bump the version and
    tag. The one exception is a partial upload: re-run the same unchanged tag
    to add the missing file, as above, and never re-cut the tag.
 
-The package will be published as `zipseal`; the first upload is pending. Once
-it lands, users can run `uvx zipseal` without installing it, or install it for
-later use with `uv tool install zipseal`. The GitHub source install remains
-documented in the README.
+The package is published as `zipseal`; v0.3.0 is live. Users can run
+`uvx zipseal` without installing it, or install it for later use with
+`uv tool install zipseal`. The GitHub source install remains documented in
+the README.
 
 The v0.3.0 tag predates the PyPI readme/URLs metadata in this PR; its package
-page will show the tag's simpler metadata. The new metadata applies to the
-next tagged version. Publish v0.3.0 from the tag, or cut v0.3.1 after this PR
-if the full PyPI page is wanted first; never reuse 0.3.0.
+page shows the tag's simpler metadata. The new metadata applies to the next
+tagged version. Never reuse 0.3.0; cut 0.3.1+ if the fuller PyPI page is
+wanted.
 
 ## Rollback
 
