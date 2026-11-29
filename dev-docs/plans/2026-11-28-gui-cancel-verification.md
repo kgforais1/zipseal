@@ -355,5 +355,6 @@ Repeat once with `--hide-names` checked.
   precision gaps: the empty-entry risk bullet conflated a zero-byte entry
   with a zero-byte part, the `_QueueProgress` docstring update was missing
   from the task list, and the one-part test did not say which events are the
-  initial and terminal. Those are fixed here; final Muse clearance of the
-  clarity edits is pending.
+  initial and terminal. Muse confirmed the clarity edits at `0f4f226` with
+  `VERDICT: CLEAR`. The plan is ready for user approval; this log-only commit
+  records the final clearance.
