@@ -73,6 +73,38 @@ def archive_with(
     return results, rec
 
 
+def assert_verification_sequence(results: list[PartResult], rec: Recorder) -> None:
+    """Check every verify event's values and its position around the lifecycle."""
+    kinds = [kind for kind, *_ in rec.events]
+    verifying_at = kinds.index("verifying")
+    verified_at = {
+        number: index for index, (kind, number, *_) in enumerate(rec.events) if kind == "verified"
+    }
+    for number, result in enumerate(results, 1):
+        events = [
+            (index, event)
+            for index, event in enumerate(rec.events)
+            if event[0] == "verify" and event[1] == number
+        ]
+        total = sum(r.size for r in result.records)
+        assert len(events) >= 2
+        assert events[0][1] == ("verify", number, 0, total)
+        assert events[-1][1] == ("verify", number, total, total)
+        values = [event[2] for _, event in events]
+        middle = values[1:-1]
+        assert values == sorted(values)
+        assert all(a < b for a, b in zip(middle, middle[1:], strict=False))
+        assert all(0 <= value <= total for value in values)
+        assert all(verifying_at < index < verified_at[number] for index, _ in events)
+    for number in range(1, len(results)):
+        first_next = next(
+            index
+            for index, event in enumerate(rec.events)
+            if event[0] == "verify" and event[1] == number + 1
+        )
+        assert verified_at[number] < first_next
+
+
 def test_recorder_is_a_progress() -> None:
     assert isinstance(Recorder(), Progress)
 
@@ -85,34 +117,19 @@ def test_one_part_reports_one_lifecycle(tmp_path: Path) -> None:
     assert rec.numbers("started") == [1]
     assert rec.of("verified") == [("verified", 1, results[0].size, 0)]
     assert rec.of("bytes"), "the chunk loop reports at least once"
-    total = sum(r.size for r in results[0].records)
-    verify = rec.of("verify")
-    assert verify[0] == ("verify", 1, 0, total)
-    assert verify[-1] == ("verify", 1, total, total)
-    assert [e[2] for e in verify[1:-1]] == sorted(e[2] for e in verify[1:-1])
+    assert_verification_sequence(results, rec)
 
 
 def test_verification_progress_is_per_part_and_nondecreasing(tmp_path: Path) -> None:
     results, rec = archive_with(tmp_path, "--max-size", "400KB")
     assert len(results) > 1
-    for number, result in enumerate(results, 1):
-        events = [e for e in rec.of("verify") if e[1] == number]
-        total = sum(r.size for r in result.records)
-        assert events[0] == ("verify", number, 0, total)
-        assert events[-1] == ("verify", number, total, total)
-        values = [e[2] for e in events]
-        assert values == sorted(values)
-        assert all(0 <= value <= total for value in values)
+    assert_verification_sequence(results, rec)
 
 
 def test_hide_names_verification_totals_are_inner_entry_sizes(tmp_path: Path) -> None:
     results, rec = archive_with(tmp_path, "--max-size", "400KB", "--hide-names")
     assert len(results) > 1
-    for number, result in enumerate(results, 1):
-        events = [e for e in rec.of("verify") if e[1] == number]
-        total = sum(r.size for r in result.records)
-        assert events[-1] == ("verify", number, total, total)
-        assert all(event[3] == total for event in events)
+    assert_verification_sequence(results, rec)
 
 
 def test_zero_byte_entries_do_not_add_verify_chunks(tmp_path: Path) -> None:
@@ -129,6 +146,21 @@ def test_zero_byte_entries_do_not_add_verify_chunks(tmp_path: Path) -> None:
     assert verify[0] == ("verify", 1, 0, 3)
     assert verify[-1] == ("verify", 1, 3, 3)
     assert [e[2] for e in verify] == [0, 3, 3]
+    assert_verification_sequence(results, rec)
+
+
+def test_wholly_zero_byte_part_reports_two_zero_events(tmp_path: Path) -> None:
+    src = tmp_path / "src"
+    make_tree(src, {"empty.txt": b""})
+    destination = tmp_path / "out"
+    destination.mkdir()
+    options = args_for([src], destination / "o.zip")
+    rec = Recorder()
+    with collect_for(options) as c:
+        results = write_archive(options, c, lambda _: Password(PASSWORD), progress=rec)
+    assert len(results) == 1
+    assert rec.of("verify") == [("verify", 1, 0, 0), ("verify", 1, 0, 0)]
+    assert_verification_sequence(results, rec)
 
 
 def test_bytes_grow_and_end_at_the_part_size(tmp_path: Path) -> None:
