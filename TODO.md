@@ -24,10 +24,6 @@ An item that needs more than a few lines of thought gets a plan in
   `.github/workflows/` do not get (Dependabot's `github-actions` ecosystem
   updates `uses:` references, not versions inside `run:` steps). Costs a
   `uv.lock` diff and puts CI tooling in the app's dependency closure.
-- Let a GUI cancel land while a part is being verified. Today `verify_part`
-  reports no progress until the whole part is decrypted, so a cancel waits for
-  it. It needs a progress or cancel hook inside verification.
-  ([plan](dev-docs/plans/2026-11-28-gui-cancel-verification.md)).
 - Add drag-and-drop to the GUI via `tkinterdnd2` ([GUI plan](dev-docs/plans/2026-10-10-gui.md)).
 - Ship the Windows GUI as a downloadable zip once the core filesystem port
   lands. The macOS and Linux apps are covered by the executables plan; the

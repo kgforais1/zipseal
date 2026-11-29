@@ -1,7 +1,7 @@
 # Plan: Cancel a GUI run during verification
 
 Date: 2026-11-28
-Status: approved
+Status: complete
 Linked: `TODO.md` item "Let a GUI cancel land while a part is being verified"
 
 ## Goal
@@ -156,36 +156,36 @@ caught by `verifying`. A `--no-verify` run never emits verification events.
 
 ## Tasks
 
-- [ ] Add `Progress.part_verifying` to `src/zipseal/progress.py`, with the
+- [x] Add `Progress.part_verifying` to `src/zipseal/progress.py`, with the
       byte-count-only rule and the `no_verify` exemption in its docstring.
       Update the module docstring's description of the event order.
-- [ ] Add keyword-only `progress` and `number` arguments to `verify_part`, and
+- [x] Add keyword-only `progress` and `number` arguments to `verify_part`, and
       optional `progress`/`number` arguments to `_check_entries`. Emit the
       initial `(0, total)`, one event per non-empty plaintext chunk, and the
       terminal `(total, total)` even when it repeats the last chunk. Skip
       empty chunks. Pass the arguments through `_verify_inner`. Keep
       `verify_part`'s `UnzipError` handling unchanged; `Cancelled` is a
       `ZipsealError`, not an `UnzipError`, and must escape.
-- [ ] In `pipeline.write_archive`, pass `progress=progress, number=number` to
+- [x] In `pipeline.write_archive`, pass `progress=progress, number=number` to
       `verify_part`. Do not call `part_verifying` from the pipeline.
-- [ ] Add `part_verifying` to the GUI's `_QueueProgress`, add `total` to
+- [x] Add `part_verifying` to the GUI's `_QueueProgress`, add `total` to
       `ProgressUpdate` and update its `phase`/`value` comments, and reset the
       verification throttle on every part's initial `verified == 0` event.
       Update the `_QueueProgress` docstring: the core now calls it during
       verification as well as while writing, so a cancel can land on a
       decryption chunk.
-- [ ] Update `gui_view._handle` to pass `event.total`, change
+- [x] Update `gui_view._handle` to pass `event.total`, change
       `_show_progress` to accept `total=0`, and add the explicit
       `elif phase == "verify":` branch before the `else` `"verified"` branch.
-- [ ] Add the no-op `part_verifying` to the CLI's `_TtyProgress`, and extend
+- [x] Add the no-op `part_verifying` to the CLI's `_TtyProgress`, and extend
       `test_tty_progress_lines` so it calls the method and still asserts the
       exact output. Confirm the CLI's output is byte-for-byte unchanged for a
       normal and a split run.
-- [ ] Update `SPEC.md` §5.1 and §6.6, `user-docs/gui.md`'s Cancel paragraph,
+- [x] Update `SPEC.md` §5.1 and §6.6, `user-docs/gui.md`'s Cancel paragraph,
       `CHANGELOG.md` under `Unreleased`, and `CHANGELOG.dev.md` for the
       internal `Progress` protocol addition. Link this plan from both
       changelog entries; use the archived path in the completion commit.
-- [ ] At completion, delete the linked item from `TODO.md`, set this plan's
+- [x] At completion, delete the linked item from `TODO.md`, set this plan's
       status to `complete`, and move it to `dev-docs/plans/archive/` per
       `dev-docs/README.md`. In the same commit, point the `CHANGELOG.md` link
       at the archived path so it never points at a missing file.
@@ -360,3 +360,8 @@ Repeat once with `--hide-names` checked.
   records the final clearance.
 - 2026-11-28: User approved the plan; implementation begins in three
   reviewable chunks (core, GUI, docs/plan completion).
+- 2026-11-28: Implemented and archived. Core: `1a7d2fe` plus test
+  ordering `9b0206d`; GUI: `a45c594` plus throttle coverage `0f69d84`; this
+  commit completes the docs and archives the plan. HungerG Free and HY4 Flash
+  Free cleared both chunks; the full-branch Muse review is the final gate
+  before the PR.
