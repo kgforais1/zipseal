@@ -1,6 +1,6 @@
 # App troubleshooting
 
-Last reviewed: 2026-11-23
+Last reviewed: 2026-11-28
 
 This page covers the frozen zipseal window: the downloaded `.dmg`, AppImage or
 `.tar.gz`. It does the same job as the `zipseal` command, so archive problems
@@ -20,8 +20,8 @@ The frozen window does not show a version. The download filename and the
 | Windows | Not yet available | The core filesystem port is still in progress |
 
 The Linux artifacts are published starting with v0.3.0. The
-[CLI](../README.md#install-the-cli) is configured for PyPI; the first upload is
-pending, and the source install remains available.
+[CLI](../README.md#install-the-cli) is published on PyPI and remains
+source-installable.
 
 ## macOS
 

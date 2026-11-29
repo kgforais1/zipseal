@@ -695,8 +695,9 @@ second local build.
       `pypi` environment). The gate is that environment's required reviewer.
       `workflow_dispatch` only starts the job; it is not a second path that
       skips the approval. Never publish implicitly on a tag, because PyPI
-      versions are immutable and a re-cut tag cannot re-upload. Name
-      `zipseal` is free (checked 2026-11-02; still 404 on 2026-11-25).
+      versions are immutable and a re-cut tag cannot re-upload. `zipseal` was
+      free when checked 2026-11-02; the v0.3.0 upload claimed it on
+      2026-11-28.
 - [x] README: `uvx zipseal` as the one-line CLI install.
 - [x] Only worth doing if installing the CLI without a git URL is wanted; it
       changes nothing for GUI users.
@@ -1133,11 +1134,11 @@ only if Phase 3 signing is approved. Linux needs no secrets, and
   tag is on `main` and equals `pyproject.toml`, smokes the wheel's CLI, and
   uploads with `pypa/gh-action-pypi-publish` v1.14.3 (pinned SHA). `ci.yml`
   builds and smokes the package on PRs. `pyproject.toml` gains the PyPI
-  readme, URLs, keywords and classifiers. The first `0.3.0` upload awaits the
-  PyPI pending publisher and `pypi` environment setup; the name `zipseal` is
-  still free (404). The v0.3.0 tag predates the readme/URLs metadata, so its
-  PyPI page will use the tag's simpler metadata; the new metadata applies to
-  the next tag, or cut 0.3.1 first if that page is required.
+  readme, URLs, keywords and classifiers. The first `0.3.0` upload completed
+  2026-11-28 in run 46201930145; the pending publisher converted, and the name
+  `zipseal` is claimed. The v0.3.0 tag predates the readme/URLs metadata, so
+  its PyPI page uses the tag's simpler metadata; the new metadata applies to
+  the next tag.
 
 - 2026-11-28 (PyPI review): Addressed the PR #39 findings. The README uses
   absolute repository URLs, because PyPI renders `readme` relative links

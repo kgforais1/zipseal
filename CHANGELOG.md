@@ -15,10 +15,10 @@ All notable user-facing changes are documented here. The format follows
   terminal. It targets x86_64 and glibc 2.35 or later. The AppImage uses FUSE
   and falls back to `--appimage-extract-and-run`; the tarball runs from any
   folder.
-- PyPI publishing is configured for `zipseal`; the first upload is pending.
-  Once it lands, `uvx zipseal` runs it without an install, and `uv tool
-  install zipseal` adds `zipseal` and `zipseal-gui` to `PATH`. The GitHub
-  source install remains available
+- The CLI is published on PyPI as `zipseal` (0.3.0 uploaded 2026-11-28).
+  `uvx zipseal` runs it without an install; `uv tool install zipseal` adds
+  `zipseal` and `zipseal-gui` to `PATH`. The GitHub source install remains
+  available
   ([plan](dev-docs/plans/2026-11-02-gui-executables.md)).
 - macOS and Linux download, first-run and troubleshooting docs, including the
   measured glibc floor, AppImage FUSE and generated-password recovery.
