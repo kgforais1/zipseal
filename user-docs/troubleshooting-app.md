@@ -1,6 +1,6 @@
 # App troubleshooting
 
-Last reviewed: 2026-11-23
+Last reviewed: 2026-11-28
 
 This page covers the frozen zipseal window: the downloaded `.dmg`, AppImage or
 `.tar.gz`. It does the same job as the `zipseal` command, so archive problems

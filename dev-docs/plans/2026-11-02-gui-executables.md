@@ -695,8 +695,9 @@ second local build.
       `pypi` environment). The gate is that environment's required reviewer.
       `workflow_dispatch` only starts the job; it is not a second path that
       skips the approval. Never publish implicitly on a tag, because PyPI
-      versions are immutable and a re-cut tag cannot re-upload. Name
-      `zipseal` is free (checked 2026-11-02; still 404 on 2026-11-25).
+      versions are immutable and a re-cut tag cannot re-upload. `zipseal` was
+      free when checked 2026-11-02; the v0.3.0 upload claimed it on
+      2026-11-28.
 - [x] README: `uvx zipseal` as the one-line CLI install.
 - [x] Only worth doing if installing the CLI without a git URL is wanted; it
       changes nothing for GUI users.
