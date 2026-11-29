@@ -5,10 +5,10 @@ import os
 from pathlib import Path
 
 import pytest
-from helpers import PASSWORD, args_for, collect_for, make_tree
+from helpers import PASSWORD, args_for, collect_for, leftovers, make_tree
 
 from zipseal import cli
-from zipseal.errors import EXIT_OK
+from zipseal.errors import EXIT_OK, Cancelled
 from zipseal.job import run_job
 from zipseal.options import Options
 from zipseal.passwords import Password
@@ -16,7 +16,7 @@ from zipseal.pipeline import write_archive
 from zipseal.progress import Progress
 from zipseal.write import PartResult
 
-Event = tuple[str, int, int]
+Event = tuple[str, int, int, int]
 
 SECRET = "test-secret-password"
 CONTENTS = "PLAINTEXT-SECRET-CONTENTS"
@@ -31,22 +31,25 @@ class Recorder:
 
     def part_started(self, number: int) -> None:
         self.part = number
-        self.events.append(("started", number, 0))
+        self.events.append(("started", number, 0, 0))
 
     def bytes_written(self, written: int) -> None:
-        self.events.append(("bytes", self.part, written))
+        self.events.append(("bytes", self.part, written, 0))
 
     def verifying(self, parts: int) -> None:
-        self.events.append(("verifying", 0, parts))
+        self.events.append(("verifying", 0, parts, 0))
+
+    def part_verifying(self, number: int, verified: int, total: int) -> None:
+        self.events.append(("verify", number, verified, total))
 
     def part_verified(self, number: int, size: int) -> None:
-        self.events.append(("verified", number, size))
+        self.events.append(("verified", number, size, 0))
 
     def of(self, kind: str) -> list[Event]:
         return [e for e in self.events if e[0] == kind]
 
     def numbers(self, kind: str) -> list[int]:
-        return [number for _, number, _ in self.of(kind)]
+        return [number for _, number, *_ in self.of(kind)]
 
 
 def make_src(tmp_path: Path, files: int = 6, size: int = 150_000) -> Path:
@@ -77,18 +80,62 @@ def test_recorder_is_a_progress() -> None:
 def test_one_part_reports_one_lifecycle(tmp_path: Path) -> None:
     results, rec = archive_with(tmp_path)
     assert len(results) == 1
-    assert [kind for kind, _, _ in rec.events[:1]] == ["started"]
-    assert [kind for kind, _, _ in rec.events[-1:]] == ["verified"]
+    assert [kind for kind, *_ in rec.events[:1]] == ["started"]
+    assert [kind for kind, *_ in rec.events[-1:]] == ["verified"]
     assert rec.numbers("started") == [1]
-    assert rec.of("verified") == [("verified", 1, results[0].size)]
+    assert rec.of("verified") == [("verified", 1, results[0].size, 0)]
     assert rec.of("bytes"), "the chunk loop reports at least once"
+    total = sum(r.size for r in results[0].records)
+    verify = rec.of("verify")
+    assert verify[0] == ("verify", 1, 0, total)
+    assert verify[-1] == ("verify", 1, total, total)
+    assert [e[2] for e in verify[1:-1]] == sorted(e[2] for e in verify[1:-1])
+
+
+def test_verification_progress_is_per_part_and_nondecreasing(tmp_path: Path) -> None:
+    results, rec = archive_with(tmp_path, "--max-size", "400KB")
+    assert len(results) > 1
+    for number, result in enumerate(results, 1):
+        events = [e for e in rec.of("verify") if e[1] == number]
+        total = sum(r.size for r in result.records)
+        assert events[0] == ("verify", number, 0, total)
+        assert events[-1] == ("verify", number, total, total)
+        values = [e[2] for e in events]
+        assert values == sorted(values)
+        assert all(0 <= value <= total for value in values)
+
+
+def test_hide_names_verification_totals_are_inner_entry_sizes(tmp_path: Path) -> None:
+    results, rec = archive_with(tmp_path, "--max-size", "400KB", "--hide-names")
+    assert len(results) > 1
+    for number, result in enumerate(results, 1):
+        events = [e for e in rec.of("verify") if e[1] == number]
+        total = sum(r.size for r in result.records)
+        assert events[-1] == ("verify", number, total, total)
+        assert all(event[3] == total for event in events)
+
+
+def test_zero_byte_entries_do_not_add_verify_chunks(tmp_path: Path) -> None:
+    src = tmp_path / "src"
+    make_tree(src, {"empty.txt": b"", "data.txt": b"abc"})
+    destination = tmp_path / "out"
+    destination.mkdir()
+    options = args_for([src], destination / "o.zip")
+    rec = Recorder()
+    with collect_for(options) as c:
+        results = write_archive(options, c, lambda _: Password(PASSWORD), progress=rec)
+    assert len(results) == 1
+    verify = rec.of("verify")
+    assert verify[0] == ("verify", 1, 0, 3)
+    assert verify[-1] == ("verify", 1, 3, 3)
+    assert [e[2] for e in verify] == [0, 3, 3]
 
 
 def test_bytes_grow_and_end_at_the_part_size(tmp_path: Path) -> None:
     results, rec = archive_with(tmp_path, "--max-size", "400KB")
     assert len(results) > 1
     seen: dict[int, int] = {}
-    for kind, number, value in rec.events:
+    for kind, number, value, total in rec.events:
         if kind == "started":
             seen[number] = 0
         elif kind == "bytes":
@@ -96,6 +143,8 @@ def test_bytes_grow_and_end_at_the_part_size(tmp_path: Path) -> None:
             seen[number] = value
         elif kind == "verifying":
             assert value == len(results)
+        elif kind == "verify":
+            assert total == sum(r.size for r in results[number - 1].records)
         else:
             assert kind == "verified"
             assert value == seen[number] == results[number - 1].size
@@ -106,11 +155,11 @@ def test_parts_are_written_before_any_is_verified(tmp_path: Path) -> None:
     results, rec = archive_with(tmp_path, "--max-size", "400KB")
     assert rec.numbers("started") == list(range(1, len(results) + 1))
     assert rec.numbers("verified") == rec.numbers("started")
-    kinds = [kind for kind, _, _ in rec.events]
+    kinds = [kind for kind, *_ in rec.events]
     first_check = kinds.index("verifying")
     assert "started" not in kinds[first_check:]
     assert kinds[first_check + 1 :].count("verified") == len(results)
-    assert ("verifying", 0, len(results)) in rec.events
+    assert ("verifying", 0, len(results), 0) in rec.events
 
 
 def test_planned_parts_report_the_same_shape(tmp_path: Path) -> None:
@@ -129,9 +178,11 @@ def test_hide_names_counts_the_encrypted_part(tmp_path: Path) -> None:
     results, rec = archive_with(tmp_path, "--max-size", "400KB", "--hide-names")
     assert len(results) > 1
     last: dict[int, int] = {}
-    for _, number, value in rec.of("bytes"):
+    for _, number, value, _ in rec.of("bytes"):
         last[number] = value
     assert last == {n: r.size for n, r in enumerate(results, 1)}
+    for _, number, _, total in rec.of("verify"):
+        assert total == sum(r.size for r in results[number - 1].records)
 
 
 def test_no_verify_still_reports_finished_parts(tmp_path: Path) -> None:
@@ -139,9 +190,51 @@ def test_no_verify_still_reports_finished_parts(tmp_path: Path) -> None:
     results, rec = archive_with(tmp_path, "--max-size", "400KB", "--no-verify")
     assert len(results) > 1
     assert rec.numbers("verified") == list(range(1, len(results) + 1))
-    assert [(n, v) for _, n, v in rec.of("verified")] == [
+    assert [(n, v) for _, n, v, _ in rec.of("verified")] == [
         (n, r.size) for n, r in enumerate(results, 1)
     ]
+    assert rec.of("verify") == []
+
+
+class _CancelOnVerify(Recorder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.cancelled = False
+
+    def part_verifying(self, number: int, verified: int, total: int) -> None:
+        super().part_verifying(number, verified, total)
+        if verified > 0 and not self.cancelled:
+            self.cancelled = True
+            raise Cancelled("cancelled: no archive was written")
+
+
+class _CancelAtVerificationStart(Recorder):
+    def part_verifying(self, number: int, verified: int, total: int) -> None:
+        raise Cancelled("cancelled: no archive was written")
+
+
+def test_cancel_during_verification_cleans_up_split_output(tmp_path: Path) -> None:
+    destination = tmp_path / "out"
+    destination.mkdir()
+    options = args_for([make_src(tmp_path)], destination / "o.zip", "--max-size", "400KB")
+    with collect_for(options) as c:
+        with pytest.raises(Cancelled):
+            write_archive(options, c, lambda _: Password(PASSWORD), progress=_CancelOnVerify())
+    assert list(destination.iterdir()) == []
+    assert leftovers(destination) == []
+
+
+def test_cancel_at_verification_start_cleans_up_output(tmp_path: Path) -> None:
+    destination = tmp_path / "out"
+    destination.mkdir()
+    options = args_for([make_src(tmp_path, files=1)], destination / "o.zip")
+    with collect_for(options) as c:
+        with pytest.raises(Cancelled):
+            write_archive(
+                options, c, lambda _: Password(PASSWORD), progress=_CancelAtVerificationStart()
+            )
+    assert list(destination.iterdir()) == []
+    assert leftovers(destination) == []
 
 
 def test_events_carry_no_secrets(tmp_path: Path) -> None:
@@ -164,9 +257,10 @@ def test_run_job_forwards_progress(tmp_path: Path) -> None:
     rec = Recorder()
     options = Options(paths=[src], output=tmp_path / "out/b.zip")
     assert run_job(options, lambda _: Password(PASSWORD), progress=rec) == EXIT_OK
-    kinds = [kind for kind, _, _ in rec.events]
-    assert kinds[0] == "started" and kinds[-2:] == ["verifying", "verified"]
-    assert set(kinds[1:-2]) == {"bytes"}
+    kinds = [kind for kind, *_ in rec.events]
+    assert kinds[0] == "started" and kinds[-1] == "verified"
+    assert "verifying" in kinds
+    assert set(kinds[1:-1]) == {"bytes", "verify", "verifying"}
     assert rec.of("verified")[0][2] == (tmp_path / "out/b.zip").stat().st_size
     assert (tmp_path / "out/b.zip").exists()
 
@@ -189,6 +283,9 @@ def test_tty_progress_lines() -> None:
     progress.part_started(2)
     progress.bytes_written(64)
     progress.verifying(2)
+    progress.part_verifying(1, 0, 100)
+    progress.part_verifying(1, 50, 100)
+    progress.part_verifying(1, 100, 100)
     progress.part_verified(1, 100)
     progress.part_verified(2, 200)
     assert out.getvalue() == (

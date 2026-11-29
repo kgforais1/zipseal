@@ -130,9 +130,9 @@ class _QueueProgress:
     Byte counts are running totals, so each one replaces the last. At most one is
     queued per `BYTES_INTERVAL`, which bounds the queue however fast the disk is.
 
-    It is also where a cancel lands. The core calls it once per chunk written, so
-    raising `Cancelled` here stops the job within one chunk, and the core's usual
-    cleanup removes the `.temp` files.
+    It is also where a cancel lands. The core calls it once per chunk written
+    and during verification, so raising `Cancelled` here stops the job within
+    one chunk, and the core's usual cleanup removes the `.temp` files.
     """
 
     def __init__(self, events: queue.Queue[Event], cancel: threading.Event) -> None:
@@ -159,6 +159,10 @@ class _QueueProgress:
     def verifying(self, parts: int) -> None:
         self._check()
         self._events.put(ProgressUpdate("verifying", 0, parts))
+
+    def part_verifying(self, number: int, verified: int, total: int) -> None:
+        """Check for a cancel; the status line arrives with the GUI progress chunk."""
+        self._check()
 
     def part_verified(self, number: int, size: int) -> None:
         self._check()

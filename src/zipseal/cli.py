@@ -168,7 +168,8 @@ class _TtyProgress:
 
     `part_started` prints a line per part, and `verifying` prints one line before
     decryption starts. The core skips `verifying` for a `--no-verify` run.
-    `bytes_written` is per chunk and would only add noise, so it is ignored.
+    `bytes_written` and `part_verifying` are per chunk and would only add noise,
+    so they are ignored.
     """
 
     def __init__(self, out: TextIO) -> None:
@@ -178,10 +179,13 @@ class _TtyProgress:
         print(f"zipseal: writing part {number} ...", file=self.out, flush=True)
 
     def bytes_written(self, written: int) -> None:
-        """The CLI reports finished parts, not bytes."""
+        """The CLI reports part starts, not bytes."""
 
     def verifying(self, parts: int) -> None:
         print(f"zipseal: verifying {parts} part(s) ...", file=self.out, flush=True)
+
+    def part_verifying(self, number: int, verified: int, total: int) -> None:
+        """The CLI reports the verification start, not byte counts."""
 
     def part_verified(self, number: int, size: int) -> None:
         """The CLI announces verification once, before it starts."""

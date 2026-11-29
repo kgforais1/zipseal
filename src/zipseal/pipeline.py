@@ -165,7 +165,9 @@ def write_archive(
                 raise VerifyError(f"{r.path.name}: {size:,} bytes exceeds --max-size")
             if not options.no_verify:
                 inner = (r.inner_size, r.inner_tail) if options.hide_names else None
-                verify_part(r.path, password, r.records, inner=inner)
+                verify_part(
+                    r.path, password, r.records, inner=inner, progress=progress, number=number
+                )
             if progress is not None:
                 progress.part_verified(number, size)
         finals = out.final_names(len(results))
