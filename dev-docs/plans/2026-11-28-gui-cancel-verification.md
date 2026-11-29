@@ -213,10 +213,12 @@ All tests run headlessly except the view test, which carries `@pytest.mark.gui`.
 - `--no-verify`: no `verify` events at all.
 - Cancellation: use a split input so several `.temp` files exist, and cancel
   on the first `part_verifying` call with `verified > 0`, while the consumer
-  loop is active. Assert `write_archive` raises `Cancelled`, the final output
-  name does not exist, and `helpers.leftovers` reports no `.temp` files. Add a
-  separate small test for the initial `verified == 0` callback, but it must
-  not be the only cancellation test.
+  loop is active. Assert `write_archive` raises `Cancelled`, the output
+  directory is empty, and `helpers.leftovers` reports no `.temp`/`.partial`
+  files. Do not check only a single `b.zip`: split runs publish
+  `NAME-volumeNN-of-MM.zip` finals, so also reject any file matching
+  `NAME-volume*-of-*.zip`. Add a separate small test for the initial
+  `verified == 0` callback, but it must not be the only cancellation test.
 
 ### `tests/test_gui.py`
 
@@ -333,4 +335,9 @@ Repeat once with `--hide-names` checked.
   - The changelog links the archived plan path in the same commit that moves
     it. The earlier "one line per finished part" claim and the GUI test's
     "total equal to verified size" assertion were corrected.
-  - Pending round 2 re-review.
+- 2026-11-28: Round 2 by HungerG Free and Seaglass Alpha Free against
+  `1b10f40`. Seaglass cleared the revised plan. HungerG cleared all round-1
+  findings but found one remaining minor: the split cancellation test must
+  reject `NAME-volumeNN-of-MM.zip` finals, not only a single output name. The
+  test now asserts an empty output directory and rejects matching volume
+  names. Pending final clearance.
