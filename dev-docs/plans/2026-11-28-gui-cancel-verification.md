@@ -340,4 +340,7 @@ Repeat once with `--hide-names` checked.
   findings but found one remaining minor: the split cancellation test must
   reject `NAME-volumeNN-of-MM.zip` finals, not only a single output name. The
   test now asserts an empty output directory and rejects matching volume
-  names. Pending final clearance.
+  names.
+- 2026-11-28: Final clearance at `4e80499`: HungerG Free and Seaglass Alpha
+  Free both returned `VERDICT: CLEAR`. This review-log-only commit is the
+  final plan state; the plan is ready for user approval.
