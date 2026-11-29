@@ -1,6 +1,6 @@
 # TODO
 
-Last reviewed: 2026-11-23
+Last reviewed: 2026-11-28
 
 Future work only. Each item is something nobody has started or finished.
 
@@ -27,6 +27,7 @@ An item that needs more than a few lines of thought gets a plan in
 - Let a GUI cancel land while a part is being verified. Today `verify_part`
   reports no progress until the whole part is decrypted, so a cancel waits for
   it. It needs a progress or cancel hook inside verification.
+  ([plan](dev-docs/plans/2026-11-28-gui-cancel-verification.md)).
 - Add drag-and-drop to the GUI via `tkinterdnd2` ([GUI plan](dev-docs/plans/2026-10-10-gui.md)).
 - Ship the Windows GUI as a downloadable zip once the core filesystem port
   lands. The macOS and Linux apps are covered by the executables plan; the

@@ -1,0 +1,252 @@
+# Plan: Cancel a GUI run during verification
+
+Date: 2026-11-28
+Status: draft
+Linked: `TODO.md` item "Let a GUI cancel land while a part is being verified"
+
+## Goal
+
+Make the GUI's Cancel button take effect while a part is being verified, and
+show how much of the part has been checked. Today verification runs from one
+`Progress` event to the next with no intermediate callback, so a cancel waits
+for the whole part to decrypt. A large part can take long enough that the
+window appears frozen.
+
+The archive format, success criteria, publication rules and CLI output do not
+change. This is a progress and cancellation hook, not a change to
+verification.
+
+## Current behavior
+
+`pipeline.write_archive` writes every part, emits `Progress.verifying(parts)`,
+then loops over the parts:
+
+```python
+verify_part(r.path, password, r.records, inner=inner)
+progress.part_verified(number, size)
+```
+
+`verify_part` streams the decrypted entries through `_check_entries`, which
+hashes each plaintext chunk, but it has no callback. The GUI's
+`_QueueProgress` only checks its cancel event in `part_started`,
+`bytes_written`, `verifying` and `part_verified`. A cancel therefore lands
+only after the current part has finished decrypting and the structural check
+in `zipcheck.py` has returned. `SPEC.md` §5.1 records this: "Verifying a part
+reports no progress until the part is done, so a cancel there waits for it."
+
+The CLI's `_TtyProgress` prints one line before verification starts and one
+line per finished part. It has no cancel mechanism, and its output must stay
+the same.
+
+## Decisions
+
+### 1. One new `Progress` event for verification
+
+Add this method to the `Progress` protocol:
+
+```python
+def part_verifying(self, number: int, verified: int, total: int) -> None:
+    """Part `number` is being decrypted; `verified` of its plaintext bytes
+    have been hashed so far. Called once with 0, then once per plaintext
+    chunk, then once with `verified == total`."""
+```
+
+`verified` counts plaintext bytes already fed to the SHA-256 check, and
+`total` is `sum(r.size for r in records)`. For `--hide-names`, these are the
+inner zip's entry sizes, not the outer file's size. Both are exact and need
+no new file reads.
+
+The method carries only a part number and byte counts. It never carries a
+file name, archive path, password or file content. That matches the existing
+`Progress` rule in `progress.py`.
+
+The first call with `(number, 0, total)` checks cancellation before any
+decryption work. The final call with `(number, total, total)` marks the end of
+the entry-data check and checks cancellation before the structural check.
+
+### 2. Hook in the consumer, not inside `stream_unzip`
+
+Call `part_verifying` from `_check_entries`, where each plaintext chunk is
+hashed, rather than from `_file_chunks` or from a generator passed into
+`stream_unzip`. The GUI's cancel implementation raises `Cancelled`; raising
+from the consumer loop cannot be swallowed by `stream_unzip`'s internals. It
+also means the exception propagates straight out of `verify_part`, through
+`write_archive`'s existing `finally: out.cleanup()`, and the GUI maps it to
+`Stopped` exactly as it does for a cancel during writing.
+
+`_check_entries` gets optional `progress` and `number` arguments. `verify_part`
+gets keyword-only `progress: Progress | None = None` and `number: int = 0`, so
+every existing direct caller keeps working. `pipeline.write_archive` passes the
+same progress object it already has and the 1-based part number.
+
+`_verify_inner` forwards both values to `_check_entries`, so `--hide-names`
+gets the same progress and cancellation behavior without a second code path.
+
+### 3. GUI event shape and status line
+
+`ProgressUpdate` gains a trailing `total: int = 0` field, so existing
+three-argument constructions keep working. `_QueueProgress.part_verifying`:
+
+- calls `_check()` before any throttling, so a cancel is observed on every
+  callback even when no event is queued;
+- queues a `ProgressUpdate("verify", number, verified, total)` at most once
+  per `BYTES_INTERVAL` (0.1 s), like `bytes_written`;
+- always queues the first event and the final `verified == total` event, so
+  the view sees the start and the completed count.
+
+`gui_view._show_progress` handles the new phase:
+
+```
+verifying part 2 … 1,048,576 of 4,194,304 bytes
+```
+
+The progress bar stays indeterminate. The status line is enough for this
+change, and a determinate bar would need a second, cross-part total that the
+current event model does not carry. `part_verified` replaces the status with
+the existing "part N verified, X bytes" once the structural check passes.
+
+The CLI's `_TtyProgress.part_verifying` is a no-op with a docstring saying the
+CLI reports finished parts, not bytes. Its printed output is unchanged.
+
+### 4. Scope of cancellation
+
+The streaming decrypt of entry data is chunked and cancellable. The structural
+check in `zipcheck.py` after decryption is not chunked. It reads end records,
+the central directory, each local header and data descriptor, so its cost
+scales with the number of entries, not the part size. A cancel pressed during
+that tail lands at the existing `part_verified` check when the check returns.
+
+This is deliberate: adding per-entry cancellation to the structural parser
+would add a second callback path for a phase that normally takes little time
+next to decrypting the part. If a real archive with a very large number of
+entries shows a measurable pause, that is a separate change; the plan records
+it here rather than pretending the tail is chunked.
+
+A cancel after the final part's `part_verified` still lets publication finish,
+as `SPEC.md` already says. A cancel before verification starts is already
+caught by `verifying`. A `--no-verify` run never emits verification events.
+
+## Tasks
+
+- [ ] Add `Progress.part_verifying` to `src/zipseal/progress.py`, with the
+      byte-count-only rule and the `no_verify` exemption in its docstring.
+      Update the module docstring's description of the event order.
+- [ ] Add keyword-only `progress` and `number` arguments to `verify_part`, and
+      optional `progress`/`number` arguments to `_check_entries`. Emit the
+      initial, per-chunk and final `part_verifying` calls. Pass them through
+      `_verify_inner`. Keep `verify_part`'s `UnzipError` handling unchanged;
+      `Cancelled` is a `ZipsealError`, not an `UnzipError`, and must escape.
+- [ ] In `pipeline.write_archive`, pass `progress=progress, number=number` to
+      `verify_part`. Do not call `part_verifying` from the pipeline.
+- [ ] Add `part_verifying` to the GUI's `_QueueProgress`, add `total` to
+      `ProgressUpdate`, and show the new phase in `gui_view._show_progress`.
+      Reset the verification throttle when verification starts.
+- [ ] Add the no-op `part_verifying` to the CLI's `_TtyProgress`. Confirm the
+      CLI's output is byte-for-byte unchanged for a normal and a split run.
+- [ ] Update `SPEC.md` §5.1 and §6.6, `user-docs/gui.md`'s Cancel paragraph,
+      and `CHANGELOG.md` under `Unreleased`. Link this plan from the
+      changelog entry.
+- [ ] At completion, delete the linked item from `TODO.md`, set this plan's
+      status to `complete`, and move it to `dev-docs/plans/archive/` per
+      `dev-docs/README.md`.
+
+## Tests
+
+All tests run headlessly except the view test, which carries `@pytest.mark.gui`.
+
+### `tests/test_progress.py`
+
+- Extend `Recorder` with `part_verifying` and update the event-order helpers.
+- One part: assert one initial `(number, 0, total)`, strictly growing
+  `verified` values, and one final `(number, total, total)`. The total equals
+  the sum of the writer's recorded entry sizes. Every event sits between
+  `verifying` and `verified`.
+- Split run (`--max-size`): each part has its own sequence, with the right
+  part number, and no sequence starts before the previous part's `verified`
+  event.
+- `--hide-names`: the totals describe the inner entries, not the outer part
+  size, and the same event order holds.
+- `--no-verify`: no `verify` events at all.
+- Cancellation: a `Progress` whose `part_verifying` raises `Cancelled` on its
+  first call aborts `write_archive`; the final output name does not exist and
+  `helpers.leftovers` reports no `.temp` files.
+
+### `tests/test_gui.py`
+
+- The existing progress test also asserts a `verify` event with the part
+  number, a total equal to the verified size, and that the last `verify` event
+  precedes `verified`.
+- Cancel while verifying: monkeypatch `_QueueProgress.part_verifying` to call
+  `controller.cancel()` and then the original method. The run ends in
+  `Stopped` with the usual message, emits no `Error`, leaves no `.temp` or
+  final file, and drops a generated password. Parameterize normal and
+  `hide_names=True` runs.
+- Throttling: many `part_verifying` calls queue at most one event per
+  `BYTES_INTERVAL`, while the final `(total, total)` event is always queued.
+  A cancel is still observed on a throttled call.
+- The existing "an old cancel does not stop the next run" test keeps passing.
+
+### `tests/test_gui_view.py`
+
+- `_handle(ProgressUpdate("verify", 1, 512, 1024))` sets the status to
+  `verifying part 1 … 512 of 1,024 bytes`.
+- A queued `verify` event does not hide `cancelling …` after Cancel, extending
+  the existing queued-progress test.
+
+### Regression and gates
+
+```sh
+uv run pytest -q
+uv run pytest -m gui          # needs a real Tk display
+pre-commit run --all-files
+git diff --check
+```
+
+The full suite must stay at the current count plus the new tests; the CLI
+tests must not change their expected output. Run `uvx vulture src` if the
+change adds or removes any helper, so no dead code lands.
+
+## Manual acceptance
+
+With a large synthetic input (at least several hundred MB, or a lower
+`--max-size` with several parts), start a GUI run and press Cancel after the
+status changes to `verifying part 1 …`. Confirm that:
+
+- the status counts upward while the part decrypts;
+- the run stops without waiting for the part's structural check to finish a
+  multi-gigabyte decrypt;
+- the log says `cancelled: no archive was written` with no error dialog;
+- the output folder has no final part and no `.temp` file.
+
+Repeat once with `--hide-names` checked.
+
+## Risks and edge cases
+
+- **Exception swallowing:** the hook is in `_check_entries`, outside
+  `stream_unzip`, so a `Cancelled` raised there cannot be converted to an
+  `UnzipError`. The cancellation test proves the exception reaches
+  `write_archive` and its cleanup.
+- **Queue flooding:** the GUI throttles to one event per 0.1 s and always
+  emits the final total. A 4 GiB part makes about 65,000 core callbacks but
+  only a bounded number of GUI queue entries.
+- **Wrong or corrupt archive:** progress may stop partway or show 100% before
+  the structural check fails. The final state is the existing `VerifyError`,
+  not a success.
+- **Empty entry or empty part:** `total` can be zero; the initial and final
+  calls still check cancellation.
+- **Protocol change:** `Progress` is an internal protocol. Every
+  implementation in this repo (`_TtyProgress`, `_QueueProgress`, the test
+  `Recorder`) and every test double must add the method. There is no public
+  API promise for third-party `Progress` implementations.
+- **CLI compatibility:** `_TtyProgress.part_verifying` does nothing, so stdout
+  and stderr text and flushing behavior do not change.
+- **Security:** events carry only a part number and counts. No file name,
+  path, password or content is added to the queue, the status line or the log.
+- **Structural-check tail:** documented above. A cancel during it waits for
+  the metadata check, which is bounded by entry count rather than part size.
+
+## Review changes
+
+- 2026-11-28: Initial draft. Pending review by `opencode-go` HungerG Free and
+  Kilo ERNIE 5.5 Flash Free. Findings and the resulting changes will be
+  recorded here before the plan is marked approved.
