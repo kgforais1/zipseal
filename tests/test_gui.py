@@ -18,7 +18,7 @@ import pytest
 from helpers import leftovers, make_tree
 
 from zipseal import gui, passwords, pipeline
-from zipseal.errors import UsageError, WriteError
+from zipseal.errors import Cancelled, UsageError, WriteError
 from zipseal.gui import (
     CUSTOM_SIZE,
     SIZE_PRESETS,
@@ -306,13 +306,16 @@ def test_byte_events_are_throttled(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_verify_events_are_throttled(monkeypatch: pytest.MonkeyPatch) -> None:
-    clock = iter([0.0, 0.01, 0.02, 0.5, 0.51, 0.52, 0.53])
+    clock = iter([0.0, 0.01, 0.02, 0.5, 0.51, 0.52, 0.53, 0.54, 0.55, 0.56])
     monkeypatch.setattr(gui.time, "monotonic", lambda: next(clock))
     events: queue.Queue[object] = queue.Queue()
     progress = gui._QueueProgress(events, threading.Event())  # type: ignore[arg-type]
     for verified in (0, 10, 20, 30, 40, 50):
         progress.part_verifying(1, verified, 50)
     progress.part_verifying(2, 0, 20)
+    progress.part_verifying(2, 20, 20)
+    progress.part_verifying(3, 0, 0)
+    progress.part_verifying(3, 0, 0)
     queued = [events.get_nowait() for _ in range(events.qsize())]
     assert [
         (event.phase, event.number, event.value, event.total)
@@ -323,7 +326,25 @@ def test_verify_events_are_throttled(monkeypatch: pytest.MonkeyPatch) -> None:
         ("verify", 1, 30, 50),
         ("verify", 1, 50, 50),
         ("verify", 2, 0, 20),
+        ("verify", 2, 20, 20),
+        ("verify", 3, 0, 0),
+        ("verify", 3, 0, 0),
     ]
+
+
+def test_cancel_is_checked_before_verify_throttling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = iter([0.0])
+    monkeypatch.setattr(gui.time, "monotonic", lambda: next(clock))
+    events: queue.Queue[object] = queue.Queue()
+    cancel = threading.Event()
+    progress = gui._QueueProgress(events, cancel)  # type: ignore[arg-type]
+    progress.part_verifying(1, 0, 50)
+    cancel.set()
+    with pytest.raises(Cancelled):
+        progress.part_verifying(1, 10, 50)  # inside the throttle window
+    assert events.qsize() == 1  # only the initial event was queued
 
 
 def test_an_empty_password_is_rejected_by_the_core(tmp_path: Path) -> None:
