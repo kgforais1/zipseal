@@ -1,7 +1,7 @@
 # Plan: Cancel a GUI run during verification
 
 Date: 2026-11-28
-Status: draft
+Status: approved
 Linked: `TODO.md` item "Let a GUI cancel land while a part is being verified"
 
 ## Goal
@@ -358,3 +358,5 @@ Repeat once with `--hide-names` checked.
   initial and terminal. Muse confirmed the clarity edits at `0f4f226` with
   `VERDICT: CLEAR`. The plan is ready for user approval; this log-only commit
   records the final clearance.
+- 2026-11-28: User approved the plan; implementation begins in three
+  reviewable chunks (core, GUI, docs/plan completion).
