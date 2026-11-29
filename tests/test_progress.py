@@ -364,6 +364,21 @@ def test_cli_prints_progress_only_on_a_tty(tmp_path: Path, monkeypatch: pytest.M
     assert f"zipseal: verifying {len(writing)} part(s) ..." in lines
     assert f"zipseal: wrote {len(writing)} parts" in lines[-1]
 
+    normal_tty = _FakeTty()
+    monkeypatch.setattr(cli.sys, "stderr", normal_tty)
+    normal_argv = [
+        str(src),
+        "-o",
+        str(out / "one.zip"),
+        "--password-env",
+        "ZS_PW",
+    ]
+    assert cli.main(normal_argv) == EXIT_OK
+    normal_lines = normal_tty.getvalue().splitlines()
+    assert "zipseal: writing part 1 ..." in normal_lines
+    assert "zipseal: verifying 1 part(s) ..." in normal_lines
+    assert normal_lines[-1].startswith("zipseal: wrote 1 part")
+
     quiet = io.StringIO()
     monkeypatch.setattr(cli.sys, "stderr", quiet)
     assert cli.main([*argv, "--force"]) == EXIT_OK
