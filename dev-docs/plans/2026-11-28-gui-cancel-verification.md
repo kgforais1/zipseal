@@ -171,6 +171,9 @@ caught by `verifying`. A `--no-verify` run never emits verification events.
 - [ ] Add `part_verifying` to the GUI's `_QueueProgress`, add `total` to
       `ProgressUpdate` and update its `phase`/`value` comments, and reset the
       verification throttle on every part's initial `verified == 0` event.
+      Update the `_QueueProgress` docstring: the core now calls it during
+      verification as well as while writing, so a cancel can land on a
+      decryption chunk.
 - [ ] Update `gui_view._handle` to pass `event.total`, change
       `_show_progress` to accept `total=0`, and add the explicit
       `elif phase == "verify":` branch before the `else` `"verified"` branch.
@@ -197,11 +200,13 @@ All tests run headlessly except the view test, which carries `@pytest.mark.gui`.
   `(kind, number, value, total)` so the verification total is not lost. Append
   `0` for the existing events and update `Event`, `of`, `numbers`, and every
   test that unpacks the old three-tuple.
-- One part: assert exactly one initial `(number, 0, total)`, strictly growing
-  per-chunk `verified` values, and exactly one terminal
-  `(number, total, total)` that may repeat the last chunk's value. The overall
-  sequence is nondecreasing, and the total equals the sum of the writer's
-  recorded entry sizes. Every event sits between `verifying` and `verified`.
+- One part: treat the first verify event as the initial
+  `(number, 0, total)`, the last as the terminal `(number, total, total)`, and
+  the events between as per-chunk. Assert the per-chunk `verified` values
+  strictly grow and the terminal may repeat the last chunk's value. The
+  overall sequence is nondecreasing, and the total equals the sum of the
+  writer's recorded entry sizes. Every event sits between `verifying` and
+  `verified`.
 - A zero-byte entry: no per-chunk event for that entry. If the whole part is
   zero bytes, there are no chunk events at all and the initial and terminal
   values are both 0; if other entries have data, the terminal is their total.
@@ -224,7 +229,8 @@ All tests run headlessly except the view test, which carries `@pytest.mark.gui`.
 
 - The existing progress test also asserts a `verify` event with the part
   number, a total equal to the sum of the writer's recorded entry sizes (not
-  the `.zip` size), and that the last `verify` event precedes `verified`.
+  the `.zip` size; for the `make_source` fixture, the two source file sizes),
+  and that the last `verify` event precedes `verified`.
 - Cancel while verifying: monkeypatch `_QueueProgress.part_verifying` to call
   `controller.cancel()` and then the original method, but only on the first
   callback with `verified > 0`, so the test exercises an active consumer
@@ -294,9 +300,10 @@ Repeat once with `--hide-names` checked.
 - **Wrong or corrupt archive:** progress may stop partway or show 100% before
   the structural check fails. The final state is the existing `VerifyError`,
   not a success.
-- **Empty entry or empty part:** `total` can be zero; there are no per-chunk
-  events, and the initial and terminal calls are both `(0, 0)`, so they still
-  check cancellation.
+- **Empty entry or empty part:** a zero-byte entry produces no per-chunk
+  event but does not change the part's total when other entries have data. If
+  the whole part is zero bytes, `total` is zero and the initial and terminal
+  calls are both `(0, 0)`, so they still check cancellation.
 - **Protocol change:** `Progress` is an internal protocol. Every
   implementation in this repo (`_TtyProgress`, `_QueueProgress`, the test
   `Recorder`) and every test double must add the method. There is no public
@@ -308,9 +315,9 @@ Repeat once with `--hide-names` checked.
   path, password or content is added to the queue, the status line or the log.
 - **Structural and metadata tail:** documented above. A cancel during
   `stream_unzip`'s central-directory drain, `_verify_inner`'s outer-HMAC
-  drain, a zero-byte entry, or `zipcheck` waits for that work and lands at
-  `part_verified`. All of it is bounded by entry count or metadata, not by
-  the size of the encrypted entry data.
+  drain, a run of zero-byte entries, or `zipcheck` waits for that work and
+  lands at `part_verified`. All of it is bounded by entry count or metadata,
+  not by the size of the encrypted entry data.
 
 ## Review changes
 
@@ -342,5 +349,11 @@ Repeat once with `--hide-names` checked.
   test now asserts an empty output directory and rejects matching volume
   names.
 - 2026-11-28: Final clearance at `4e80499`: HungerG Free and Seaglass Alpha
-  Free both returned `VERDICT: CLEAR`. This review-log-only commit is the
-  final plan state; the plan is ready for user approval.
+  Free both returned `VERDICT: CLEAR`.
+- 2026-11-28: Muse Spark 1.3 Contributor reviewed `e8e6ea6` and returned
+  `VERDICT: CLEAR` with no findings. The author review found three
+  precision gaps: the empty-entry risk bullet conflated a zero-byte entry
+  with a zero-byte part, the `_QueueProgress` docstring update was missing
+  from the task list, and the one-part test did not say which events are the
+  initial and terminal. Those are fixed here; final Muse clearance of the
+  clarity edits is pending.
