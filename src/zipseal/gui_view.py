@@ -299,7 +299,7 @@ class View:
         if isinstance(event, Log):
             self._append_log(event.line)
         elif isinstance(event, ProgressUpdate):
-            self._show_progress(event.phase, event.number, event.value)
+            self._show_progress(event.phase, event.number, event.value, event.total)
         elif isinstance(event, Error):
             self._failed(event.message)
         elif isinstance(event, Stopped):
@@ -307,7 +307,7 @@ class View:
         else:
             self._finished()
 
-    def _show_progress(self, phase: str, number: int, value: int) -> None:
+    def _show_progress(self, phase: str, number: int, value: int, total: int = 0) -> None:
         # Events queued before the cancel landed must not hide "cancelling …".
         # The run's final event still sets the status.
         if self._cancelling:
@@ -318,6 +318,8 @@ class View:
             self.status.set(f"{value:,} bytes written")
         elif phase == "verifying":
             self.status.set(f"verifying {value} part(s) …")
+        elif phase == "verify":
+            self.status.set(f"verifying part {number} … {value:,} of {total:,} bytes")
         else:
             self.status.set(f"part {number} verified, {value:,} bytes")
 
