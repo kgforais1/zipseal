@@ -50,9 +50,10 @@ class Log(NamedTuple):
 class ProgressUpdate(NamedTuple):
     """One of the core's `Progress` events, for the status line and the bar."""
 
-    phase: str  # "started", "bytes", "verifying" or "verified"
+    phase: str  # "started", "bytes", "verifying", "verify" or "verified"
     number: int  # the part, or 0 when the phase has no part number
-    value: int  # bytes written, or the verified part's size
+    value: int  # bytes written, bytes hashed for "verify", or verified size
+    total: int = 0  # plaintext bytes in the part for "verify", otherwise 0
 
 
 class Error(NamedTuple):
@@ -127,18 +128,21 @@ class _QueueProgress:
     """A `Progress` that puts events on the queue. It runs in the worker thread, so
     the queue is the only thing it touches.
 
-    Byte counts are running totals, so each one replaces the last. At most one is
-    queued per `BYTES_INTERVAL`, which bounds the queue however fast the disk is.
+    Byte counts are running totals, so each one replaces the last. At most one
+    writing or intermediate verification event is queued per `BYTES_INTERVAL`,
+    which bounds the queue however fast the disk is. Verification always queues
+    its initial zero and terminal total.
 
-    It is also where a cancel lands. The core calls it once per chunk written, so
-    raising `Cancelled` here stops the job within one chunk, and the core's usual
-    cleanup removes the `.temp` files.
+    It is also where a cancel lands. The core calls it once per chunk written
+    and during verification, so raising `Cancelled` here stops the job within
+    one chunk, and the core's usual cleanup removes the `.temp` files.
     """
 
     def __init__(self, events: queue.Queue[Event], cancel: threading.Event) -> None:
         self._events = events
         self._cancel = cancel
         self._last_bytes = float("-inf")
+        self._last_verify = float("-inf")
 
     def _check(self) -> None:
         if self._cancel.is_set():
@@ -159,6 +163,15 @@ class _QueueProgress:
     def verifying(self, parts: int) -> None:
         self._check()
         self._events.put(ProgressUpdate("verifying", 0, parts))
+
+    def part_verifying(self, number: int, verified: int, total: int) -> None:
+        self._check()
+        now = time.monotonic()
+        if verified == 0:
+            self._last_verify = float("-inf")
+        if verified == total or now - self._last_verify >= BYTES_INTERVAL:
+            self._last_verify = now
+            self._events.put(ProgressUpdate("verify", number, verified, total))
 
     def part_verified(self, number: int, size: int) -> None:
         self._check()

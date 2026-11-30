@@ -18,7 +18,7 @@ import pytest
 from helpers import leftovers, make_tree
 
 from zipseal import gui, passwords, pipeline
-from zipseal.errors import UsageError, WriteError
+from zipseal.errors import Cancelled, UsageError, WriteError
 from zipseal.gui import (
     CUSTOM_SIZE,
     SIZE_PRESETS,
@@ -305,6 +305,48 @@ def test_byte_events_are_throttled(monkeypatch: pytest.MonkeyPatch) -> None:
     assert [e.value for e in queued] == [10, 40]  # type: ignore[attr-defined]
 
 
+def test_verify_events_are_throttled(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = iter([0.0, 0.01, 0.02, 0.5, 0.51, 0.52, 0.53, 0.54, 0.55, 0.56])
+    monkeypatch.setattr(gui.time, "monotonic", lambda: next(clock))
+    events: queue.Queue[object] = queue.Queue()
+    progress = gui._QueueProgress(events, threading.Event())  # type: ignore[arg-type]
+    for verified in (0, 10, 20, 30, 40, 50):
+        progress.part_verifying(1, verified, 50)
+    progress.part_verifying(2, 0, 20)
+    progress.part_verifying(2, 20, 20)
+    progress.part_verifying(3, 0, 0)
+    progress.part_verifying(3, 0, 0)
+    queued = [events.get_nowait() for _ in range(events.qsize())]
+    assert [
+        (event.phase, event.number, event.value, event.total)
+        for event in queued
+        if isinstance(event, ProgressUpdate)
+    ] == [
+        ("verify", 1, 0, 50),
+        ("verify", 1, 30, 50),
+        ("verify", 1, 50, 50),
+        ("verify", 2, 0, 20),
+        ("verify", 2, 20, 20),
+        ("verify", 3, 0, 0),
+        ("verify", 3, 0, 0),
+    ]
+
+
+def test_cancel_is_checked_before_verify_throttling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = iter([0.0])
+    monkeypatch.setattr(gui.time, "monotonic", lambda: next(clock))
+    events: queue.Queue[object] = queue.Queue()
+    cancel = threading.Event()
+    progress = gui._QueueProgress(events, cancel)  # type: ignore[arg-type]
+    progress.part_verifying(1, 0, 50)
+    cancel.set()
+    with pytest.raises(Cancelled):
+        progress.part_verifying(1, 10, 50)  # inside the throttle window
+    assert events.qsize() == 1  # only the initial event was queued
+
+
 def test_an_empty_password_is_rejected_by_the_core(tmp_path: Path) -> None:
     controller = Controller()
     events = start(controller, spec(tmp_path), password="", confirm="")
@@ -348,14 +390,27 @@ def test_a_generated_password_is_made_on_the_calling_thread(
 def test_progress_events_reach_the_view(tmp_path: Path) -> None:
     controller = Controller()
     events = start(controller, spec(tmp_path), password=PASSWORD, confirm=PASSWORD)
-    assert [(e.phase, e.number, e.value) for e in progress(events) if e.phase == "started"] == [
+    updates = progress(events)
+    assert [(e.phase, e.number, e.value) for e in updates if e.phase == "started"] == [
         ("started", 1, 0)
     ]
     size = (tmp_path / "out" / "b.zip").stat().st_size
-    written = [e.value for e in progress(events) if e.phase == "bytes"]
+    written = [e.value for e in updates if e.phase == "bytes"]
     assert written and written == sorted(written)
     assert 0 < written[0] and written[-1] <= size
-    verified = [e for e in progress(events) if e.phase == "verified"]
+    source = tmp_path / "in"
+    expected = (source / "a.txt").stat().st_size + (source / "b.bin").stat().st_size
+    verify = [e for e in updates if e.phase == "verify"]
+    assert verify
+    assert verify[0].number == 1 and verify[0].value == 0 and verify[0].total == expected
+    assert verify[-1].value == verify[-1].total == expected
+    phases = [e.phase for e in updates]
+    assert (
+        phases.index("verifying")
+        < max(index for index, event in enumerate(updates) if event.phase == "verify")
+        < phases.index("verified")
+    )
+    verified = [e for e in updates if e.phase == "verified"]
     assert [(e.number, e.value) for e in verified] == [
         (1, (tmp_path / "out" / "b.zip").stat().st_size)
     ]
@@ -378,6 +433,32 @@ def test_cancel_mid_write_stops_and_leaves_nothing(
 
     monkeypatch.setattr(gui._QueueProgress, "bytes_written", cancel_then_count)  # pyright: ignore[reportPrivateUsage]
     events = start(controller, spec(tmp_path), generate=True)
+    last = events[-1]
+    assert isinstance(last, Stopped) and last.message == "cancelled: no archive was written"
+    assert not error_events(events)
+    assert os.listdir(tmp_path / "out") == []
+    assert controller.take_generated_password() is None
+
+
+@pytest.mark.parametrize("hide_names", [False, True])
+def test_cancel_mid_verify_stops_and_leaves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hide_names: bool
+) -> None:
+    controller = Controller()
+    original = gui._QueueProgress.part_verifying  # pyright: ignore[reportPrivateUsage]
+    cancelled = False
+
+    def cancel_then_report(
+        self: gui._QueueProgress, number: int, verified: int, total: int
+    ) -> None:  # pyright: ignore[reportPrivateUsage]
+        nonlocal cancelled
+        if verified > 0 and not cancelled:
+            cancelled = True
+            controller.cancel()
+        original(self, number, verified, total)
+
+    monkeypatch.setattr(gui._QueueProgress, "part_verifying", cancel_then_report)  # pyright: ignore[reportPrivateUsage]
+    events = start(controller, spec(tmp_path, hide_names=hide_names), generate=True)
     last = events[-1]
     assert isinstance(last, Stopped) and last.message == "cancelled: no archive was written"
     assert not error_events(events)

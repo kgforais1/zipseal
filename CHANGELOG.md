@@ -6,6 +6,13 @@ All notable user-facing changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- In the GUI, Cancel now stops a run while a part is being verified, and the
+  status line reports the plaintext bytes checked so far. The CLI output is
+  unchanged
+  ([plan](dev-docs/plans/archive/2026-11-28-gui-cancel-verification.md)).
+
 ## [0.3.0] - 2026-11-24
 
 ### Added

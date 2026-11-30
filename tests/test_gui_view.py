@@ -76,12 +76,31 @@ def test_save_as_passes_the_folder_and_a_bare_name(
 
 
 @pytest.mark.gui
+def test_verify_progress_status(view) -> None:  # type: ignore[no-untyped-def]
+    from zipseal.gui import ProgressUpdate
+
+    view._set_busy(True, cancellable=True)
+    view._handle(ProgressUpdate("verify", 1, 512, 1024))
+    assert view.status.get() == "verifying part 1 … 512 of 1,024 bytes"
+
+
+@pytest.mark.gui
+def test_verified_progress_status(view) -> None:  # type: ignore[no-untyped-def]
+    from zipseal.gui import ProgressUpdate
+
+    view._set_busy(True, cancellable=True)
+    view._handle(ProgressUpdate("verified", 1, 2048))
+    assert view.status.get() == "part 1 verified, 2,048 bytes"
+
+
+@pytest.mark.gui
 def test_queued_progress_does_not_hide_cancelling(view) -> None:  # type: ignore[no-untyped-def]
     from zipseal.gui import ProgressUpdate, Stopped
 
     view._set_busy(True, cancellable=True)
     view._cancel()
     view._handle(ProgressUpdate("bytes", 0, 4096))  # queued before the cancel landed
+    view._handle(ProgressUpdate("verify", 1, 512, 1024))
     assert view.status.get() == "cancelling …"
     view._handle(Stopped("cancelled: no archive was written"))
     assert view.status.get() == "cancelled: no archive was written"

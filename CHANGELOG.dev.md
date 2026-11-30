@@ -130,6 +130,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
+  progress through it, the GUI throttles it and shows a verification status,
+  and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
+  hide-names totals, zero-byte parts, GUI throttling, and view status
+  ([plan](dev-docs/plans/archive/2026-11-28-gui-cancel-verification.md)).
 - PyPI Trusted Publishing: `.github/workflows/pypi.yml` builds `uv build`
   on a published release or explicit dispatch (never on a tag push), gates
   the upload behind the `pypi` environment, and publishes with PEP 740

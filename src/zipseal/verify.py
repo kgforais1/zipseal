@@ -11,6 +11,7 @@ from stream_unzip import AE_2, AES_256, NO_ENCRYPTION, UnzipError, stream_unzip
 from zipseal import plan, zipcheck
 from zipseal.errors import VerifyError
 from zipseal.passwords import Password
+from zipseal.progress import Progress
 from zipseal.write import EntryRecord
 
 READ_CHUNK = 1 << 16
@@ -26,12 +27,21 @@ def _check_entries(
     label: str,
     members: Iterable[tuple[bytes, int | None, Iterable[bytes]]],
     records: list[EntryRecord],
+    progress: Progress | None = None,
+    number: int = 0,
 ) -> None:
+    total = sum(r.size for r in records)
+    if progress is not None:
+        progress.part_verifying(number, 0, total)
     expected = iter(records)
+    verified = 0
     for raw_name, _, chunks in members:
         digest = hashlib.sha256()
         for chunk in chunks:
             digest.update(chunk)
+            if progress is not None and chunk:
+                verified += len(chunk)
+                progress.part_verifying(number, verified, total)
         record = next(expected, None)
         name = raw_name.decode("utf-8", "replace")
         if record is None or raw_name != record.arcname.encode("utf-8"):
@@ -40,6 +50,8 @@ def _check_entries(
             raise VerifyError(f"{label}: {name} does not match its source")
     if next(expected, None) is not None:
         raise VerifyError(f"{label}: entries are missing")
+    if progress is not None:
+        progress.part_verifying(number, total, total)
 
 
 class _TailKeeper:
@@ -74,11 +86,16 @@ def verify_part(
     password: Password,
     records: list[EntryRecord],
     inner: tuple[int, int] | None = None,
+    *,
+    progress: Progress | None = None,
+    number: int = 0,
 ) -> None:
     """Decrypt every entry (checking each HMAC), compare SHA-256 values, check structure.
 
     `inner` is (inner zip size, central directory + end record bytes) under
-    --hide-names, where the part holds one encrypted payload.zip.
+    --hide-names, where the part holds one encrypted payload.zip. `progress`,
+    when given, hears `part_verifying` for the plaintext bytes as they are
+    hashed, and a front end may raise from it to cancel the run.
     """
     label = path.name
     try:
@@ -93,9 +110,9 @@ def verify_part(
         )
         try:
             if inner is None:
-                _check_entries(label, outer, records)
+                _check_entries(label, outer, records, progress=progress, number=number)
             else:
-                _verify_inner(label, outer, records, inner)
+                _verify_inner(label, outer, records, inner, progress=progress, number=number)
         except UnzipError as exc:
             raise VerifyError(f"{label}: failed to decrypt ({type(exc).__name__})") from None
         if inner is None:
@@ -111,6 +128,8 @@ def _verify_inner(
     outer: Iterable[tuple[bytes, int | None, Iterable[bytes]]],
     records: list[EntryRecord],
     inner: tuple[int, int],
+    progress: Progress | None = None,
+    number: int = 0,
 ) -> None:
     inner_size, inner_tail = inner
     members = iter(outer)
@@ -123,6 +142,8 @@ def _verify_inner(
         inner_label,
         stream_unzip(payload, allowed_encryption_mechanisms=(NO_ENCRYPTION,)),
         records,
+        progress=progress,
+        number=number,
     )
     for _ in payload:  # drain the inner central directory, so the outer HMAC is checked
         pass

@@ -145,11 +145,15 @@ while the run works. If an earlier run was killed and left `.temp` files in
 the way, the next run stops and lists them. Delete those, then try again.
 
 Press Cancel to stop a run. It takes effect at the next progress checkpoint.
-Then zipseal writes no archive and says so in the log area. It tries to remove
-its `.temp` files, and the log area lists any it could not delete. If zipseal is already publishing the parts, the run finishes, the
-archive stays, and the status says `done`. The window cannot close while a
-run works, so cancel it first. A dry run cannot be cancelled, so wait for it to
-finish.
+While a part is being verified, the status line counts the bytes checked. A
+cancel lands within a non-empty data chunk; zero-byte entries and the
+metadata/structural checks that follow the data are not chunked, so a cancel
+there lands at the next part check. Then zipseal writes no archive and says so
+in the log area. It tries to remove its `.temp` files, and the log area lists
+any it could not delete. If zipseal is already publishing the parts, the run
+finishes, the archive stays, and the status says `done`. The window cannot
+close while a run works, so cancel it first. A dry run cannot be cancelled,
+so wait for it to finish.
 
 ## What the window keeps
 

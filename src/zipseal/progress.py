@@ -6,9 +6,10 @@ polled with `after()`. Front ends never call these methods themselves.
 
 The core invokes them in order, from the one thread that runs the job, and only
 while work is happening: a part is announced before it is written, its bytes are
-counted as they land, and it is reported done after its post-write check. Events
-carry part numbers and byte counts, never a password, a file name, a path or
-file contents.
+counted as they land, and it is reported done after its post-write check. After
+writing, each part is announced as verifying, its plaintext bytes are counted as
+they are hashed, and it is reported done after the same check. Events carry part
+numbers and byte counts, never a password, a file name, a path or file contents.
 """
 
 from typing import Protocol, runtime_checkable
@@ -19,7 +20,9 @@ class Progress(Protocol):
     """What a front end hears while one archive job runs.
 
     Exactly one part is being written at a time, so a `bytes_written` count
-    belongs to the part that `part_started` announced last.
+    belongs to the part that `part_started` announced last. Verification then
+    reads one part at a time, so a `part_verifying` count belongs to the part
+    whose number it carries.
     """
 
     def part_started(self, number: int) -> None:
@@ -38,6 +41,18 @@ class Progress(Protocol):
         """Every part is written, and decrypting `parts` parts is about to start.
 
         Not called for a `no_verify` run.
+        """
+        ...
+
+    def part_verifying(self, number: int, verified: int, total: int) -> None:
+        """Part `number` is being decrypted; `verified` of its plaintext bytes
+        have been hashed so far.
+
+        Called once with 0 at the start of each part, once per non-empty
+        plaintext chunk, then exactly once with `verified == total`. The
+        terminal value may equal the last chunk's value, so the sequence is
+        nondecreasing rather than strictly increasing. Not called for a
+        `no_verify` run.
         """
         ...
 
