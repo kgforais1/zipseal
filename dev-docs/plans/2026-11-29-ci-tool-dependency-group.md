@@ -16,7 +16,7 @@ updates `uses:` references, not versions inside `run:` steps).
 
 ## Background / current state
 
-Verified in tree (worktree `plan-ci-tool-groups`, based on main `718fb49`):
+Verified in tree on branch `plan/ci-tool-groups`:
 
 | Tool | Current pin | Where |
 |---|---|---|
@@ -32,6 +32,10 @@ only `dev = [basedpyright, hypothesis, pytest, pyyaml]` and
 sections). They are the exact hole named in
 `dev-docs/plans/archive/2026-10-15-sha-pin-ci-tooling.md:545-561`: exact
 `uvx` pins but no hashes, no guard, invisible to Dependabot.
+
+Out of scope: `pyproject.toml:54` has a pre-existing
+`uv_build>=0.12.10,<0.14.0` bound, while the archived plan records
+`<0.13.0`. Leave it alone and do not conflate it with this change.
 
 Existing groups in `pyproject.toml:41-51`:
 
@@ -144,8 +148,9 @@ Flags / env notes:
 - `--no-project` steps (`pypi.yml:83`, `release.yml` version readers): do
   **not** add `--group ci` — they deliberately run without the project env.
 - Caching: no workflow change. `setup-uv`'s default cache covers the larger
-  env automatically; expect ~+100-200 MB cache (pip-audit + pre-commit +
-  zizmor trees) and ~10-30 s extra sync on cache miss. No `UV_CACHE` /
+  env automatically; expect a larger cache for the pip-audit, pre-commit and
+  zizmor trees and a little extra sync time on a cache miss. Measure the
+  first run rather than relying on an estimate. No `UV_CACHE` /
   `cache-dependency-glob` edits needed.
 - Header comments to update in the same diff: `ci.yml:1-4`
   ("uvx ... pins an exact version") and `dependency-audit.yml:15-20`
@@ -164,13 +169,16 @@ run the three tools nor should pay the sync cost.
   text (known hole, archived plan "Known remaining holes"). After this change
   the `uvx ==` pins are gone, so the hole closes by deletion — but nothing
   stops a future `uvx tool==x` from reappearing. Add a rule 4 to
-  `check_pins.py`: fail on `run:` steps matching
-  `uvx ... <name>==` for `pip-audit|pre-commit|zizmor` (and ideally any
+  `check_pins.py`: fail on `run:` steps matching an inline
+  `uvx ... <name>==` pin for `pip-audit|pre-commit|zizmor` (and ideally any
   `uvx --no-build <pkg>==` inline pin), with fixture rows in
   `tests/test_check_pins.py` (pass: `uv run --group ci ...`; fail:
   `uvx --no-build pip-audit==...`, `uvx zizmor==...`, `--python 3.12`
-  variant). Update `dev-docs/README.md:131` hooks-table row to mention
-  rule 4.
+  variant). Do not flag the `uvx --from "$wheel" zipseal ...` smoke calls
+  (`ci.yml:91`, `pypi.yml:113`); those point at locally built artifacts, not
+  registry pins. Update `dev-docs/README.md:131` hooks-table row to mention
+  rule 4 and bump that file's `Last reviewed` date in the landing doc
+  update.
 - Pre-commit hook environments: unchanged.
   `.pre-commit-config.yaml:55-69` `local` hooks (`check-pins` via
   `uv run python`, `basedpyright` via `uv run --group build`) keep their
@@ -179,9 +187,11 @@ run the three tools nor should pay the sync cost.
   already happens today for `build`, so no new deadlock, but the
   `checks`/`check-hooks` jobs must keep the explicit `sync --group ci`
   *before* the `pre-commit run` line (no `--no-sync` on the sync step).
-- Dependabot: PEP 735 support for the `uv` ecosystem landed on 2026-02-13
-  (dependabot-core issue #10847), so the `ci` group (`dependabot.yml:10-31`)
-  is picked up automatically — no config change required. Minor/patch bumps
+- Dependabot: PEP 735 support for the `uv` ecosystem landed in
+  dependabot-core PR #12720 (merged 2025-07-30; the Python-ecosystem issue
+  #10847 was closed on 2026-02-13), so the `ci` group
+  (`dependabot.yml:10-31`) is picked up automatically — no config change
+  required. Minor/patch bumps
   join the existing `minor-and-patch` group; majors open individually. The
   `github-actions` group is unaffected (it never saw inline `run:` pins).
   Security advisories against `pip-audit`/`pre-commit`/`zizmor` now alert
@@ -211,10 +221,10 @@ run the three tools nor should pay the sync cost.
   the diff, as with `dev`/`build`.
 - **Local developer setup:** `uv sync` (default: project + `dev`) no longer
   suffices to run the gates that CI runs from the group. Document
-  `uv sync --group ci` (or `uv run --group ci ...`, which syncs on demand)
-  in `AGENTS.md` commands if that file lists the gate commands.
-  `pre-commit install` itself is unaffected (hooks run from their own envs
-  or `uv run` entries).
+  `uv run --group ci pre-commit install` and
+  `uv run --group ci pre-commit run --all-files` (or sync `--group ci` and
+  activate that environment) in `AGENTS.md`; a bare `pre-commit install` is
+  no longer available after a plain `uv sync`.
 - **Python 3.11/3.13:** `pip-audit` supports >=3.10, `pre-commit` and
   `zizmor` 1.31.0 support >=3.11; the obsolete `--python 3.12` override can
   be dropped. Re-confirm the locked `requires-python` after `uv lock`.
@@ -226,6 +236,7 @@ run the three tools nor should pay the sync cost.
 ## Verification
 
 ```sh
+export RUNNER_TEMP="$(mktemp -d)"   # also serves the export below
 uv lock --check
 uv sync --locked --group ci
 uv run --locked --group ci --no-sync pre-commit --version   # expect 4.7.0
@@ -244,8 +255,8 @@ grep -rn 'uvx.*pip-audit\|uvx.*pre-commit\|uvx.*zizmor' .github/workflows/  # ex
 
 - `uv.lock` contains `ci = [pip-audit, pre-commit, zizmor]` under
   `[package.metadata.requires-dev]` with `==` specifiers and hashes;
-  `git diff --stat` shows `pyproject.toml` + `uv.lock` only for the tooling
-  commit.
+  `git diff --stat` shows `pyproject.toml` (`[dependency-groups]`) +
+  `uv.lock` only for the tooling commit.
 - No `uvx` invocation with an inline `pip-audit|pre-commit|zizmor` pin
   remains in any workflow.
 - `check-pins` passes on the tree; new rule-4 fixture rows pass.
@@ -275,9 +286,12 @@ grep -rn 'uvx.*pip-audit\|uvx.*pre-commit\|uvx.*zizmor' .github/workflows/  # ex
   pins paragraph moves to the `ci` group description; keep the
   `.github/uv.toml` and `BUILD_PYTHON` paragraphs unchanged.
 - `dev-docs/README.md:131` hooks table: extend the `check-pins` row with the
-  new `run:`-pin rule.
-- `AGENTS.md`: only if it enumerates the gate commands — add `--group ci`
-  to the sync/run lines; no new policy section.
+  new `run:`-pin rule and bump its `Last reviewed` marker to the landing
+  date.
+- `AGENTS.md`: update the gate commands to
+  `uv run --group ci pre-commit install` and
+  `uv run --group ci pre-commit run --all-files`; do not add `ci` to the
+  generic `uv sync` line. No new policy section.
 - `SPEC.md`, `user-docs/`: no change (no user-visible behavior).
 - `CHANGELOG.md`: no entry (not user-visible).
 
@@ -294,9 +308,9 @@ grep -rn 'uvx.*pip-audit\|uvx.*pre-commit\|uvx.*zizmor' .github/workflows/  # ex
    `uv run pytest -q -k check_pins` and the real-tree test.
 4. **Close-out commit:** plan `Status: complete` + `git mv` to
    `plans/archive/`, `TODO.md` line deletion, `CHANGELOG.dev.md` entry,
-   `dev-docs/releasing.md` tool-pins update, `Last reviewed` bumps only for
-   docs re-read. Final `pre-commit run --all-files` + full
-   `uv run pytest -q`.
+   `dev-docs/releasing.md` tool-pins update, and `dev-docs/README.md`
+   `Last reviewed` bump (it is edited for the hooks table). Final
+   `pre-commit run --all-files` + full `uv run pytest -q`.
 
 Do not bundle with the GUI/drag-and-drop, Windows-port, or 7z-format TODO
 items.
@@ -307,4 +321,5 @@ items.
 - [ ] Task 2: all five `uvx` call sites rewritten (2x pre-commit, 2x pip-audit weekly/audit, 1x zizmor + new sync), header comments updated, `grep` for residual inline pins empty.
 - [ ] Task 3: `check-pins` rule 4 + fixture rows land and pass; hooks table updated; Dependabot `uv` coverage confirmed (no `dependabot.yml` change needed).
 - [ ] Verification block green locally; PR CI green (`checks`, both `audit` jobs, `vulnerable-actions`, release `check-*` via dispatch); `latest-deps.yml` unaffected.
-- [ ] Close-out: plan archived, TODO line deleted, `CHANGELOG.dev.md` + `releasing.md` updated.
+- [ ] Close-out: plan archived, TODO line deleted, `CHANGELOG.dev.md` +
+  `releasing.md` updated, `dev-docs/README.md` `Last reviewed` bumped.
