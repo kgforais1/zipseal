@@ -228,10 +228,10 @@ run the three tools nor should pay the sync cost.
 - **Python 3.11/3.13:** `pip-audit` supports >=3.10, `pre-commit` and
   `zizmor` 1.31.0 support >=3.11; the obsolete `--python 3.12` override can
   be dropped. Re-confirm the locked `requires-python` after `uv lock`.
-- **Rollback:** single revert — restore the four `uvx ...==...` lines, drop
-  the `ci` group, `uv lock`. Keep the `check-pins` rule 4 in place (it
-  passes vacuously with no `uvx` pins) or revert it in the same commit;
-  either is safe.
+- **Rollback:** single revert — restore the six `uvx ...==...` call sites
+  (2 pre-commit, 3 pip-audit, 1 zizmor), drop the `ci` group, `uv lock`.
+  Keep the `check-pins` rule 4 in place (it passes vacuously with no `uvx`
+  pins) or revert it in the same commit; either is safe.
 
 ## Verification
 
@@ -242,13 +242,21 @@ uv sync --locked --group ci
 uv run --locked --group ci --no-sync pre-commit --version   # expect 4.7.0
 uv run --locked --group ci --no-sync pip-audit --version    # expect 2.10.1
 uv run --locked --group ci --no-sync zizmor --version       # expect 1.31.0
+uv sync --locked --group ci --python 3.11
+uv run --locked --group ci --no-sync --python 3.11 pip-audit --version
+uv run --locked --group ci --no-sync --python 3.11 pre-commit --version
+uv run --locked --group ci --no-sync --python 3.11 zizmor --version
+uv sync --locked --group ci --python 3.13
+uv run --locked --group ci --no-sync --python 3.13 pip-audit --version
+uv run --locked --group ci --no-sync --python 3.13 pre-commit --version
+uv run --locked --group ci --no-sync --python 3.13 zizmor --version
 uv export --locked --no-dev --no-group ci --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
 uv run --locked --group ci --no-sync pip-audit -r "$RUNNER_TEMP/req.txt"
 uv run --locked --group ci --no-sync pre-commit run --all-files --show-diff-on-failure
 uv run python hooks/scripts/check_pins.py .pre-commit-config.yaml .github/workflows/ci.yml .github/workflows/dependency-audit.yml .github/workflows/release.yml .github/uv.toml
 uv run pytest -q -k 'check_pins or pins'
-pre-commit run --all-files                # local hook suite, incl. check-pins + basedpyright
-grep -rn 'uvx.*pip-audit\|uvx.*pre-commit\|uvx.*zizmor' .github/workflows/  # expect empty
+uv run --locked --group ci --no-sync pre-commit run --all-files
+grep -rnE 'uvx.*(pip-audit|pre-commit|zizmor)' .github/workflows/  # expect empty
 ```
 
 ### Acceptance criteria
@@ -284,14 +292,16 @@ grep -rn 'uvx.*pip-audit\|uvx.*pre-commit\|uvx.*zizmor' .github/workflows/  # ex
   item links here.
 - `dev-docs/releasing.md:414-422` ("Tool pins" section): update — the `uvx`
   pins paragraph moves to the `ci` group description; keep the
-  `.github/uv.toml` and `BUILD_PYTHON` paragraphs unchanged.
+  `.github/uv.toml` and `BUILD_PYTHON` paragraphs unchanged, and bump its
+  `Last reviewed` marker to the landing date.
 - `dev-docs/README.md:131` hooks table: extend the `check-pins` row with the
   new `run:`-pin rule and bump its `Last reviewed` marker to the landing
   date.
 - `AGENTS.md`: update the gate commands to
   `uv run --group ci pre-commit install` and
   `uv run --group ci pre-commit run --all-files`; do not add `ci` to the
-  generic `uv sync` line. No new policy section.
+  generic `uv sync` line. Bump its `Last reviewed` marker to the landing
+  date. No new policy section.
 - `SPEC.md`, `user-docs/`: no change (no user-visible behavior).
 - `CHANGELOG.md`: no entry (not user-visible).
 
@@ -308,9 +318,10 @@ grep -rn 'uvx.*pip-audit\|uvx.*pre-commit\|uvx.*zizmor' .github/workflows/  # ex
    `uv run pytest -q -k check_pins` and the real-tree test.
 4. **Close-out commit:** plan `Status: complete` + `git mv` to
    `plans/archive/`, `TODO.md` line deletion, `CHANGELOG.dev.md` entry,
-   `dev-docs/releasing.md` tool-pins update, and `dev-docs/README.md`
-   `Last reviewed` bump (it is edited for the hooks table). Final
-   `pre-commit run --all-files` + full `uv run pytest -q`.
+   `dev-docs/releasing.md` tool-pins update, and `Last reviewed` bumps for
+   `AGENTS.md`, `dev-docs/README.md` and `dev-docs/releasing.md` because all
+   three are edited. Final `uv run --locked --group ci pre-commit run
+   --all-files` + full `uv run pytest -q`.
 
 Do not bundle with the GUI/drag-and-drop, Windows-port, or 7z-format TODO
 items.
@@ -318,8 +329,9 @@ items.
 ## Checklist
 
 - [ ] Task 1: `ci` group added, `uv lock` fresh, versions verified on 3.11 and 3.13; `zizmor` 3.11+ requirement recorded and the `--python 3.12` override dropped.
-- [ ] Task 2: all five `uvx` call sites rewritten (2x pre-commit, 2x pip-audit weekly/audit, 1x zizmor + new sync), header comments updated, `grep` for residual inline pins empty.
+- [ ] Task 2: all six `uvx` call sites rewritten (2x pre-commit, 3x pip-audit, 1x zizmor + new sync), header comments updated, `grep` for residual inline pins empty.
 - [ ] Task 3: `check-pins` rule 4 + fixture rows land and pass; hooks table updated; Dependabot `uv` coverage confirmed (no `dependabot.yml` change needed).
 - [ ] Verification block green locally; PR CI green (`checks`, both `audit` jobs, `vulnerable-actions`, release `check-*` via dispatch); `latest-deps.yml` unaffected.
 - [ ] Close-out: plan archived, TODO line deleted, `CHANGELOG.dev.md` +
-  `releasing.md` updated, `dev-docs/README.md` `Last reviewed` bumped.
+  `releasing.md` updated, `Last reviewed` bumped for `AGENTS.md`,
+  `dev-docs/README.md` and `dev-docs/releasing.md`.
