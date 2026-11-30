@@ -94,14 +94,13 @@ uv sync --locked --group ci
 - `uv` itself — stays in `.github/uv.toml`, guarded by `check-pins` rule 2.
   Do not add `uv` to any dependency group.
 
-### Open question
+### Resolved during review
 
-`dependency-audit.yml:81` passes `--python 3.12` to `uvx zizmor`. If
-`zizmor 1.31.0` publishes wheels for 3.11-3.13 the override can be dropped
-(CI runners already have the job Python); if any marker requires `>=3.12`,
-keep `uv run --python 3.12 --group ci zizmor` for that one step and record
-why. Do not guess — read the resolved `requires-python` from `uv.lock`
-after `uv lock`.
+`dependency-audit.yml:81` passes `--python 3.12` to `uvx zizmor`. PyPI
+metadata for `zizmor==1.31.0` declares `Requires-Python: >=3.11` and ships
+wheels for CPython 3.11+ on the CI platforms. Drop the `--python 3.12`
+override and let the job interpreter run it; re-confirm the resolved
+`requires-python` in `uv.lock` after `uv lock`.
 
 ## Task 2: rewrite the workflow steps
 
@@ -118,7 +117,7 @@ sync plus `uv run --locked --group ci --no-sync <tool> ...`, mirroring
 | `ci.yml:34` `checks` hooks | `uvx --no-build pre-commit==4.7.0 run --all-files --show-diff-on-failure` | `uv run --locked --group ci --no-sync pre-commit run --all-files --show-diff-on-failure` |
 | `ci.yml:59,73-74` `audit` | `uv sync --locked`, then `uv export --locked --no-dev ...` + `uvx --no-build pip-audit==2.10.1 -r ...` | `uv sync --locked --group ci`, then `uv export --locked --no-dev --no-group ci --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"`, then `uv run --locked --group ci --no-sync pip-audit -r "$RUNNER_TEMP/req.txt"` |
 | `dependency-audit.yml:56-57` weekly `audit` | same `export` + `uvx pip-audit` as above | same replacement as `ci.yml` `audit` |
-| `dependency-audit.yml:70-81` `vulnerable-actions` | `uvx --no-build --python 3.12 zizmor==1.31.0 --format=json .` (job currently has no sync step) | `uv sync --locked --group ci` (add), then `uv run --locked --group ci --no-sync [--python 3.12 if still needed] zizmor --format=json .` — keep the `GH_TOKEN` fail-closed block, rc 10-14 handling, and the Python annotation filter verbatim |
+| `dependency-audit.yml:70-81` `vulnerable-actions` | `uvx --no-build --python 3.12 zizmor==1.31.0 --format=json .` (job currently has no sync step) | `uv sync --locked --group ci` (add), then `uv run --locked --group ci --no-sync zizmor --format=json .` — drop the obsolete `--python 3.12` override; keep the `GH_TOKEN` fail-closed block, rc 10-14 handling, and the Python annotation filter verbatim |
 | `release.yml:73-74` `check-hooks` | `uv sync --locked --no-build --no-install-project` + `uvx --no-build pre-commit==4.7.0 ...` | `uv sync --locked --no-build --no-install-project --group ci` + `uv run --locked --no-build --no-sync --group ci pre-commit run --all-files --show-diff-on-failure` |
 | `release.yml:167-168` `check-audit` | `uv export --locked --no-dev --group build ...` + `uvx --no-build pip-audit==2.10.1 ...` | Add `uv sync --locked --no-build --no-install-project --group ci`, then `uv export --locked --no-dev --group build --no-group ci --no-hashes ...`, then `uv run --locked --no-build --no-sync --group ci pip-audit -r ...`. `--group build` stays: the frozen app's deps must stay in the audit. `--no-group ci` keeps the audit scope identical to today (app + build, not the auditing tools themselves). |
 | `latest-deps.yml` | no `uvx` calls; it does not run these tools | **No change**, except the "Show what moved" log will now also list `ci`-group moves (desired: that is the Dependabot-preview signal). |
@@ -180,9 +179,10 @@ run the three tools nor should pay the sync cost.
   already happens today for `build`, so no new deadlock, but the
   `checks`/`check-hooks` jobs must keep the explicit `sync --group ci`
   *before* the `pre-commit run` line (no `--no-sync` on the sync step).
-- Dependabot: the `uv` ecosystem (`dependabot.yml:10-31`) picks up the `ci`
-  group automatically — no config change required. Minor/patch bumps join
-  the existing `minor-and-patch` group; majors open individually. The
+- Dependabot: PEP 735 support for the `uv` ecosystem landed on 2026-02-13
+  (dependabot-core issue #10847), so the `ci` group (`dependabot.yml:10-31`)
+  is picked up automatically — no config change required. Minor/patch bumps
+  join the existing `minor-and-patch` group; majors open individually. The
   `github-actions` group is unaffected (it never saw inline `run:` pins).
   Security advisories against `pip-audit`/`pre-commit`/`zizmor` now alert
   via the lock graph, which today is silent. Keep the
@@ -215,9 +215,9 @@ run the three tools nor should pay the sync cost.
   in `AGENTS.md` commands if that file lists the gate commands.
   `pre-commit install` itself is unaffected (hooks run from their own envs
   or `uv run` entries).
-- **Python 3.11/3.13:** `pip-audit`/`pre-commit` support both; `zizmor`'s
-  `--python 3.12` override is the one compatibility question — resolved by
-  the lock inspection in Task 1, not by assumption.
+- **Python 3.11/3.13:** `pip-audit` supports >=3.10, `pre-commit` and
+  `zizmor` 1.31.0 support >=3.11; the obsolete `--python 3.12` override can
+  be dropped. Re-confirm the locked `requires-python` after `uv lock`.
 - **Rollback:** single revert — restore the four `uvx ...==...` lines, drop
   the `ci` group, `uv lock`. Keep the `check-pins` rule 4 in place (it
   passes vacuously with no `uvx` pins) or revert it in the same commit;
@@ -303,7 +303,7 @@ items.
 
 ## Checklist
 
-- [ ] Task 1: `ci` group added, `uv lock` fresh, versions verified on 3.11 and 3.13, `--python 3.12` question resolved and recorded.
+- [ ] Task 1: `ci` group added, `uv lock` fresh, versions verified on 3.11 and 3.13; `zizmor` 3.11+ requirement recorded and the `--python 3.12` override dropped.
 - [ ] Task 2: all five `uvx` call sites rewritten (2x pre-commit, 2x pip-audit weekly/audit, 1x zizmor + new sync), header comments updated, `grep` for residual inline pins empty.
 - [ ] Task 3: `check-pins` rule 4 + fixture rows land and pass; hooks table updated; Dependabot `uv` coverage confirmed (no `dependabot.yml` change needed).
 - [ ] Verification block green locally; PR CI green (`checks`, both `audit` jobs, `vulnerable-actions`, release `check-*` via dispatch); `latest-deps.yml` unaffected.
