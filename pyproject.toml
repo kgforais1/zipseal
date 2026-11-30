@@ -1,6 +1,6 @@
 [project]
 name = "zipseal"
-version = "0.3.0"
+version = "0.3.1"
 description = "Write files and folders into AES-256 zips, optionally split into self-contained parts under a size cap."
 readme = "README.md"
 authors = [
