@@ -15,7 +15,8 @@ All notable user-facing changes are documented here. The format follows
   unchanged
   ([plan](dev-docs/plans/archive/2026-11-28-gui-cancel-verification.md)).
 - The PyPI package page now carries the README and project links from this
-  release onward.
+  release onward
+  ([plan](dev-docs/plans/2026-11-02-gui-executables.md)).
 
 ## [0.3.0] - 2026-11-24
 
