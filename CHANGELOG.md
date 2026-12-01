@@ -6,12 +6,17 @@ All notable user-facing changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-29
+
 ### Changed
 
 - In the GUI, Cancel now stops a run while a part is being verified, and the
   status line reports the plaintext bytes checked so far. The CLI output is
   unchanged
   ([plan](dev-docs/plans/archive/2026-11-28-gui-cancel-verification.md)).
+- The PyPI package page now carries the README and project links from this
+  release onward
+  ([plan](dev-docs/plans/2026-11-02-gui-executables.md)).
 
 ## [0.3.0] - 2026-11-24
 
