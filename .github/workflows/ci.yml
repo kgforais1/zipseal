@@ -30,8 +30,8 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         with:
           version-file: .github/uv.toml
-      - run: uv sync --locked --group ci
-      - run: uv run --locked --group ci --no-sync pre-commit run --all-files --show-diff-on-failure
+      - run: uv sync --locked --no-build --group ci
+      - run: uv run --locked --no-build --group ci --no-sync pre-commit run --all-files --show-diff-on-failure
 
   test:
     name: Tests (Python ${{ matrix.python }}, ${{ matrix.os }})
@@ -70,9 +70,9 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         with:
           version-file: .github/uv.toml
-      - run: uv sync --locked --group ci
+      - run: uv sync --locked --no-build --no-install-project --group ci
       - run: uv export --locked --no-dev --no-group ci --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
-      - run: uv run --locked --group ci --no-sync pip-audit -r "$RUNNER_TEMP/req.txt"
+      - run: uv run --locked --no-build --group ci --no-sync pip-audit -r "$RUNNER_TEMP/req.txt"
 
   package:
     name: Build Python package
