@@ -1,7 +1,7 @@
 # Plan: Move CI-only tools into a locked `ci` dependency group
 
 Date: 2026-11-29
-Status: draft
+Status: approved
 Linked: TODO.md item "Move the CI-only tools (`pip-audit`, `pre-commit`, `zizmor`) out of inline workflow pins and into a `[dependency-groups]` entry"
 
 ## Goal
