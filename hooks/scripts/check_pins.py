@@ -4,7 +4,7 @@
 Usage (pre-commit passes matching staged files):
   uv run python hooks/scripts/check_pins.py FILE...
 
-Three rules (see dev-docs/plans/2026-10-15-sha-pin-ci-tooling.md, Task 3):
+Four rules (see dev-docs/plans/2026-10-15-sha-pin-ci-tooling.md, Task 3):
 
 1. Hook revs: in `.pre-commit-config.yaml`, every `repo:` except `local` and
    `meta` must pin a full 40-character lowercase hex SHA, and each pinned
@@ -21,6 +21,11 @@ Three rules (see dev-docs/plans/2026-10-15-sha-pin-ci-tooling.md, Task 3):
 3. Action refs: in every workflow, each `uses:` naming a remote action must
    pin a full 40-character lowercase hex SHA. Local (`./…`) and `docker://…`
    refs are skipped.
+4. CI tool pins: in every workflow, a `run:` step must not pin `pip-audit`,
+   `pre-commit` or `zizmor` through an inline `uvx … ==` version. Those tools
+   belong in the `ci` dependency group and run through `uv run --group ci`.
+   `uvx --from "$wheel" …` smoke checks are local artifacts, not registry
+   pins, and are allowed.
 
 Exit 1 on any finding.
 """
@@ -40,6 +45,7 @@ EXACT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 EXACT_REQUIRED_VERSION = re.compile(r"==[0-9]+\.[0-9]+\.[0-9]+")
 COMMENT = re.compile(r"#[ \t]*\S")
 USES_SHA = re.compile(r"\A[^@\s]+@[0-9a-f]{40}\Z")
+INLINE_UVX_PIN = re.compile(r"\buvx\b[^\n]*?\b(?P<tool>pip-audit|pre-commit|zizmor)==")
 
 SKIP_REPOS = {"local", "meta"}
 # GitHub resolves owner/repo case-insensitively, so a re-cased reference
@@ -163,6 +169,13 @@ def check_workflow(path: Path) -> list[str]:
     if errors:
         return errors
     for node, where in _iter_steps(data):
+        run = node.get("run")
+        if isinstance(run, str):
+            for match in INLINE_UVX_PIN.finditer(run):
+                findings.append(
+                    f"{path}: {where} pins {match.group('tool')} inline with uvx; "
+                    "add it to the ci dependency group and use uv run --group ci"
+                )
         uses = node.get("uses")
         if not isinstance(uses, str):
             continue

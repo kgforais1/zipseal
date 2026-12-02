@@ -50,6 +50,10 @@ def _uses_step(uses: str) -> str:
     return f"jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: {uses}\n"
 
 
+def _run_step(command: str) -> str:
+    return f"jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {command}\n"
+
+
 EXACT = '        with:\n          version: "0.13.9"\n'
 VERSION_FILE = "        with:\n          version-file: .github/uv.toml\n"
 
@@ -167,6 +171,31 @@ WORKFLOW_CASES = [
     ("tag uses", _uses_step("actions/checkout@v7"), True),
     ("local uses", _uses_step("./local-action"), False),
     ("docker uses", _uses_step("docker://img:tag"), False),
+    (
+        "inline pre-commit pin",
+        _run_step("uvx --no-build pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "inline pip-audit pin",
+        _run_step("uvx --no-build pip-audit==2.10.1 -r req.txt"),
+        True,
+    ),
+    (
+        "inline zizmor pin",
+        _run_step("uvx --no-build --python 3.12 zizmor==1.31.0 --format=json ."),
+        True,
+    ),
+    (
+        "locked ci command",
+        _run_step("uv run --locked --group ci pre-commit run --all-files"),
+        False,
+    ),
+    (
+        "wheel smoke",
+        _run_step('uvx --from "$wheel" zipseal --version'),
+        False,
+    ),
     (
         "unrelated workflow",
         "jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n",
