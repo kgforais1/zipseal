@@ -130,6 +130,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- CI-only tools (`pip-audit`, `pre-commit`, `zizmor`) move from inline `uvx`
+  pins to a locked `ci` dependency group, run with
+  `uv run --locked --group ci`; `check-pins` now rejects inline regressions
+  ([plan](dev-docs/plans/archive/2026-11-29-ci-tool-dependency-group.md)).
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

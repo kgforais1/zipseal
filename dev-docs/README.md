@@ -1,6 +1,6 @@
 # zipseal developer docs
 
-Last reviewed: 2026-10-08
+Last reviewed: 2026-12-02
 
 This folder holds documentation for people and agents who build `zipseal`.
 User-facing documentation lives in [`../user-docs/`](../user-docs/).

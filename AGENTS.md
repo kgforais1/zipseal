@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Last reviewed: 2026-11-28
+Last reviewed: 2026-12-02
 
 Single source of truth for AI coding agents in this repository. `CLAUDE.md` is a
 thin pointer back here.
@@ -52,13 +52,13 @@ uv python install 3.13.17
 uv run --python 3.13.17 --group build python packaging/build.py --target macos --skip-sign
 # Release runbook: dev-docs/releasing.md. A v* tag runs
 # .github/workflows/release.yml; a dispatch is a rehearsal only.
-pre-commit run --all-files     # lint, format, secret scan, file-size policy
+uv run --group ci pre-commit run --all-files   # lint, format, secret scan, file-size policy
 uv run python scripts/make_samples.py  # rebuild sample archives in sample-data/
 scripts/install.sh             # put zipseal and zipseal-gui on PATH (editable)
 open zipseal-gui.command       # what a Finder double-click does (macOS)
 ```
 
-Run `pre-commit install` once per clone to enable the git hook.
+Run `uv run --group ci pre-commit install` once per clone to enable the git hook.
 
 ## Layout
 

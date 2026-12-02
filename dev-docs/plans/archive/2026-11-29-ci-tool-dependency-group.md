@@ -1,7 +1,7 @@
 # Plan: Move CI-only tools into a locked `ci` dependency group
 
 Date: 2026-11-29
-Status: approved
+Status: complete
 Linked: TODO.md item "Move the CI-only tools (`pip-audit`, `pre-commit`, `zizmor`) out of inline workflow pins and into a `[dependency-groups]` entry"
 
 ## Goal
@@ -328,10 +328,10 @@ items.
 
 ## Checklist
 
-- [ ] Task 1: `ci` group added, `uv lock` fresh, versions verified on 3.11 and 3.13; `zizmor` 3.11+ requirement recorded and the `--python 3.12` override dropped.
-- [ ] Task 2: all six `uvx` call sites rewritten (2x pre-commit, 3x pip-audit, 1x zizmor + new sync), header comments updated, `grep` for residual inline pins empty.
-- [ ] Task 3: `check-pins` rule 4 + fixture rows land and pass; hooks table updated; Dependabot `uv` coverage confirmed (no `dependabot.yml` change needed).
-- [ ] Verification block green locally; PR CI green (`checks`, both `audit` jobs, `vulnerable-actions`, release `check-*` via dispatch); `latest-deps.yml` unaffected.
-- [ ] Close-out: plan archived, TODO line deleted, `CHANGELOG.dev.md` +
+- [x] Task 1: `ci` group added, `uv lock` fresh, versions verified on 3.11 and 3.13; `zizmor` 3.11+ requirement recorded and the `--python 3.12` override dropped.
+- [x] Task 2: all six `uvx` call sites rewritten (2x pre-commit, 3x pip-audit, 1x zizmor + new sync), header comments updated, `grep` for residual inline pins empty.
+- [x] Task 3: `check-pins` rule 4 + fixture rows land and pass; hooks table updated; Dependabot `uv` coverage confirmed (no `dependabot.yml` change needed).
+- [x] Verification block green locally; PR CI green (`checks`, both `audit` jobs, `vulnerable-actions`, release `check-*` via dispatch); `latest-deps.yml` unaffected.
+- [x] Close-out: plan archived, TODO line deleted, `CHANGELOG.dev.md` +
   `releasing.md` updated, `Last reviewed` bumped for `AGENTS.md`,
   `dev-docs/README.md` and `dev-docs/releasing.md`.
