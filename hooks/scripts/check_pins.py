@@ -45,7 +45,11 @@ EXACT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 EXACT_REQUIRED_VERSION = re.compile(r"==[0-9]+\.[0-9]+\.[0-9]+")
 COMMENT = re.compile(r"#[ \t]*\S")
 USES_SHA = re.compile(r"\A[^@\s]+@[0-9a-f]{40}\Z")
-INLINE_UVX_PIN = re.compile(r"\buvx\b[^\n]*?\b(?P<tool>pip-audit|pre-commit|zizmor)==")
+CI_LOCKED_TOOLS = frozenset({"pip-audit", "pre-commit", "zizmor"})
+INLINE_UVX_PKG_PIN = re.compile(
+    r"\buvx\b[^\n]*?\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)==",
+    re.IGNORECASE,
+)
 
 SKIP_REPOS = {"local", "meta"}
 # GitHub resolves owner/repo case-insensitively, so a re-cased reference
@@ -60,6 +64,24 @@ def _read_text(path: Path) -> tuple[str | None, list[str]]:
         return path.read_bytes().decode("utf-8"), []
     except (OSError, UnicodeDecodeError) as exc:
         return None, [f"{path}: cannot read file: {exc}"]
+
+
+def _pep503_normalize(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _join_shell_continuations(text: str) -> str:
+    return re.sub(r"\\\s*(?:\r\n|\n|\r)", " ", text)
+
+
+def _inline_ci_tool_uvx_pins(run: str) -> list[str]:
+    joined = _join_shell_continuations(run)
+    tools: list[str] = []
+    for match in INLINE_UVX_PKG_PIN.finditer(joined):
+        normalized = _pep503_normalize(match.group("tool"))
+        if normalized in CI_LOCKED_TOOLS:
+            tools.append(normalized)
+    return tools
 
 
 def _parse(path: Path, text: str) -> tuple[object, list[str]]:
@@ -171,9 +193,9 @@ def check_workflow(path: Path) -> list[str]:
     for node, where in _iter_steps(data):
         run = node.get("run")
         if isinstance(run, str):
-            for match in INLINE_UVX_PIN.finditer(run):
+            for tool in _inline_ci_tool_uvx_pins(run):
                 findings.append(
-                    f"{path}: {where} pins {match.group('tool')} inline with uvx; "
+                    f"{path}: {where} pins {tool} inline with uvx; "
                     "add it to the ci dependency group and use uv run --group ci"
                 )
         uses = node.get("uses")

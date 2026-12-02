@@ -13,9 +13,10 @@
 # the job; other zizmor findings are out of scope here.
 #
 # The audited tools live in the `ci` dependency group and run with
-# `uv run --locked --group ci`; `--locked` and the lock's hashes fail a missing
-# wheel or changed version instead of floating. The pins stop a new upstream
-# release from reaching CI unreviewed. All three tools ship wheels.
+# `uv run --locked --no-build --group ci`. Sync steps use the same flags plus
+# `--no-install-project` so the lock's hashes pin exact versions and CI fails
+# closed on a missing wheel instead of building an sdist. The pins stop a new
+# upstream release from reaching CI unreviewed. All three tools ship wheels.
 #
 # Actions usage: ~1 Linux minute per job per run; weekly plus PRs.
 #

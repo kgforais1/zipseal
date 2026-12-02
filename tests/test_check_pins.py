@@ -54,6 +54,11 @@ def _run_step(command: str) -> str:
     return f"jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {command}\n"
 
 
+def _run_block(script: str) -> str:
+    indented = "\n".join(f"          {line}" for line in script.splitlines())
+    return f"jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n{indented}\n"
+
+
 EXACT = '        with:\n          version: "0.13.9"\n'
 VERSION_FILE = "        with:\n          version-file: .github/uv.toml\n"
 
@@ -184,6 +189,21 @@ WORKFLOW_CASES = [
     (
         "inline zizmor pin",
         _run_step("uvx --no-build --python 3.12 zizmor==1.31.0 --format=json ."),
+        True,
+    ),
+    (
+        "wrapped pre-commit pin",
+        _run_block("uvx --no-build \\\npre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "normalized pre_commit pin",
+        _run_step("uvx pre_commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "normalized ZIZMOR pin",
+        _run_step("uvx ZIZMOR==1.31.0 --format=json ."),
         True,
     ),
     (

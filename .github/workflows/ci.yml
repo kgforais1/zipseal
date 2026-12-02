@@ -1,7 +1,7 @@
 # CI tooling is locked in the `ci` dependency group and run with
-# `uv run --locked --group ci`, so a missing wheel or a changed version fails
-# the locked sync instead of floating. See dependency-audit.yml for the longer
-# note.
+# `uv run --locked --no-build --group ci`, so a missing wheel or a changed
+# version fails the locked sync instead of floating. See dependency-audit.yml
+# for the longer note.
 
 name: CI
 
