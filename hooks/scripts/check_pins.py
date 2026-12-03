@@ -196,22 +196,16 @@ def _has_newline_gap(text: str, start: int, end: int) -> bool:
     return any(char in text[start:end] for char in "\r\n")
 
 
-def _uvx_invocation_segments(text: str) -> list[str]:
-    """Return argument tokens for real command-position `uvx` invocations.
-
-    Tokenizing keeps quoted text (`echo "uvx pre-commit==…"`) and `uvx` as an
-    ordinary argument from producing findings, while assignments (`FOO=bar
-    uvx …`) and keywords (`if uvx …; then uvx …`) still mark command positions.
-    """
-    joined = _sanitize_shell_comments(_join_shell_continuations(text))
-    tokens = _tokenize_shell(joined)
+def _uvx_segments_from_line(line: str) -> list[str]:
+    """Return `uvx` argument tokens from one shell line (no uncontinued newlines)."""
+    tokens = _tokenize_shell(line)
     segments: list[str] = []
     expect_command = True
     previous_end = 0
     index = 0
     while index < len(tokens):
         token, start, end = tokens[index]
-        if _has_newline_gap(joined, previous_end, start):
+        if _has_newline_gap(line, previous_end, start):
             expect_command = True
         previous_end = end
         if token in SHELL_OPERATORS or token in SHELL_KEYWORDS:
@@ -225,9 +219,7 @@ def _uvx_invocation_segments(text: str) -> list[str]:
             cursor_end = end
             index += 1
             while index < len(tokens):
-                argument, argument_start, argument_end = tokens[index]
-                if _has_newline_gap(joined, cursor_end, argument_start):
-                    break
+                argument, _argument_start, argument_end = tokens[index]
                 if argument in SHELL_OPERATORS:
                     break
                 segments.append(argument)
@@ -238,6 +230,22 @@ def _uvx_invocation_segments(text: str) -> list[str]:
             continue
         expect_command = False
         index += 1
+    return segments
+
+
+def _uvx_invocation_segments(text: str) -> list[str]:
+    """Return argument tokens for real command-position `uvx` invocations.
+
+    Tokenizing keeps quoted text (`echo "uvx pre-commit==…"`) and `uvx` as an
+    ordinary argument from producing findings, while assignments (`FOO=bar
+    uvx …`) and keywords (`if uvx …; then uvx …`) still mark command positions.
+    After continuation joining, each remaining newline ends the `uvx` argument
+    list so a later `uv pip install …==` line is not attributed to `uvx`.
+    """
+    joined = _sanitize_shell_comments(_join_shell_continuations(text))
+    segments: list[str] = []
+    for line in joined.splitlines():
+        segments.extend(_uvx_segments_from_line(line))
     return segments
 
 

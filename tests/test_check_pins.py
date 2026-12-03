@@ -292,6 +292,16 @@ WORKFLOW_CASES = [
         True,
     ),
     (
+        "trailing comment pin",
+        _run_block('uvx --from "$wheel" zipseal --version  # pre-commit==4.7.0'),
+        False,
+    ),
+    (
+        "next line uv pip install is not uvx",
+        _run_block('uvx --from "$wheel" zipseal --version\nuv pip install zizmor==1.31.0'),
+        False,
+    ),
+    (
         "locked ci command",
         _run_step("uv run --locked --group ci pre-commit run --all-files"),
         False,
