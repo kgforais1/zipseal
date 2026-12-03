@@ -50,6 +50,7 @@ uv build                       # sdist + wheel for PyPI
 # Linux has no display of its own: run the same command under xvfb-run.
 uv python install 3.13.17
 uv run --python 3.13.17 --group build python packaging/build.py --target macos --skip-sign
+uv sync --group ci            # build sync drops ci; restore before commit or hooks
 # Release runbook: dev-docs/releasing.md. A v* tag runs
 # .github/workflows/release.yml; a dispatch is a rehearsal only.
 uv run --group ci pre-commit run --all-files   # lint, format, secret scan, file-size policy
@@ -59,9 +60,10 @@ open zipseal-gui.command       # what a Finder double-click does (macOS)
 ```
 
 Once per clone, after `uv sync --group ci`, run
-`uv run --group ci pre-commit install` to enable the git hook. If you used a
-plain `uv sync`, run `uv sync --group ci` before committing so hook runs find
-the locked gate tools.
+`uv run --group ci pre-commit install` to enable the git hook. Before every
+commit, ensure the `ci` group is installed: after a plain `uv sync`, after
+`uv run --group build …`, or any command that recreates the env without `ci`,
+run `uv sync --group ci` so hook runs find the locked gate tools.
 
 ## Layout
 

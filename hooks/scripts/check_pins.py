@@ -75,6 +75,47 @@ def _join_shell_continuations(text: str) -> str:
     return re.sub(r"\\\s*(?:\r\n|\n|\r)", " ", text)
 
 
+def _unquoted_comment_start(text: str, start: int) -> int | None:
+    in_single = False
+    in_double = False
+    index = start
+    while index < len(text):
+        char = text[index]
+        if char == "'" and not in_double:
+            in_single = not in_single
+        elif char == '"' and not in_single:
+            in_double = not in_double
+        elif char == "#" and not in_single and not in_double:
+            return index
+        index += 1
+    return None
+
+
+def _next_shell_command_boundary(text: str, start: int, limit: int) -> int | None:
+    in_single = False
+    in_double = False
+    index = start
+    while index < limit:
+        char = text[index]
+        if char == "'" and not in_double:
+            in_single = not in_single
+            index += 1
+            continue
+        if char == '"' and not in_single:
+            in_double = not in_double
+            index += 1
+            continue
+        if in_single or in_double:
+            index += 1
+            continue
+        if text.startswith("&&", index) or text.startswith("||", index):
+            return index
+        if char in ";|":
+            return index
+        index += 1
+    return None
+
+
 def _uvx_invocation_segments(text: str) -> list[str]:
     joined = _join_shell_continuations(text)
     starts = list(UVX_START.finditer(joined))
@@ -82,7 +123,14 @@ def _uvx_invocation_segments(text: str) -> list[str]:
         return []
     segments: list[str] = []
     for index, match in enumerate(starts):
-        end = starts[index + 1].start() if index + 1 < len(starts) else len(joined)
+        next_uvx = starts[index + 1].start() if index + 1 < len(starts) else len(joined)
+        end = next_uvx
+        comment = _unquoted_comment_start(joined, match.end())
+        if comment is not None:
+            end = min(end, comment)
+        boundary = _next_shell_command_boundary(joined, match.end(), end)
+        if boundary is not None:
+            end = min(end, boundary)
         segments.append(joined[match.start() : end])
     return segments
 

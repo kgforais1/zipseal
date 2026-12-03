@@ -212,6 +212,16 @@ WORKFLOW_CASES = [
         True,
     ),
     (
+        "chained uvx commands",
+        _run_step("uvx pip-audit==2.10.1 -r r.txt && uvx zizmor==1.31.0 ."),
+        True,
+    ),
+    (
+        "commented fake uvx pin",
+        _run_step('uvx --from "$wheel" zipseal --version  # uvx pre-commit==4.7.0'),
+        False,
+    ),
+    (
         "locked ci command",
         _run_step("uv run --locked --group ci pre-commit run --all-files"),
         False,
