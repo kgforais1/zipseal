@@ -217,6 +217,61 @@ WORKFLOW_CASES = [
         True,
     ),
     (
+        "quoted uvx pin is not a command",
+        _run_step('echo "uvx pre-commit==4.7.0"'),
+        False,
+    ),
+    (
+        "single-quoted uvx pin is not a command",
+        _run_step("echo 'uvx pre-commit==4.7.0'"),
+        False,
+    ),
+    (
+        "bare uvx argument is not a command",
+        _run_step("echo uvx pre-commit==4.7.0"),
+        False,
+    ),
+    (
+        "colon argument is not a command",
+        _run_block(": uvx pre-commit==4.7.0"),
+        False,
+    ),
+    (
+        "assignment command still flags",
+        _run_step("FOO=bar uvx pre-commit==4.7.0"),
+        True,
+    ),
+    (
+        "quoted command still flags",
+        _run_step('"uvx" pre-commit==4.7.0'),
+        True,
+    ),
+    (
+        "adjacent quoted equals still flags",
+        _run_step('uvx pre-commit="="4.7.0'),
+        True,
+    ),
+    (
+        "split tool-name continuation",
+        _run_block("uvx pre-commi\\\nt==4.7.0"),
+        True,
+    ),
+    (
+        "split pin continuation",
+        _run_block("uvx pre-commit\\\n==4.7.0"),
+        True,
+    ),
+    (
+        "split equals continuation",
+        _run_block("uvx pre-commit=\\\n=4.7.0"),
+        True,
+    ),
+    (
+        "pin without version is not a pin",
+        _run_step("uvx pre-commit=="),
+        False,
+    ),
+    (
         "commented fake uvx pin",
         _run_block(
             'uvx --from "$wheel" zipseal --version\n# Previous command used pre-commit==4.7.0'

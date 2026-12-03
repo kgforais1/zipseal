@@ -33,6 +33,7 @@ Exit 1 on any finding.
 from __future__ import annotations
 
 import re
+import shlex
 import sys
 import tomllib
 from pathlib import Path
@@ -46,15 +47,42 @@ EXACT_REQUIRED_VERSION = re.compile(r"==[0-9]+\.[0-9]+\.[0-9]+")
 COMMENT = re.compile(r"#[ \t]*\S")
 USES_SHA = re.compile(r"\A[^@\s]+@[0-9a-f]{40}\Z")
 CI_LOCKED_TOOLS = frozenset({"pip-audit", "pre-commit", "zizmor"})
-UVX_START = re.compile(r"\buvx\b", re.IGNORECASE)
 # A shell comment begins at an unquoted `#` that starts a word: at the start
 # of a command or after whitespace or a command separator. `$#` and a URL
 # fragment inside a word are not comments.
-COMMENT_WORD_END = " \t\r\n;|&"
+COMMENT_WORD_END = " \t\r\n;{}()<>|&"
 PKG_VERSION_PIN = re.compile(
-    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)==",
+    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[^\s'\"]+)",
     re.IGNORECASE,
 )
+SHELL_OPERATORS = frozenset(
+    {
+        ";",
+        ";;",
+        ";&",
+        ";;&",
+        "&",
+        "|",
+        "||",
+        "|&",
+        "&&",
+        "(",
+        ")",
+        "<",
+        ">",
+        "<<",
+        ">>",
+        "<<<",
+        "&>",
+        "&>>",
+        "<&",
+        ">&",
+    }
+)
+SHELL_KEYWORDS = frozenset(
+    {"if", "then", "else", "elif", "while", "until", "do", "!", "time", "fi"}
+)
+ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
 
 SKIP_REPOS = {"local", "meta"}
 # GitHub resolves owner/repo case-insensitively, so a re-cased reference
@@ -76,21 +104,36 @@ def _pep503_normalize(name: str) -> str:
 
 
 def _join_shell_continuations(text: str) -> str:
-    return re.sub(r"\\\s*(?:\r\n|\n|\r)", " ", text)
+    # Shell removes a backslash before a newline, inserting nothing. Leaving
+    # `\s*` or a replacement space would merge words that shell keeps split
+    # (`pre-commi\<LF>t` is one word only because the backslash joins the line).
+    return re.sub(r"\\(?:\r\n|\n|\r)", "", text)
 
 
 def _unquoted_comment_start(text: str, start: int) -> int | None:
     in_single = False
     in_double = False
+    escaped = False
+    last_escaped = False
     index = start
     while index < len(text):
         char = text[index]
+        if escaped:
+            escaped = False
+            last_escaped = True
+            index += 1
+            continue
+        if char == "\\" and not in_single:
+            escaped = True
+            index += 1
+            continue
+        last_escaped = False
         if char == "'" and not in_double:
             in_single = not in_single
         elif char == '"' and not in_single:
             in_double = not in_double
         elif char == "#" and not in_single and not in_double:
-            if index == 0 or text[index - 1] in COMMENT_WORD_END:
+            if not last_escaped and (index == start or text[index - 1] in COMMENT_WORD_END):
                 return index
         index += 1
     return None
@@ -104,61 +147,90 @@ def _sanitize_shell_comments(text: str) -> str:
     while quoting and word-internal `#` (`$#`, `url#frag`) stay untouched.
     """
     preserved: list[str] = []
-    for line in text.splitlines(keepends=True):
-        comment = _unquoted_comment_start(line, 0)
+    cursor = 0
+    while True:
+        comment = _unquoted_comment_start(text, cursor)
         if comment is None:
-            preserved.append(line)
-            continue
-        newline = ""
-        body = line
-        if body.endswith("\r\n"):
-            newline, body = "\r\n", body[:-2]
-        elif body.endswith("\n") or body.endswith("\r"):
-            newline, body = body[-1], body[:-1]
-        preserved.append(body[:comment] + " " * (len(body) - comment) + newline)
+            preserved.append(text[cursor:])
+            break
+        preserved.append(text[cursor:comment])
+        end = comment
+        while end < len(text) and text[end] not in "\r\n":
+            end += 1
+        preserved.append(" " * (end - comment))
+        cursor = end
     return "".join(preserved)
 
 
-def _next_shell_command_boundary(text: str, start: int, limit: int) -> int | None:
-    in_single = False
-    in_double = False
-    index = start
-    while index < limit:
-        char = text[index]
-        if char == "'" and not in_double:
-            in_single = not in_single
-            index += 1
-            continue
-        if char == '"' and not in_single:
-            in_double = not in_double
-            index += 1
-            continue
-        if in_single or in_double:
-            index += 1
-            continue
-        if char in "\r\n":
-            return index
-        if text.startswith("&&", index) or text.startswith("||", index):
-            return index
-        if char in ";|&":
-            return index
-        index += 1
-    return None
+def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
+    """Tokenize shell text, returning (value, start, end) for each word.
+
+    Values have shell quoting removed, so `pre-commit="="4.7.0` is one
+    `pre-commit==4.7.0` token. Invalid shell text yields no tokens: the guard
+    should fail quietly rather than raise on a run block it cannot parse.
+    """
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    tokens: list[tuple[str, int, int]] = []
+    try:
+        while True:
+            start = lexer.instream.tell()
+            token = lexer.get_token()
+            if token == lexer.eof:
+                break
+            end = lexer.instream.tell()
+            tokens.append((token, start, end))
+    except ValueError:
+        return []
+    return tokens
+
+
+def _has_newline_gap(text: str, start: int, end: int) -> bool:
+    return any(char in text[start:end] for char in "\r\n")
 
 
 def _uvx_invocation_segments(text: str) -> list[str]:
+    """Return argument tokens for real command-position `uvx` invocations.
+
+    Tokenizing keeps quoted text (`echo "uvx pre-commit==…"`) and `uvx` as an
+    ordinary argument from producing findings, while assignments (`FOO=bar
+    uvx …`) and keywords (`if uvx …; then uvx …`) still mark command positions.
+    """
     joined = _sanitize_shell_comments(_join_shell_continuations(text))
-    starts = list(UVX_START.finditer(joined))
-    if not starts:
-        return []
+    tokens = _tokenize_shell(joined)
     segments: list[str] = []
-    for index, match in enumerate(starts):
-        next_uvx = starts[index + 1].start() if index + 1 < len(starts) else len(joined)
-        end = next_uvx
-        boundary = _next_shell_command_boundary(joined, match.end(), end)
-        if boundary is not None:
-            end = min(end, boundary)
-        segments.append(joined[match.start() : end])
+    expect_command = True
+    previous_end = 0
+    index = 0
+    while index < len(tokens):
+        token, start, end = tokens[index]
+        if _has_newline_gap(joined, previous_end, start):
+            expect_command = True
+        previous_end = end
+        if token in SHELL_OPERATORS or token in SHELL_KEYWORDS:
+            expect_command = True
+            index += 1
+            continue
+        if ASSIGNMENT.match(token) and expect_command:
+            index += 1
+            continue
+        if token.lower() == "uvx" and expect_command:
+            cursor_end = end
+            index += 1
+            while index < len(tokens):
+                argument, argument_start, argument_end = tokens[index]
+                if _has_newline_gap(joined, cursor_end, argument_start):
+                    break
+                if argument in SHELL_OPERATORS:
+                    break
+                segments.append(argument)
+                cursor_end = argument_end
+                index += 1
+            previous_end = cursor_end
+            expect_command = False
+            continue
+        expect_command = False
+        index += 1
     return segments
 
 
