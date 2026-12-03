@@ -303,7 +303,8 @@ def _uvx_segments_from_line(line: str) -> list[str]:
         if ASSIGNMENT.match(token) and expect_command:
             index += 1
             continue
-        if token.lower() == "uvx" and expect_command and not _token_quoted(line, start):
+        # A quoted executable name (`"uvx" pre-commit==…`) is still a real invocation.
+        if token.lower() == "uvx" and expect_command:
             index += 1
             while index < len(tokens):
                 argument, argument_start, _argument_end = tokens[index]

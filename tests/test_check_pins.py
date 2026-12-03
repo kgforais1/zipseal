@@ -278,7 +278,7 @@ WORKFLOW_CASES = [
     ),
     (
         "quoted command still flags",
-        _run_step('"uvx" pre-commit==4.7.0'),
+        _run_block('"uvx" pre-commit==4.7.0 run --all-files'),
         True,
     ),
     (
