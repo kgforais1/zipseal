@@ -140,6 +140,9 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   keywords only mark command positions when valid, continuations do not join
   onto comment-only following lines, and redirections are skipped without
   ending `uvx` argument collection; pytest covers the cases.
+- Review follow-up: backslash-escaped operator tokens, `command`/`env`/`exec`
+  wrappers, PEP 508 extras on pinned names, and more loop keywords in the
+  shell-position parser; three regression tests added (93 total).
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

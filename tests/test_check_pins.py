@@ -252,6 +252,21 @@ WORKFLOW_CASES = [
         True,
     ),
     (
+        "escaped semicolon is not a command separator",
+        _run_step(r"echo \; uvx pre-commit==4.7.0 run --all-files"),
+        False,
+    ),
+    (
+        "command builtin still runs uvx",
+        _run_step("command uvx pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "extras spelling still pins tool",
+        _run_step("uvx pip-audit[audit]==2.10.1 -r req.txt"),
+        True,
+    ),
+    (
         "colon argument is not a command",
         _run_block(": uvx pre-commit==4.7.0"),
         False,

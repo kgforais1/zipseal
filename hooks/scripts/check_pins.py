@@ -52,7 +52,7 @@ CI_LOCKED_TOOLS = frozenset({"pip-audit", "pre-commit", "zizmor"})
 # fragment inside a word are not comments.
 COMMENT_WORD_END = " \t\r\n;{}()<>|&"
 PKG_VERSION_PIN = re.compile(
-    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[^\s'\"]+)",
+    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?==(?P<version>[^\s'\"]+)",
     re.IGNORECASE,
 )
 SHELL_COMMAND_SEPARATORS = frozenset(
@@ -85,8 +85,28 @@ SHELL_REDIRECTIONS = frozenset(
 )
 SHELL_OPERATORS = SHELL_COMMAND_SEPARATORS | SHELL_REDIRECTIONS
 SHELL_KEYWORDS = frozenset(
-    {"if", "then", "else", "elif", "while", "until", "do", "!", "time", "fi"}
+    {
+        "if",
+        "then",
+        "else",
+        "elif",
+        "while",
+        "until",
+        "for",
+        "select",
+        "case",
+        "esac",
+        "do",
+        "done",
+        "function",
+        "coproc",
+        "in",
+        "!",
+        "time",
+        "fi",
+    }
 )
+SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin"})
 ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
 
 SKIP_REPOS = {"local", "meta"}
@@ -235,12 +255,25 @@ def _token_quoted(line: str, start: int) -> bool:
     return start < len(line) and line[start] in "'\""
 
 
+def _token_backslash_leading(line: str, start: int) -> bool:
+    # POSIX shlex emits `\";\"` and `\\;` as literal operator tokens, not separators.
+    return start < len(line) and line[start] == "\\"
+
+
 def _unquoted_command_separator(token: str, line: str, start: int) -> bool:
-    return token in SHELL_COMMAND_SEPARATORS and not _token_quoted(line, start)
+    return (
+        token in SHELL_COMMAND_SEPARATORS
+        and not _token_quoted(line, start)
+        and not _token_backslash_leading(line, start)
+    )
 
 
 def _unquoted_redirection(token: str, line: str, start: int) -> bool:
-    return token in SHELL_REDIRECTIONS and not _token_quoted(line, start)
+    return (
+        token in SHELL_REDIRECTIONS
+        and not _token_quoted(line, start)
+        and not _token_backslash_leading(line, start)
+    )
 
 
 def _uvx_segments_from_line(line: str) -> list[str]:
@@ -258,6 +291,13 @@ def _uvx_segments_from_line(line: str) -> list[str]:
             index += 1
             continue
         if token in SHELL_KEYWORDS and expect_command and not _token_quoted(line, start):
+            index += 1
+            continue
+        if (
+            token.lower() in SHELL_COMMAND_WRAPPERS
+            and expect_command
+            and not _token_quoted(line, start)
+        ):
             index += 1
             continue
         if ASSIGNMENT.match(token) and expect_command:
