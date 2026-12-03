@@ -218,8 +218,23 @@ WORKFLOW_CASES = [
     ),
     (
         "commented fake uvx pin",
-        _run_step('uvx --from "$wheel" zipseal --version  # uvx pre-commit==4.7.0'),
+        _run_block(
+            'uvx --from "$wheel" zipseal --version\n# Previous command used pre-commit==4.7.0'
+        ),
         False,
+    ),
+    (
+        "word-internal hash is not a comment",
+        _run_block('uvx --from "$wheel" zipseal --version\necho $#\necho https://x/y#frag'),
+        False,
+    ),
+    (
+        "uncontinued next command pin",
+        _run_block(
+            'uvx --from "$wheel" zipseal --version\n'
+            "uvx --no-build pre-commit==4.7.0 run --all-files"
+        ),
+        True,
     ),
     (
         "locked ci command",

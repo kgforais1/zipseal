@@ -47,6 +47,10 @@ COMMENT = re.compile(r"#[ \t]*\S")
 USES_SHA = re.compile(r"\A[^@\s]+@[0-9a-f]{40}\Z")
 CI_LOCKED_TOOLS = frozenset({"pip-audit", "pre-commit", "zizmor"})
 UVX_START = re.compile(r"\buvx\b", re.IGNORECASE)
+# A shell comment begins at an unquoted `#` that starts a word: at the start
+# of a command or after whitespace or a command separator. `$#` and a URL
+# fragment inside a word are not comments.
+COMMENT_WORD_END = " \t\r\n;|&"
 PKG_VERSION_PIN = re.compile(
     r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)==",
     re.IGNORECASE,
@@ -86,9 +90,33 @@ def _unquoted_comment_start(text: str, start: int) -> int | None:
         elif char == '"' and not in_single:
             in_double = not in_double
         elif char == "#" and not in_single and not in_double:
-            return index
+            if index == 0 or text[index - 1] in COMMENT_WORD_END:
+                return index
         index += 1
     return None
+
+
+def _sanitize_shell_comments(text: str) -> str:
+    """Replace shell comment text with spaces, preserving offsets and newlines.
+
+    Continuation lines are joined before this runs, so remaining newlines are
+    real command boundaries. A comment is blanked through the end of its line,
+    while quoting and word-internal `#` (`$#`, `url#frag`) stay untouched.
+    """
+    preserved: list[str] = []
+    for line in text.splitlines(keepends=True):
+        comment = _unquoted_comment_start(line, 0)
+        if comment is None:
+            preserved.append(line)
+            continue
+        newline = ""
+        body = line
+        if body.endswith("\r\n"):
+            newline, body = "\r\n", body[:-2]
+        elif body.endswith("\n") or body.endswith("\r"):
+            newline, body = body[-1], body[:-1]
+        preserved.append(body[:comment] + " " * (len(body) - comment) + newline)
+    return "".join(preserved)
 
 
 def _next_shell_command_boundary(text: str, start: int, limit: int) -> int | None:
@@ -108,16 +136,18 @@ def _next_shell_command_boundary(text: str, start: int, limit: int) -> int | Non
         if in_single or in_double:
             index += 1
             continue
+        if char in "\r\n":
+            return index
         if text.startswith("&&", index) or text.startswith("||", index):
             return index
-        if char in ";|":
+        if char in ";|&":
             return index
         index += 1
     return None
 
 
 def _uvx_invocation_segments(text: str) -> list[str]:
-    joined = _join_shell_continuations(text)
+    joined = _sanitize_shell_comments(_join_shell_continuations(text))
     starts = list(UVX_START.finditer(joined))
     if not starts:
         return []
@@ -125,9 +155,6 @@ def _uvx_invocation_segments(text: str) -> list[str]:
     for index, match in enumerate(starts):
         next_uvx = starts[index + 1].start() if index + 1 < len(starts) else len(joined)
         end = next_uvx
-        comment = _unquoted_comment_start(joined, match.end())
-        if comment is not None:
-            end = min(end, comment)
         boundary = _next_shell_command_boundary(joined, match.end(), end)
         if boundary is not None:
             end = min(end, boundary)
