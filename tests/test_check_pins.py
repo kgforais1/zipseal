@@ -393,3 +393,10 @@ def test_real_tree_is_clean() -> None:
     assert check_uv_config(root / ".github" / "uv.toml") == []
     for name in ("ci.yml", "release.yml", "latest-deps.yml", "dependency-audit.yml"):
         assert check_workflow(root / ".github" / "workflows" / name) == []
+
+
+def test_escaped_separators_do_not_start_comments() -> None:
+    assert _guard._unquoted_comment_start("echo a\\ #x", 0) is None
+    assert _guard._unquoted_comment_start("echo a\\;#x", 0) is None
+    assert _guard._unquoted_comment_start("echo a #x", 0) == 7
+    assert _guard._unquoted_comment_start("echo #x", 0) == 5

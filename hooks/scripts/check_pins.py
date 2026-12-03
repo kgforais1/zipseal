@@ -114,27 +114,34 @@ def _unquoted_comment_start(text: str, start: int) -> int | None:
     in_single = False
     in_double = False
     escaped = False
-    last_escaped = False
+    previous_char = ""
+    previous_escaped = False
     index = start
     while index < len(text):
         char = text[index]
         if escaped:
             escaped = False
-            last_escaped = True
+            previous_char = char
+            previous_escaped = True
             index += 1
             continue
         if char == "\\" and not in_single:
             escaped = True
             index += 1
             continue
-        last_escaped = False
         if char == "'" and not in_double:
             in_single = not in_single
         elif char == '"' and not in_single:
             in_double = not in_double
-        elif char == "#" and not in_single and not in_double:
-            if not last_escaped and (index == start or text[index - 1] in COMMENT_WORD_END):
-                return index
+        elif (
+            char == "#"
+            and not in_single
+            and not in_double
+            and (index == start or (not previous_escaped and previous_char in COMMENT_WORD_END))
+        ):
+            return index
+        previous_char = char
+        previous_escaped = False
         index += 1
     return None
 
