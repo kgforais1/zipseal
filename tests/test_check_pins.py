@@ -207,6 +207,11 @@ WORKFLOW_CASES = [
         True,
     ),
     (
+        "uvx --with multiple ci pins",
+        _run_step("uvx --with pip-audit==2.10.1 --with zizmor==1.31.0 run.py"),
+        True,
+    ),
+    (
         "locked ci command",
         _run_step("uv run --locked --group ci pre-commit run --all-files"),
         False,

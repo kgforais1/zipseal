@@ -229,9 +229,10 @@ run the three tools nor should pay the sync cost.
   `zizmor` 1.31.0 support >=3.11; the obsolete `--python 3.12` override can
   be dropped. Re-confirm the locked `requires-python` after `uv lock`.
 - **Rollback:** single revert — restore the six `uvx ...==...` call sites
-  (2 pre-commit, 3 pip-audit, 1 zizmor), drop the `ci` group, `uv lock`.
-  Keep the `check-pins` rule 4 in place (it passes vacuously with no `uvx`
-  pins) or revert it in the same commit; either is safe.
+  (2 pre-commit, 3 pip-audit, 1 zizmor), drop the `ci` group, `uv lock`, and
+  **revert `check-pins` rule 4** (or relax it to allow those inline pins). Do
+  not restore the inline pins while rule 4 still rejects them, or workflows
+  will fail `check-pins` on the next push.
 
 ## Verification
 
@@ -297,11 +298,10 @@ grep -rnE 'uvx.*(pip-audit|pre-commit|zizmor)' .github/workflows/  # expect empt
 - `dev-docs/README.md:131` hooks table: extend the `check-pins` row with the
   new `run:`-pin rule and bump its `Last reviewed` marker to the landing
   date.
-- `AGENTS.md`: update the gate commands to
+- `AGENTS.md`: update the gate commands to `uv sync --group ci`,
   `uv run --group ci pre-commit install` and
-  `uv run --group ci pre-commit run --all-files`; do not add `ci` to the
-  generic `uv sync` line. Bump its `Last reviewed` marker to the landing
-  date. No new policy section.
+  `uv run --group ci pre-commit run --all-files`. Bump its `Last reviewed`
+  marker to the landing date. No new policy section.
 - `SPEC.md`, `user-docs/`: no change (no user-visible behavior).
 - `CHANGELOG.md`: no entry (not user-visible).
 
@@ -331,7 +331,16 @@ items.
 - [x] Task 1: `ci` group added, `uv lock` fresh, versions verified on 3.11 and 3.13; `zizmor` 3.11+ requirement recorded and the `--python 3.12` override dropped.
 - [x] Task 2: all six `uvx` call sites rewritten (2x pre-commit, 3x pip-audit, 1x zizmor + new sync), header comments updated, `grep` for residual inline pins empty.
 - [x] Task 3: `check-pins` rule 4 + fixture rows land and pass; hooks table updated; Dependabot `uv` coverage confirmed (no `dependabot.yml` change needed).
-- [x] Verification block green locally; PR CI green (`checks`, both `audit` jobs, `vulnerable-actions`, release `check-*` via dispatch); `latest-deps.yml` unaffected.
+- [x] Verification block green locally; PR CI green on head `08294a7`
+  ([run 46996153887](https://github.com/kgforais1/zipseal/actions/runs/46996153887)):
+  `Hooks`, `Dependency audit`, tests, and `Known-vulnerable actions (zizmor)`;
+  weekly `Dependency audit (weekly)` skipped on PRs as designed.
+- [ ] `release.yml` `check-*` rehearsal via `workflow_dispatch` on this
+  branch (not run on this head; run before merge or rely on the matching jobs
+  in `ci.yml`).
+- [x] `latest-deps.yml` still targets `main` only (no PR trigger); the last
+  scheduled green run predates this head — re-check after merge if `uv.lock`
+  churns.
 - [x] Close-out: plan archived, TODO line deleted, `CHANGELOG.dev.md` +
   `releasing.md` updated, `Last reviewed` bumped for `AGENTS.md`,
   `dev-docs/README.md` and `dev-docs/releasing.md`.

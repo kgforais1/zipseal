@@ -46,8 +46,9 @@ EXACT_REQUIRED_VERSION = re.compile(r"==[0-9]+\.[0-9]+\.[0-9]+")
 COMMENT = re.compile(r"#[ \t]*\S")
 USES_SHA = re.compile(r"\A[^@\s]+@[0-9a-f]{40}\Z")
 CI_LOCKED_TOOLS = frozenset({"pip-audit", "pre-commit", "zizmor"})
-INLINE_UVX_PKG_PIN = re.compile(
-    r"\buvx\b[^\n]*?\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)==",
+UVX_START = re.compile(r"\buvx\b", re.IGNORECASE)
+PKG_VERSION_PIN = re.compile(
+    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)==",
     re.IGNORECASE,
 )
 
@@ -74,13 +75,27 @@ def _join_shell_continuations(text: str) -> str:
     return re.sub(r"\\\s*(?:\r\n|\n|\r)", " ", text)
 
 
+def _uvx_invocation_segments(text: str) -> list[str]:
+    joined = _join_shell_continuations(text)
+    starts = list(UVX_START.finditer(joined))
+    if not starts:
+        return []
+    segments: list[str] = []
+    for index, match in enumerate(starts):
+        end = starts[index + 1].start() if index + 1 < len(starts) else len(joined)
+        segments.append(joined[match.start() : end])
+    return segments
+
+
 def _inline_ci_tool_uvx_pins(run: str) -> list[str]:
-    joined = _join_shell_continuations(run)
     tools: list[str] = []
-    for match in INLINE_UVX_PKG_PIN.finditer(joined):
-        normalized = _pep503_normalize(match.group("tool"))
-        if normalized in CI_LOCKED_TOOLS:
-            tools.append(normalized)
+    seen: set[str] = set()
+    for segment in _uvx_invocation_segments(run):
+        for match in PKG_VERSION_PIN.finditer(segment):
+            normalized = _pep503_normalize(match.group("tool"))
+            if normalized in CI_LOCKED_TOOLS and normalized not in seen:
+                seen.add(normalized)
+                tools.append(normalized)
     return tools
 
 

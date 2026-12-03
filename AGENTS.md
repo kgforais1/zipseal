@@ -35,7 +35,7 @@ in [`TODO.md`](TODO.md).
 The project uses `uv`.
 
 ```sh
-uv sync                        # install dependencies
+uv sync --group ci             # dependencies + locked CI gate tools (pre-commit, …)
 uv run zipseal --help          # run the CLI
 uv run zipseal-gui             # open the window (needs a display)
 uv run pytest                  # fast tests (the gui and slow suites are deselected)
@@ -58,7 +58,10 @@ scripts/install.sh             # put zipseal and zipseal-gui on PATH (editable)
 open zipseal-gui.command       # what a Finder double-click does (macOS)
 ```
 
-Run `uv run --group ci pre-commit install` once per clone to enable the git hook.
+Once per clone, after `uv sync --group ci`, run
+`uv run --group ci pre-commit install` to enable the git hook. If you used a
+plain `uv sync`, run `uv sync --group ci` before committing so hook runs find
+the locked gate tools.
 
 ## Layout
 
