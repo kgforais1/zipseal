@@ -232,6 +232,26 @@ WORKFLOW_CASES = [
         False,
     ),
     (
+        "quoted semicolon keeps uvx as echo argument",
+        _run_step('echo ";" uvx pre-commit==4.7.0 run --all-files'),
+        False,
+    ),
+    (
+        "keyword if is not a command separator",
+        _run_step("echo if uvx pre-commit==4.7.0 run --all-files"),
+        False,
+    ),
+    (
+        "compound if still flags uvx",
+        _run_step("if uvx pre-commit==4.7.0 run --all-files; then true; fi"),
+        True,
+    ),
+    (
+        "redirection does not end uvx args",
+        _run_step("uvx --no-build pip-audit==2.10.1 -r out.txt > /tmp/log"),
+        True,
+    ),
+    (
         "colon argument is not a command",
         _run_block(": uvx pre-commit==4.7.0"),
         False,
@@ -410,3 +430,10 @@ def test_escaped_separators_do_not_start_comments() -> None:
     assert _guard._unquoted_comment_start("echo a\\;#x", 0) is None
     assert _guard._unquoted_comment_start("echo a #x", 0) == 7
     assert _guard._unquoted_comment_start("echo #x", 0) == 5
+
+
+def test_comment_line_does_not_join_continuation() -> None:
+    joined = _guard._join_shell_continuations("uvx foo \\\n# comment\npre-commit==4.7.0")
+    assert joined.splitlines() == ["uvx foo ", "# comment", "pre-commit==4.7.0"]
+    findings = _guard._inline_ci_tool_uvx_pins(joined)
+    assert findings == []

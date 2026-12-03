@@ -55,7 +55,7 @@ PKG_VERSION_PIN = re.compile(
     r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[^\s'\"]+)",
     re.IGNORECASE,
 )
-SHELL_OPERATORS = frozenset(
+SHELL_COMMAND_SEPARATORS = frozenset(
     {
         ";",
         ";;",
@@ -68,6 +68,10 @@ SHELL_OPERATORS = frozenset(
         "&&",
         "(",
         ")",
+    }
+)
+SHELL_REDIRECTIONS = frozenset(
+    {
         "<",
         ">",
         "<<",
@@ -79,6 +83,7 @@ SHELL_OPERATORS = frozenset(
         ">&",
     }
 )
+SHELL_OPERATORS = SHELL_COMMAND_SEPARATORS | SHELL_REDIRECTIONS
 SHELL_KEYWORDS = frozenset(
     {"if", "then", "else", "elif", "while", "until", "do", "!", "time", "fi"}
 )
@@ -103,11 +108,45 @@ def _pep503_normalize(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def _physical_line_continues(line: str) -> bool:
+    """True when a trailing backslash continues onto the next physical line."""
+    body = line.rstrip("\r\n")
+    if _unquoted_comment_start(body, 0) is not None:
+        return False
+    return bool(re.search(r"\\\s*$", body))
+
+
+def _line_starts_shell_comment(line: str) -> bool:
+    body = line.rstrip("\r\n")
+    leading = len(body) - len(body.lstrip())
+    if leading >= len(body):
+        return False
+    return _unquoted_comment_start(body, leading) == leading
+
+
 def _join_shell_continuations(text: str) -> str:
-    # Shell removes a backslash before a newline, inserting nothing. Leaving
-    # `\s*` or a replacement space would merge words that shell keeps split
-    # (`pre-commi\<LF>t` is one word only because the backslash joins the line).
-    return re.sub(r"\\(?:\r\n|\n|\r)", "", text)
+    # Shell removes a backslash before a newline, inserting nothing. A `\` that
+    # sits on the same line as a shell comment does not continue (`echo x \ #`).
+    parts = re.split(r"(\r\n|\n|\r)", text)
+    lines: list[str] = []
+    for index in range(0, len(parts), 2):
+        if index < len(parts):
+            lines.append(parts[index])
+    built: list[str] = []
+    index = 0
+    while index < len(lines):
+        merged = lines[index]
+        while index < len(lines) - 1 and _physical_line_continues(merged):
+            next_line = lines[index + 1]
+            if _line_starts_shell_comment(next_line):
+                merged = re.sub(r"\\\s*$", "", merged.rstrip("\r\n"))
+                break
+            index += 1
+            merged = re.sub(r"\\\s*$", "", merged.rstrip("\r\n"))
+            merged += next_line
+        built.append(merged)
+        index += 1
+    return "\n".join(built)
 
 
 def _unquoted_comment_start(text: str, start: int) -> int | None:
@@ -192,8 +231,16 @@ def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
     return tokens
 
 
-def _has_newline_gap(text: str, start: int, end: int) -> bool:
-    return any(char in text[start:end] for char in "\r\n")
+def _token_quoted(line: str, start: int) -> bool:
+    return start < len(line) and line[start] in "'\""
+
+
+def _unquoted_command_separator(token: str, line: str, start: int) -> bool:
+    return token in SHELL_COMMAND_SEPARATORS and not _token_quoted(line, start)
+
+
+def _unquoted_redirection(token: str, line: str, start: int) -> bool:
+    return token in SHELL_REDIRECTIONS and not _token_quoted(line, start)
 
 
 def _uvx_segments_from_line(line: str) -> list[str]:
@@ -201,34 +248,45 @@ def _uvx_segments_from_line(line: str) -> list[str]:
     tokens = _tokenize_shell(line)
     segments: list[str] = []
     expect_command = True
-    previous_end = 0
+    command_args = False
     index = 0
     while index < len(tokens):
-        token, start, end = tokens[index]
-        if _has_newline_gap(line, previous_end, start):
+        token, start, _end = tokens[index]
+        if _unquoted_command_separator(token, line, start):
             expect_command = True
-        previous_end = end
-        if token in SHELL_OPERATORS or token in SHELL_KEYWORDS:
-            expect_command = True
+            command_args = False
+            index += 1
+            continue
+        if token in SHELL_KEYWORDS and expect_command and not _token_quoted(line, start):
             index += 1
             continue
         if ASSIGNMENT.match(token) and expect_command:
             index += 1
             continue
-        if token.lower() == "uvx" and expect_command:
-            cursor_end = end
+        if token.lower() == "uvx" and expect_command and not _token_quoted(line, start):
             index += 1
             while index < len(tokens):
-                argument, _argument_start, argument_end = tokens[index]
-                if argument in SHELL_OPERATORS:
+                argument, argument_start, _argument_end = tokens[index]
+                if _unquoted_command_separator(argument, line, argument_start):
                     break
+                if _unquoted_redirection(argument, line, argument_start):
+                    index += 1
+                    if index < len(tokens):
+                        index += 1
+                    continue
                 segments.append(argument)
-                cursor_end = argument_end
                 index += 1
-            previous_end = cursor_end
             expect_command = False
+            command_args = False
             continue
-        expect_command = False
+        if expect_command:
+            expect_command = False
+            command_args = True
+        elif command_args and _unquoted_command_separator(token, line, start):
+            expect_command = True
+            command_args = False
+            index += 1
+            continue
         index += 1
     return segments
 
