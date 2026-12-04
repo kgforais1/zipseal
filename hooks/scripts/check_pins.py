@@ -336,75 +336,100 @@ def _collect_inline_tool_run_arguments(
     return collected, index
 
 
+def _skip_wrapper_options(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> int:
+    while index < len(tokens):
+        option, option_start, _option_end = tokens[index]
+        if _unquoted_command_separator(option, line, option_start):
+            break
+        if not _wrapper_leading_token(option):
+            break
+        index += 1
+    return index
+
+
+def _consume_command_prefix(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    *,
+    expect_command: bool,
+) -> int | None:
+    """Advance past a shell keyword, wrapper, assignment, or leading redirection."""
+    if not expect_command:
+        return None
+    token, start, _end = tokens[index]
+    if _token_quoted(line, start):
+        return None
+    if token in SHELL_KEYWORDS:
+        return index + 1
+    if token.lower() in SHELL_COMMAND_WRAPPERS:
+        return _skip_wrapper_options(tokens, line, index + 1)
+    if ASSIGNMENT.match(token):
+        return index + 1
+    if _unquoted_redirection(token, line, start):
+        index += 1
+        if index < len(tokens):
+            index += 1
+        return index
+    return None
+
+
+def _try_inline_uv_invocation(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    *,
+    expect_command: bool,
+) -> tuple[list[str], int] | None:
+    if not expect_command:
+        return None
+    token, start, _end = tokens[index]
+    # A quoted executable name (`"uvx" …`) is still a real invocation; `uv tool run` stays unquoted.
+    if (
+        token.lower() == "uv"
+        and not _token_quoted(line, start)
+        and index + 2 < len(tokens)
+        and tokens[index + 1][0].lower() == "tool"
+        and tokens[index + 2][0].lower() == "run"
+    ):
+        index += 3
+        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
+        return run_args, index
+    if token.lower() == "uvx":
+        index += 1
+        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
+        return run_args, index
+    return None
+
+
 def _uvx_segments_from_line(line: str) -> list[str]:
     """Return argument tokens for inline `uvx` / `uv tool run` on one shell line."""
     tokens = _tokenize_shell(line)
     segments: list[str] = []
     expect_command = True
-    command_args = False
     index = 0
     while index < len(tokens):
         token, start, _end = tokens[index]
         if _unquoted_command_separator(token, line, start):
             expect_command = True
-            command_args = False
             index += 1
             continue
-        if token in SHELL_KEYWORDS and expect_command and not _token_quoted(line, start):
-            index += 1
+        prefix_next = _consume_command_prefix(tokens, line, index, expect_command=expect_command)
+        if prefix_next is not None:
+            index = prefix_next
             continue
-        if (
-            token.lower() in SHELL_COMMAND_WRAPPERS
-            and expect_command
-            and not _token_quoted(line, start)
-        ):
-            index += 1
-            while index < len(tokens):
-                option, option_start, _option_end = tokens[index]
-                if _unquoted_command_separator(option, line, option_start):
-                    break
-                if not _wrapper_leading_token(option):
-                    break
-                index += 1
-            continue
-        if ASSIGNMENT.match(token) and expect_command:
-            index += 1
-            continue
-        if _unquoted_redirection(token, line, start) and expect_command:
-            index += 1
-            if index < len(tokens):
-                index += 1
-            continue
-        if (
-            token.lower() == "uv"
-            and expect_command
-            and not _token_quoted(line, start)
-            and index + 2 < len(tokens)
-            and tokens[index + 1][0].lower() == "tool"
-            and tokens[index + 2][0].lower() == "run"
-        ):
-            index += 3
-            run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
+        invocation = _try_inline_uv_invocation(tokens, line, index, expect_command=expect_command)
+        if invocation is not None:
+            run_args, index = invocation
             segments.extend(run_args)
             expect_command = False
-            command_args = False
-            continue
-        # A quoted executable name (`"uvx" pre-commit==…`) is still a real invocation.
-        if token.lower() == "uvx" and expect_command:
-            index += 1
-            run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
-            segments.extend(run_args)
-            expect_command = False
-            command_args = False
             continue
         if expect_command:
             expect_command = False
-            command_args = True
-        elif command_args and _unquoted_command_separator(token, line, start):
-            expect_command = True
-            command_args = False
-            index += 1
-            continue
         index += 1
     return segments
 
