@@ -277,6 +277,11 @@ WORKFLOW_CASES = [
         True,
     ),
     (
+        "env unset operand before uvx",
+        _run_step("env -u PYTHONPATH uvx pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
         "command -p still runs uvx",
         _run_step("command -p uvx pre-commit==4.7.0 run --all-files"),
         True,
@@ -288,7 +293,7 @@ WORKFLOW_CASES = [
     ),
     (
         "leading redirection before uvx",
-        _run_step("> /dev/null uvx pre-commit==4.7.0 run --all-files"),
+        _run_block("> /dev/null uvx pre-commit==4.7.0 run --all-files"),
         True,
     ),
     (
@@ -479,9 +484,34 @@ def test_comment_line_does_not_join_continuation() -> None:
     assert findings == []
 
 
+def test_leading_redirection_block_reports_inline_uvx_pin(tmp_path: Path) -> None:
+    target = tmp_path / "workflow.yml"
+    target.write_text(
+        _run_block("> /dev/null uvx pre-commit==4.7.0 run --all-files"),
+        encoding="utf-8",
+    )
+    findings = check_workflow(target)
+    assert findings == [
+        f"{target}: job 'check' step 0 pins pre-commit inline with uvx or uv tool run; "
+        "add it to the ci dependency group and use uv run --group ci"
+    ]
+
+
+def test_quoted_double_line_continuation_joins_for_pin_scan() -> None:
+    joined = _guard._join_shell_continuations('uvx pre-commit="="\\\n4.7.0 run')
+    assert _guard._physical_line_continues('uvx pre-commit="="\\\n')
+    assert _guard._inline_ci_tool_uvx_pins(joined) == ["pre-commit"]
+
+
+def test_heredoc_body_does_not_false_positive() -> None:
+    script = "cat <<'EOF'\nuvx pre-commit==4.7.0 run\nEOF"
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
 def test_backslash_continuation_rules() -> None:
     assert not _guard._physical_line_continues("uvx pre-commit=\\\\\n")
     assert not _guard._physical_line_continues("uvx foo \\ \n")
+    assert not _guard._physical_line_continues("echo 'foo\\'\n")
     assert _guard._physical_line_continues("uvx pre-commit=\\\n")
     joined = _guard._join_shell_continuations("uvx pre-commit=\\\n=4.7.0")
     assert "pre-commit==4.7.0" in joined

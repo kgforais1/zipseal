@@ -146,6 +146,8 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   (97 `test_check_pins` cases).
 - CodeRabbit follow-up: leading redirections before `uvx` keep command position;
   continuation joins only on a single unquoted trailing backslash (99 tests).
+- Further CodeRabbit: `env -u` wrapper operands, double-quoted line continuations,
+  here-document body skipping, and block-scalar leading-redirection fixture (103 tests).
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

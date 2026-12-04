@@ -109,6 +109,8 @@ SHELL_KEYWORDS = frozenset(
     }
 )
 SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin"})
+ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C", "-S", "-w"})
+COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
 
 SKIP_REPOS = {"local", "meta"}
@@ -130,7 +132,7 @@ def _pep503_normalize(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def _backslash_at_index_is_unquoted(text: str, index: int) -> bool:
+def _quote_state_at(text: str, index: int) -> tuple[bool, bool]:
     in_single = False
     in_double = False
     escaped = False
@@ -146,11 +148,11 @@ def _backslash_at_index_is_unquoted(text: str, index: int) -> bool:
             in_single = not in_single
         elif char == '"' and not in_single:
             in_double = not in_double
-    return not in_single and not in_double
+    return in_single, in_double
 
 
 def _physical_line_continues(line: str) -> bool:
-    """True when one unquoted backslash immediately precedes the newline."""
+    """True when a trailing backslash continues onto the next physical line."""
     body = line.rstrip("\r\n")
     if _unquoted_comment_start(body, 0) is not None:
         return False
@@ -165,7 +167,11 @@ def _physical_line_continues(line: str) -> bool:
         index -= 1
     if backslashes % 2 == 0:
         return False
-    return _backslash_at_index_is_unquoted(body, len(body) - 1)
+    in_single, in_double = _quote_state_at(body, len(body) - 1)
+    if in_single:
+        return False
+    # Unquoted and double-quoted lines both join on an active trailing backslash.
+    return True
 
 
 def _line_starts_shell_comment(line: str) -> bool:
@@ -316,6 +322,17 @@ def _wrapper_leading_token(token: str) -> bool:
     return token.startswith("-") or bool(ASSIGNMENT.match(token))
 
 
+def _wrapper_flag_operand_count(wrapper: str, flag: str) -> int:
+    if "=" in flag:
+        return 0
+    name = wrapper.lower()
+    if name == "env" and flag in ENV_WRAPPER_FLAGS_WITH_OPERAND:
+        return 1
+    if name == "command" and flag in COMMAND_WRAPPER_FLAGS_WITH_OPERAND:
+        return 1
+    return 0
+
+
 def _collect_inline_tool_run_arguments(
     tokens: list[tuple[str, int, int]],
     line: str,
@@ -340,6 +357,8 @@ def _skip_wrapper_options(
     tokens: list[tuple[str, int, int]],
     line: str,
     index: int,
+    *,
+    wrapper: str,
 ) -> int:
     while index < len(tokens):
         option, option_start, _option_end = tokens[index]
@@ -347,7 +366,9 @@ def _skip_wrapper_options(
             break
         if not _wrapper_leading_token(option):
             break
+        operands = _wrapper_flag_operand_count(wrapper, option)
         index += 1
+        index += operands
     return index
 
 
@@ -367,7 +388,7 @@ def _consume_command_prefix(
     if token in SHELL_KEYWORDS:
         return index + 1
     if token.lower() in SHELL_COMMAND_WRAPPERS:
-        return _skip_wrapper_options(tokens, line, index + 1)
+        return _skip_wrapper_options(tokens, line, index + 1, wrapper=token.lower())
     if ASSIGNMENT.match(token):
         return index + 1
     if _unquoted_redirection(token, line, start):
@@ -434,6 +455,29 @@ def _uvx_segments_from_line(line: str) -> list[str]:
     return segments
 
 
+def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool]]:
+    tokens = _tokenize_shell(line)
+    opened: list[tuple[str, bool]] = []
+    index = 0
+    while index < len(tokens):
+        token, start, _end = tokens[index]
+        if _unquoted_redirection(token, line, start) and token.startswith("<<"):
+            strip_tabs = len(token) > 2 and token.endswith("-")
+            if index + 1 < len(tokens):
+                opened.append((tokens[index + 1][0], strip_tabs))
+                index += 2
+                continue
+        index += 1
+    return opened
+
+
+def _line_closes_heredoc(delimiter: str, strip_tabs: bool, line: str) -> bool:
+    body = line.rstrip("\r\n")
+    if strip_tabs:
+        body = body.lstrip("\t")
+    return body == delimiter
+
+
 def _uvx_invocation_segments(text: str) -> list[str]:
     """Return argument tokens for real command-position `uvx` invocations.
 
@@ -442,11 +486,19 @@ def _uvx_invocation_segments(text: str) -> list[str]:
     uvx …`) and keywords (`if uvx …; then uvx …`) still mark command positions.
     After continuation joining, each remaining newline ends the `uvx` argument
     list so a later `uv pip install …==` line is not attributed to `uvx`.
+    Here-document bodies are skipped so literal text cannot false-positive.
     """
     joined = _sanitize_shell_comments(_join_shell_continuations(text))
     segments: list[str] = []
+    pending_heredocs: list[tuple[str, bool]] = []
     for line in joined.splitlines():
+        if pending_heredocs:
+            delimiter, strip_tabs = pending_heredocs[0]
+            if _line_closes_heredoc(delimiter, strip_tabs, line):
+                pending_heredocs.pop(0)
+            continue
         segments.extend(_uvx_segments_from_line(line))
+        pending_heredocs.extend(_heredocs_opened_on_line(line))
     return segments
 
 
