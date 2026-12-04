@@ -130,12 +130,42 @@ def _pep503_normalize(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def _backslash_at_index_is_unquoted(text: str, index: int) -> bool:
+    in_single = False
+    in_double = False
+    escaped = False
+    for position in range(index):
+        char = text[position]
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\" and not in_single:
+            escaped = True
+            continue
+        if char == "'" and not in_double:
+            in_single = not in_single
+        elif char == '"' and not in_single:
+            in_double = not in_double
+    return not in_single and not in_double
+
+
 def _physical_line_continues(line: str) -> bool:
-    """True when a trailing backslash continues onto the next physical line."""
+    """True when one unquoted backslash immediately precedes the newline."""
     body = line.rstrip("\r\n")
     if _unquoted_comment_start(body, 0) is not None:
         return False
-    return bool(re.search(r"\\\s*$", body))
+    if re.search(r"[ \t]$", body):
+        return False
+    if not body.endswith("\\"):
+        return False
+    backslashes = 0
+    index = len(body) - 1
+    while index >= 0 and body[index] == "\\":
+        backslashes += 1
+        index -= 1
+    if backslashes % 2 == 0:
+        return False
+    return _backslash_at_index_is_unquoted(body, len(body) - 1)
 
 
 def _line_starts_shell_comment(line: str) -> bool:
@@ -161,10 +191,14 @@ def _join_shell_continuations(text: str) -> str:
         while index < len(lines) - 1 and _physical_line_continues(merged):
             next_line = lines[index + 1]
             if _line_starts_shell_comment(next_line):
-                merged = re.sub(r"\\\s*$", "", merged.rstrip("\r\n"))
+                merged = merged.rstrip("\r\n")
+                if merged.endswith("\\"):
+                    merged = merged[:-1]
                 break
             index += 1
-            merged = re.sub(r"\\\s*$", "", merged.rstrip("\r\n"))
+            merged = merged.rstrip("\r\n")
+            if merged.endswith("\\"):
+                merged = merged[:-1]
             merged += next_line
         built.append(merged)
         index += 1
@@ -335,6 +369,11 @@ def _uvx_segments_from_line(line: str) -> list[str]:
             continue
         if ASSIGNMENT.match(token) and expect_command:
             index += 1
+            continue
+        if _unquoted_redirection(token, line, start) and expect_command:
+            index += 1
+            if index < len(tokens):
+                index += 1
             continue
         if (
             token.lower() == "uv"

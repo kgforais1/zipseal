@@ -287,6 +287,11 @@ WORKFLOW_CASES = [
         True,
     ),
     (
+        "leading redirection before uvx",
+        _run_step("> /dev/null uvx pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
         "colon argument is not a command",
         _run_block(": uvx pre-commit==4.7.0"),
         False,
@@ -472,3 +477,15 @@ def test_comment_line_does_not_join_continuation() -> None:
     assert joined.splitlines() == ["uvx foo ", "# comment", "pre-commit==4.7.0"]
     findings = _guard._inline_ci_tool_uvx_pins(joined)
     assert findings == []
+
+
+def test_backslash_continuation_rules() -> None:
+    assert not _guard._physical_line_continues("uvx pre-commit=\\\\\n")
+    assert not _guard._physical_line_continues("uvx foo \\ \n")
+    assert _guard._physical_line_continues("uvx pre-commit=\\\n")
+    joined = _guard._join_shell_continuations("uvx pre-commit=\\\n=4.7.0")
+    assert "pre-commit==4.7.0" in joined
+    assert _guard._inline_ci_tool_uvx_pins(joined) == ["pre-commit"]
+    spaced = _guard._join_shell_continuations("uvx foo \\ \npre-commit==4.7.0")
+    assert spaced.splitlines()[0].endswith("\\ ")
+    assert _guard._inline_ci_tool_uvx_pins(spaced) == []

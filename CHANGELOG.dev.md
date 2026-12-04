@@ -144,6 +144,8 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   wrappers (including leading flags/assignments), PEP 508 extras, brace-group
   separators, `uv tool run` pins, more shell keywords, and quoted `uvx` names
   (97 `test_check_pins` cases).
+- CodeRabbit follow-up: leading redirections before `uvx` keep command position;
+  continuation joins only on a single unquoted trailing backslash (99 tests).
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
