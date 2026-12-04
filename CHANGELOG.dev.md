@@ -141,8 +141,9 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   onto comment-only following lines, and redirections are skipped without
   ending `uvx` argument collection; pytest covers the cases.
 - Review follow-up: backslash-escaped operator tokens, `command`/`env`/`exec`
-  wrappers, PEP 508 extras on pinned names, more loop keywords, and quoted
-  `uvx` executable names; workflow fixture uses a real `run: |` block (93 tests).
+  wrappers (including leading flags/assignments), PEP 508 extras, brace-group
+  separators, `uv tool run` pins, more shell keywords, and quoted `uvx` names
+  (97 `test_check_pins` cases).
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

@@ -22,10 +22,10 @@ Four rules (see dev-docs/plans/2026-10-15-sha-pin-ci-tooling.md, Task 3):
    pin a full 40-character lowercase hex SHA. Local (`./…`) and `docker://…`
    refs are skipped.
 4. CI tool pins: in every workflow, a `run:` step must not pin `pip-audit`,
-   `pre-commit` or `zizmor` through an inline `uvx … ==` version. Those tools
-   belong in the `ci` dependency group and run through `uv run --group ci`.
-   `uvx --from "$wheel" …` smoke checks are local artifacts, not registry
-   pins, and are allowed.
+   `pre-commit` or `zizmor` through an inline `uvx … ==` or `uv tool run … ==`
+   version. Those tools belong in the `ci` dependency group and run through
+   `uv run --group ci`. `uvx --from "$wheel" …` smoke checks are local
+   artifacts, not registry pins, and are allowed.
 
 Exit 1 on any finding.
 """
@@ -68,6 +68,8 @@ SHELL_COMMAND_SEPARATORS = frozenset(
         "&&",
         "(",
         ")",
+        "{",
+        "}",
     }
 )
 SHELL_REDIRECTIONS = frozenset(
@@ -276,8 +278,32 @@ def _unquoted_redirection(token: str, line: str, start: int) -> bool:
     )
 
 
+def _wrapper_leading_token(token: str) -> bool:
+    return token.startswith("-") or bool(ASSIGNMENT.match(token))
+
+
+def _collect_inline_tool_run_arguments(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> tuple[list[str], int]:
+    collected: list[str] = []
+    while index < len(tokens):
+        argument, argument_start, _argument_end = tokens[index]
+        if _unquoted_command_separator(argument, line, argument_start):
+            break
+        if _unquoted_redirection(argument, line, argument_start):
+            index += 1
+            if index < len(tokens):
+                index += 1
+            continue
+        collected.append(argument)
+        index += 1
+    return collected, index
+
+
 def _uvx_segments_from_line(line: str) -> list[str]:
-    """Return `uvx` argument tokens from one shell line (no uncontinued newlines)."""
+    """Return argument tokens for inline `uvx` / `uv tool run` on one shell line."""
     tokens = _tokenize_shell(line)
     segments: list[str] = []
     expect_command = True
@@ -299,24 +325,36 @@ def _uvx_segments_from_line(line: str) -> list[str]:
             and not _token_quoted(line, start)
         ):
             index += 1
+            while index < len(tokens):
+                option, option_start, _option_end = tokens[index]
+                if _unquoted_command_separator(option, line, option_start):
+                    break
+                if not _wrapper_leading_token(option):
+                    break
+                index += 1
             continue
         if ASSIGNMENT.match(token) and expect_command:
             index += 1
             continue
+        if (
+            token.lower() == "uv"
+            and expect_command
+            and not _token_quoted(line, start)
+            and index + 2 < len(tokens)
+            and tokens[index + 1][0].lower() == "tool"
+            and tokens[index + 2][0].lower() == "run"
+        ):
+            index += 3
+            run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
+            segments.extend(run_args)
+            expect_command = False
+            command_args = False
+            continue
         # A quoted executable name (`"uvx" pre-commit==…`) is still a real invocation.
         if token.lower() == "uvx" and expect_command:
             index += 1
-            while index < len(tokens):
-                argument, argument_start, _argument_end = tokens[index]
-                if _unquoted_command_separator(argument, line, argument_start):
-                    break
-                if _unquoted_redirection(argument, line, argument_start):
-                    index += 1
-                    if index < len(tokens):
-                        index += 1
-                    continue
-                segments.append(argument)
-                index += 1
+            run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
+            segments.extend(run_args)
             expect_command = False
             command_args = False
             continue
@@ -471,7 +509,7 @@ def check_workflow(path: Path) -> list[str]:
         if isinstance(run, str):
             for tool in _inline_ci_tool_uvx_pins(run):
                 findings.append(
-                    f"{path}: {where} pins {tool} inline with uvx; "
+                    f"{path}: {where} pins {tool} inline with uvx or uv tool run; "
                     "add it to the ci dependency group and use uv run --group ci"
                 )
         uses = node.get("uses")

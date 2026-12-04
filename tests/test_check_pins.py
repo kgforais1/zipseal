@@ -267,6 +267,26 @@ WORKFLOW_CASES = [
         True,
     ),
     (
+        "brace group command still flags",
+        _run_block("{ uvx pre-commit==4.7.0 run --all-files; }"),
+        True,
+    ),
+    (
+        "env options before uvx",
+        _run_step('env -i PATH="$PATH" uvx pre-commit==4.7.0 run --all-files'),
+        True,
+    ),
+    (
+        "command -p still runs uvx",
+        _run_step("command -p uvx pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "uv tool run inline pin",
+        _run_step("uv tool run pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
         "colon argument is not a command",
         _run_block(": uvx pre-commit==4.7.0"),
         False,
