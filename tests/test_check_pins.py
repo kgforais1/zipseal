@@ -627,12 +627,14 @@ def test_env_split_string_skips_env_options_and_assignments() -> None:
     assert _guard._inline_ci_tool_uvx_pins("env -S '--unset=PYTHONPATH uvx pre-commit==4.7.0'") == [
         "pre-commit"
     ]
+    assert _guard._inline_ci_tool_uvx_pins("env -S '-i uvx pre-commit==4.7.0'") == ["pre-commit"]
 
 
-def test_unclosed_arithmetic_group_keeps_scanning_the_line() -> None:
-    # An unclosed `((` is a subshell in Bash, so the here-document after it
-    # still has a body that must be skipped.
-    script = "((echo hi); cat <<EOF\nuvx pip-audit==2.10.1 run\nEOF\n)\nuvx pre-commit==4.7.0 run"
+def test_multiline_arithmetic_expression_does_not_hide_a_later_pin() -> None:
+    # An arithmetic command can continue on the next line, so the `<<` in it
+    # is a shift operator. The line is not scanned, so the command after it
+    # is still reported.
+    script = "(( total = (a << 2) +\n        b ))\nuvx pre-commit==4.7.0 run"
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
 
 

@@ -110,9 +110,10 @@ SHELL_KEYWORDS = frozenset(
     }
 )
 SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin"})
-# `env` flags that take a separate operand. `-S` is not listed: it splits its
-# operand into command words instead of consuming it.
-ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C"})
+# `env` flags and how many operands each takes. `-S` is not listed: it splits
+# its operand into command words instead of consuming it.
+ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C", "-P"})
+ENV_WRAPPER_FLAGS_NO_OPERAND = frozenset({"-i", "-0", "-v", "--ignore-environment", "--null"})
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
 # Source offset of a word that came from an expanded `env -S` operand. Such a
@@ -458,14 +459,15 @@ def _consume_command_prefix(
         return None
     token, start, _end = tokens[index]
     if _token_expanded(start):
-        # An expanded `env -S` word is an argument vector entry. The shell
-        # never parses it, so it is not a keyword, wrapper, assignment, or
-        # redirection. `env` still reads its own options and assignments
-        # before the utility, so skip those to reach the command word.
+        # An expanded `env -S` word is an argument vector entry, not shell
+        # syntax. `env` still reads its own options and assignments before the
+        # utility, so skip those to reach the command word.
         if ASSIGNMENT.match(token):
             return index + 1
         if token in ENV_WRAPPER_FLAGS_WITH_OPERAND:
             return index + 2
+        if token in ENV_WRAPPER_FLAGS_NO_OPERAND:
+            return index + 1
         if token.startswith("-") and "=" in token:
             return index + 1
         return None
@@ -560,8 +562,8 @@ def _skip_double_paren(line: str, start: int) -> int | None:
     """Return the offset after a balanced `((…))` group starting at `start`.
 
     `None` means the group never closes on this line. An arithmetic expansion
-    `$((…))` and an arithmetic command `((…))` both hold a shift operator
-    that is not a here-document redirection.
+    `$((…))` and an arithmetic command `((…))` hold a shift operator, not a
+    here-document redirection.
     """
     index = start + 2
     depth = 1
@@ -693,12 +695,12 @@ def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool, bool]]:
             continue
         if char == "(" and line.startswith("((", index):
             # An arithmetic command holds a shift operator, not a heredoc. An
-            # unclosed `((` is a subshell in Bash, so keep scanning the rest
-            # of the line for a here-document.
+            # unclosed `((` may be an expression that continues on the next
+            # line, so abandon the line rather than read its `<<` as a
+            # here-document. That fails closed: the line is not scanned.
             closing = _skip_double_paren(line, index)
             if closing is None:
-                index += 2
-                continue
+                break
             index = closing
             continue
         if char == "[" and line.startswith("[[", index):
@@ -756,9 +758,8 @@ class _Heredoc(NamedTuple):
         """The logical body line that `line` completes.
 
         A quoted body is literal, so every physical line stands alone. An
-        unquoted body drops an active trailing backslash and joins the next
-        physical line onto it, so the joined line is what the delimiter is
-        matched against.
+        unquoted body joins a continued line, and the joined line is what the
+        delimiter is matched against.
         """
         text = line.rstrip("\r\n")
         if self.quoted or not self.continuing:
