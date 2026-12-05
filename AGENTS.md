@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Last reviewed: 2026-11-28
+Last reviewed: 2026-12-02
 
 Single source of truth for AI coding agents in this repository. `CLAUDE.md` is a
 thin pointer back here.
@@ -35,7 +35,7 @@ in [`TODO.md`](TODO.md).
 The project uses `uv`.
 
 ```sh
-uv sync                        # install dependencies
+uv sync --group ci             # dependencies + locked CI gate tools (pre-commit, …)
 uv run zipseal --help          # run the CLI
 uv run zipseal-gui             # open the window (needs a display)
 uv run pytest                  # fast tests (the gui and slow suites are deselected)
@@ -50,15 +50,20 @@ uv build                       # sdist + wheel for PyPI
 # Linux has no display of its own: run the same command under xvfb-run.
 uv python install 3.13.17
 uv run --python 3.13.17 --group build python packaging/build.py --target macos --skip-sign
+uv sync --group ci            # build sync drops ci; restore before commit or hooks
 # Release runbook: dev-docs/releasing.md. A v* tag runs
 # .github/workflows/release.yml; a dispatch is a rehearsal only.
-pre-commit run --all-files     # lint, format, secret scan, file-size policy
+uv run --group ci pre-commit run --all-files   # lint, format, secret scan, file-size policy
 uv run python scripts/make_samples.py  # rebuild sample archives in sample-data/
 scripts/install.sh             # put zipseal and zipseal-gui on PATH (editable)
 open zipseal-gui.command       # what a Finder double-click does (macOS)
 ```
 
-Run `pre-commit install` once per clone to enable the git hook.
+Once per clone, after `uv sync --group ci`, run
+`uv run --group ci pre-commit install` to enable the git hook. Before every
+commit, ensure the `ci` group is installed: after a plain `uv sync`, after
+`uv run --group build …`, or any command that recreates the env without `ci`,
+run `uv sync --group ci` so hook runs find the locked gate tools.
 
 ## Layout
 

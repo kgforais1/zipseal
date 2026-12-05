@@ -158,8 +158,8 @@ letting a tool pick them rather than choosing them yourself. Without
 ```sh
 git clone https://github.com/kgforais1/zipseal.git
 cd zipseal
-uv sync
-pre-commit install
+uv sync --group ci
+uv run --group ci pre-commit install
 uv run pytest            # fast suite
 uv run pytest -m slow    # Zip64, 65,536 entries, 25 MB parts
 ```

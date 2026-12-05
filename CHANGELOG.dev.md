@@ -130,6 +130,29 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- CI-only tools (`pip-audit`, `pre-commit`, `zizmor`) move from inline `uvx`
+  pins to a locked `ci` dependency group, run with
+  `uv run --locked --no-build --group ci`; workflow syncs add
+  `--no-install-project` where appropriate. `check-pins` rejects inline
+  regressions, including shell-wrapped and PEP 503-normalized package names
+  ([plan](dev-docs/plans/archive/2026-11-29-ci-tool-dependency-group.md)).
+- `hooks/scripts/check_pins.py`: quoted shell operators stay arguments,
+  keywords only mark command positions when valid, continuations do not join
+  onto comment-only following lines, and redirections are skipped without
+  ending `uvx` argument collection; pytest covers the cases.
+- Review follow-up: backslash-escaped operator tokens, `command`/`env`/`exec`
+  wrappers (including leading flags/assignments), PEP 508 extras, brace-group
+  separators, `uv tool run` pins, more shell keywords, and quoted `uvx` names
+  (97 `test_check_pins` cases).
+- CodeRabbit follow-up: leading redirections before `uvx` keep command position;
+  continuation joins only on a single unquoted trailing backslash (99 tests).
+- Further CodeRabbit: `env -u` wrapper operands, double-quoted line continuations,
+  here-document body skipping, and block-scalar leading-redirection fixture (103 tests).
+- More CodeRabbit: `env -S` splits its operand into command words, here-strings
+  (`<<<`) no longer start delimiter tracking, the `<<-` operator is read from the
+  source so tab stripping works, and heredoc bodies are found before continuation
+  and comment normalization so a quoted body keeps its backslash-newline
+  (116 `test_check_pins` cases).
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

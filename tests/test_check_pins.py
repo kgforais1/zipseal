@@ -50,6 +50,15 @@ def _uses_step(uses: str) -> str:
     return f"jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: {uses}\n"
 
 
+def _run_step(command: str) -> str:
+    return f"jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {command}\n"
+
+
+def _run_block(script: str) -> str:
+    indented = "\n".join(f"          {line}" for line in script.splitlines())
+    return f"jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n{indented}\n"
+
+
 EXACT = '        with:\n          version: "0.13.9"\n'
 VERSION_FILE = "        with:\n          version-file: .github/uv.toml\n"
 
@@ -168,6 +177,206 @@ WORKFLOW_CASES = [
     ("local uses", _uses_step("./local-action"), False),
     ("docker uses", _uses_step("docker://img:tag"), False),
     (
+        "inline pre-commit pin",
+        _run_step("uvx --no-build pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "inline pip-audit pin",
+        _run_step("uvx --no-build pip-audit==2.10.1 -r req.txt"),
+        True,
+    ),
+    (
+        "inline zizmor pin",
+        _run_step("uvx --no-build --python 3.12 zizmor==1.31.0 --format=json ."),
+        True,
+    ),
+    (
+        "wrapped pre-commit pin",
+        _run_block("uvx --no-build \\\npre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "normalized pre_commit pin",
+        _run_step("uvx pre_commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "normalized ZIZMOR pin",
+        _run_step("uvx ZIZMOR==1.31.0 --format=json ."),
+        True,
+    ),
+    (
+        "uvx --with multiple ci pins",
+        _run_step("uvx --with pip-audit==2.10.1 --with zizmor==1.31.0 run.py"),
+        True,
+    ),
+    (
+        "chained uvx commands",
+        _run_step("uvx pip-audit==2.10.1 -r r.txt && uvx zizmor==1.31.0 ."),
+        True,
+    ),
+    (
+        "quoted uvx pin is not a command",
+        _run_step('echo "uvx pre-commit==4.7.0"'),
+        False,
+    ),
+    (
+        "single-quoted uvx pin is not a command",
+        _run_step("echo 'uvx pre-commit==4.7.0'"),
+        False,
+    ),
+    (
+        "bare uvx argument is not a command",
+        _run_step("echo uvx pre-commit==4.7.0"),
+        False,
+    ),
+    (
+        "quoted semicolon keeps uvx as echo argument",
+        _run_step('echo ";" uvx pre-commit==4.7.0 run --all-files'),
+        False,
+    ),
+    (
+        "keyword if is not a command separator",
+        _run_step("echo if uvx pre-commit==4.7.0 run --all-files"),
+        False,
+    ),
+    (
+        "compound if still flags uvx",
+        _run_step("if uvx pre-commit==4.7.0 run --all-files; then true; fi"),
+        True,
+    ),
+    (
+        "redirection does not end uvx args",
+        _run_step("uvx --no-build pip-audit==2.10.1 -r out.txt > /tmp/log"),
+        True,
+    ),
+    (
+        "escaped semicolon is not a command separator",
+        _run_step(r"echo \; uvx pre-commit==4.7.0 run --all-files"),
+        False,
+    ),
+    (
+        "command builtin still runs uvx",
+        _run_step("command uvx pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "extras spelling still pins tool",
+        _run_step("uvx pip-audit[audit]==2.10.1 -r req.txt"),
+        True,
+    ),
+    (
+        "brace group command still flags",
+        _run_block("{ uvx pre-commit==4.7.0 run --all-files; }"),
+        True,
+    ),
+    (
+        "env options before uvx",
+        _run_step('env -i PATH="$PATH" uvx pre-commit==4.7.0 run --all-files'),
+        True,
+    ),
+    (
+        "env unset operand before uvx",
+        _run_step("env -u PYTHONPATH uvx pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "command -p still runs uvx",
+        _run_step("command -p uvx pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "uv tool run inline pin",
+        _run_step("uv tool run pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "leading redirection before uvx",
+        _run_block("> /dev/null uvx pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "colon argument is not a command",
+        _run_block(": uvx pre-commit==4.7.0"),
+        False,
+    ),
+    (
+        "assignment command still flags",
+        _run_step("FOO=bar uvx pre-commit==4.7.0"),
+        True,
+    ),
+    (
+        "quoted command still flags",
+        _run_block('"uvx" pre-commit==4.7.0 run --all-files'),
+        True,
+    ),
+    (
+        "adjacent quoted equals still flags",
+        _run_step('uvx pre-commit="="4.7.0'),
+        True,
+    ),
+    (
+        "split tool-name continuation",
+        _run_block("uvx pre-commi\\\nt==4.7.0"),
+        True,
+    ),
+    (
+        "split pin continuation",
+        _run_block("uvx pre-commit\\\n==4.7.0"),
+        True,
+    ),
+    (
+        "split equals continuation",
+        _run_block("uvx pre-commit=\\\n=4.7.0"),
+        True,
+    ),
+    (
+        "pin without version is not a pin",
+        _run_step("uvx pre-commit=="),
+        False,
+    ),
+    (
+        "commented fake uvx pin",
+        _run_block(
+            'uvx --from "$wheel" zipseal --version\n# Previous command used pre-commit==4.7.0'
+        ),
+        False,
+    ),
+    (
+        "word-internal hash is not a comment",
+        _run_block('uvx --from "$wheel" zipseal --version\necho $#\necho https://x/y#frag'),
+        False,
+    ),
+    (
+        "uncontinued next command pin",
+        _run_block(
+            'uvx --from "$wheel" zipseal --version\n'
+            "uvx --no-build pre-commit==4.7.0 run --all-files"
+        ),
+        True,
+    ),
+    (
+        "trailing comment pin",
+        _run_block('uvx --from "$wheel" zipseal --version  # pre-commit==4.7.0'),
+        False,
+    ),
+    (
+        "next line uv pip install is not uvx",
+        _run_block('uvx --from "$wheel" zipseal --version\nuv pip install zizmor==1.31.0'),
+        False,
+    ),
+    (
+        "locked ci command",
+        _run_step("uv run --locked --group ci pre-commit run --all-files"),
+        False,
+    ),
+    (
+        "wheel smoke",
+        _run_step('uvx --from "$wheel" zipseal --version'),
+        False,
+    ),
+    (
         "unrelated workflow",
         "jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n",
         False,
@@ -259,3 +468,137 @@ def test_real_tree_is_clean() -> None:
     assert check_uv_config(root / ".github" / "uv.toml") == []
     for name in ("ci.yml", "release.yml", "latest-deps.yml", "dependency-audit.yml"):
         assert check_workflow(root / ".github" / "workflows" / name) == []
+
+
+def test_escaped_separators_do_not_start_comments() -> None:
+    assert _guard._unquoted_comment_start("echo a\\ #x", 0) is None
+    assert _guard._unquoted_comment_start("echo a\\;#x", 0) is None
+    assert _guard._unquoted_comment_start("echo a #x", 0) == 7
+    assert _guard._unquoted_comment_start("echo #x", 0) == 5
+
+
+def test_comment_line_does_not_join_continuation() -> None:
+    joined = _guard._join_shell_continuations("uvx foo \\\n# comment\npre-commit==4.7.0")
+    assert joined.splitlines() == ["uvx foo ", "# comment", "pre-commit==4.7.0"]
+    findings = _guard._inline_ci_tool_uvx_pins(joined)
+    assert findings == []
+
+
+def test_leading_redirection_block_reports_inline_uvx_pin(tmp_path: Path) -> None:
+    target = tmp_path / "workflow.yml"
+    target.write_text(
+        _run_block("> /dev/null uvx pre-commit==4.7.0 run --all-files"),
+        encoding="utf-8",
+    )
+    findings = check_workflow(target)
+    assert findings == [
+        f"{target}: job 'check' step 0 pins pre-commit inline with uvx or uv tool run; "
+        "add it to the ci dependency group and use uv run --group ci"
+    ]
+
+
+INLINE_PIN_AFTER_SHELL_CONSTRUCT_CASES = [
+    ("env split string", "env -S uvx pre-commit==4.7.0 run --all-files"),
+    ("here string", "cat <<< note\nuvx pre-commit==4.7.0 run --all-files"),
+    ("tab stripping heredoc", "cat <<-EOF\n\tbody\n\tEOF\nuvx pre-commit==4.7.0 run"),
+    ("quoted heredoc body", "cat <<'EOF'\ntext \\\nEOF\nuvx pre-commit==4.7.0 run"),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "script"),
+    INLINE_PIN_AFTER_SHELL_CONSTRUCT_CASES,
+    ids=[case[0] for case in INLINE_PIN_AFTER_SHELL_CONSTRUCT_CASES],
+)
+def test_inline_pin_after_shell_construct_is_reported(
+    tmp_path: Path, name: str, script: str
+) -> None:
+    target = tmp_path / "workflow.yml"
+    target.write_text(_run_block(script), encoding="utf-8")
+    findings = check_workflow(target)
+    assert findings == [
+        f"{target}: job 'check' step 0 pins pre-commit inline with uvx or uv tool run; "
+        "add it to the ci dependency group and use uv run --group ci"
+    ]
+
+
+def test_quoted_double_line_continuation_joins_for_pin_scan() -> None:
+    joined = _guard._join_shell_continuations('uvx pre-commit="="\\\n4.7.0 run')
+    assert _guard._physical_line_continues('uvx pre-commit="="\\\n')
+    assert _guard._inline_ci_tool_uvx_pins(joined) == ["pre-commit"]
+
+
+def test_heredoc_body_does_not_false_positive() -> None:
+    script = "cat <<'EOF'\nuvx pre-commit==4.7.0 run\nEOF"
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+def test_heredoc_body_is_skipped_until_its_delimiter() -> None:
+    script = "cat <<'EOF'\nuvx pre-commit==4.7.0 run\nEOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_here_string_is_not_a_heredoc() -> None:
+    assert _guard._heredocs_opened_on_line("cat <<< note") == []
+    script = "cat <<< note\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_tab_stripping_heredoc_uses_the_source_operator() -> None:
+    assert _guard._heredocs_opened_on_line("cat <<-EOF") == [("EOF", True, False)]
+    # A space before the dash makes `-EOF` the literal delimiter.
+    assert _guard._heredocs_opened_on_line("cat << -EOF") == [("-EOF", False, False)]
+    assert _guard._heredocs_opened_on_line("cat <<'EOF'") == [("EOF", False, True)]
+    # A backslash inside a double-quoted delimiter escapes the next character.
+    assert _guard._heredocs_opened_on_line('cat <<"a\\"b"') == [('a"b', False, True)]
+
+
+def test_tab_stripping_heredoc_closes_on_an_indented_delimiter() -> None:
+    script = "cat <<-EOF\n\tbody\n\tEOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_quoted_heredoc_body_keeps_its_backslash_newline() -> None:
+    # A quoted body is literal, so Bash closes the heredoc at EOF and runs the
+    # command that follows it.
+    script = "cat <<'EOF'\ntext \\\nEOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_unquoted_heredoc_body_joins_its_backslash_newline() -> None:
+    # Bash removes the backslash and the newline, so EOF no longer closes the
+    # heredoc and the command after it never runs.
+    script = "cat <<EOF\ntext \\\nEOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+def test_env_split_string_runs_the_split_command() -> None:
+    assert _guard._inline_ci_tool_uvx_pins("env -S uvx pre-commit==4.7.0 run") == ["pre-commit"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S 'uvx pre-commit==4.7.0'") == ["pre-commit"]
+    assert _guard._inline_ci_tool_uvx_pins("env --split-string=uvx pre-commit==4.7.0") == [
+        "pre-commit"
+    ]
+
+
+def test_env_split_string_text_is_not_an_executable() -> None:
+    assert _guard._inline_ci_tool_uvx_pins("env -S echo uvx pre-commit==4.7.0") == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S 'echo uvx pre-commit==4.7.0'") == []
+
+
+def test_env_unset_operand_is_still_skipped() -> None:
+    assert _guard._inline_ci_tool_uvx_pins("env -u PYTHONPATH uvx pre-commit==4.7.0 run") == [
+        "pre-commit"
+    ]
+
+
+def test_backslash_continuation_rules() -> None:
+    assert not _guard._physical_line_continues("uvx pre-commit=\\\\\n")
+    assert not _guard._physical_line_continues("uvx foo \\ \n")
+    assert not _guard._physical_line_continues("echo 'foo\\'\n")
+    assert _guard._physical_line_continues("uvx pre-commit=\\\n")
+    joined = _guard._join_shell_continuations("uvx pre-commit=\\\n=4.7.0")
+    assert "pre-commit==4.7.0" in joined
+    assert _guard._inline_ci_tool_uvx_pins(joined) == ["pre-commit"]
+    spaced = _guard._join_shell_continuations("uvx foo \\ \npre-commit==4.7.0")
+    assert spaced.splitlines()[0].endswith("\\ ")
+    assert _guard._inline_ci_tool_uvx_pins(spaced) == []

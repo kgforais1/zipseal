@@ -4,7 +4,7 @@
 Usage (pre-commit passes matching staged files):
   uv run python hooks/scripts/check_pins.py FILE...
 
-Three rules (see dev-docs/plans/2026-10-15-sha-pin-ci-tooling.md, Task 3):
+Four rules (see dev-docs/plans/2026-10-15-sha-pin-ci-tooling.md, Task 3):
 
 1. Hook revs: in `.pre-commit-config.yaml`, every `repo:` except `local` and
    `meta` must pin a full 40-character lowercase hex SHA, and each pinned
@@ -21,6 +21,11 @@ Three rules (see dev-docs/plans/2026-10-15-sha-pin-ci-tooling.md, Task 3):
 3. Action refs: in every workflow, each `uses:` naming a remote action must
    pin a full 40-character lowercase hex SHA. Local (`./…`) and `docker://…`
    refs are skipped.
+4. CI tool pins: in every workflow, a `run:` step must not pin `pip-audit`,
+   `pre-commit` or `zizmor` through an inline `uvx … ==` or `uv tool run … ==`
+   version. Those tools belong in the `ci` dependency group and run through
+   `uv run --group ci`. `uvx --from "$wheel" …` smoke checks are local
+   artifacts, not registry pins, and are allowed.
 
 Exit 1 on any finding.
 """
@@ -28,6 +33,7 @@ Exit 1 on any finding.
 from __future__ import annotations
 
 import re
+import shlex
 import sys
 import tomllib
 from pathlib import Path
@@ -40,6 +46,74 @@ EXACT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 EXACT_REQUIRED_VERSION = re.compile(r"==[0-9]+\.[0-9]+\.[0-9]+")
 COMMENT = re.compile(r"#[ \t]*\S")
 USES_SHA = re.compile(r"\A[^@\s]+@[0-9a-f]{40}\Z")
+CI_LOCKED_TOOLS = frozenset({"pip-audit", "pre-commit", "zizmor"})
+# A shell comment begins at an unquoted `#` that starts a word: at the start
+# of a command or after whitespace or a command separator. `$#` and a URL
+# fragment inside a word are not comments.
+COMMENT_WORD_END = " \t\r\n;{}()<>|&"
+PKG_VERSION_PIN = re.compile(
+    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?==(?P<version>[^\s'\"]+)",
+    re.IGNORECASE,
+)
+SHELL_COMMAND_SEPARATORS = frozenset(
+    {
+        ";",
+        ";;",
+        ";&",
+        ";;&",
+        "&",
+        "|",
+        "||",
+        "|&",
+        "&&",
+        "(",
+        ")",
+        "{",
+        "}",
+    }
+)
+SHELL_REDIRECTIONS = frozenset(
+    {
+        "<",
+        ">",
+        "<<",
+        ">>",
+        "<<<",
+        "&>",
+        "&>>",
+        "<&",
+        ">&",
+    }
+)
+SHELL_OPERATORS = SHELL_COMMAND_SEPARATORS | SHELL_REDIRECTIONS
+SHELL_KEYWORDS = frozenset(
+    {
+        "if",
+        "then",
+        "else",
+        "elif",
+        "while",
+        "until",
+        "for",
+        "select",
+        "case",
+        "esac",
+        "do",
+        "done",
+        "function",
+        "coproc",
+        "in",
+        "!",
+        "time",
+        "fi",
+    }
+)
+SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin"})
+# `env` flags that take a separate operand. `-S` is not listed: it splits its
+# operand into command words instead of consuming it.
+ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C"})
+COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
+ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
 
 SKIP_REPOS = {"local", "meta"}
 # GitHub resolves owner/repo case-insensitively, so a re-cased reference
@@ -54,6 +128,568 @@ def _read_text(path: Path) -> tuple[str | None, list[str]]:
         return path.read_bytes().decode("utf-8"), []
     except (OSError, UnicodeDecodeError) as exc:
         return None, [f"{path}: cannot read file: {exc}"]
+
+
+def _pep503_normalize(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _quote_state_at(text: str, index: int) -> tuple[bool, bool]:
+    in_single = False
+    in_double = False
+    escaped = False
+    for position in range(index):
+        char = text[position]
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\" and not in_single:
+            escaped = True
+            continue
+        if char == "'" and not in_double:
+            in_single = not in_single
+        elif char == '"' and not in_single:
+            in_double = not in_double
+    return in_single, in_double
+
+
+def _physical_line_continues(line: str) -> bool:
+    """True when a trailing backslash continues onto the next physical line."""
+    body = line.rstrip("\r\n")
+    if _unquoted_comment_start(body, 0) is not None:
+        return False
+    if re.search(r"[ \t]$", body):
+        return False
+    if not body.endswith("\\"):
+        return False
+    backslashes = 0
+    index = len(body) - 1
+    while index >= 0 and body[index] == "\\":
+        backslashes += 1
+        index -= 1
+    if backslashes % 2 == 0:
+        return False
+    in_single, in_double = _quote_state_at(body, len(body) - 1)
+    if in_single:
+        return False
+    # Unquoted and double-quoted lines both join on an active trailing backslash.
+    return True
+
+
+def _line_starts_shell_comment(line: str) -> bool:
+    body = line.rstrip("\r\n")
+    leading = len(body) - len(body.lstrip())
+    if leading >= len(body):
+        return False
+    return _unquoted_comment_start(body, leading) == leading
+
+
+def _join_shell_command(lines: list[str], index: int) -> tuple[str, int]:
+    """Join one logical command that starts at `lines[index]`.
+
+    Returns the joined text and the number of physical lines it consumed.
+    """
+    merged = lines[index]
+    consumed = 1
+    while index + consumed < len(lines) and _physical_line_continues(merged):
+        next_line = lines[index + consumed]
+        if _line_starts_shell_comment(next_line):
+            merged = merged.rstrip("\r\n")
+            if merged.endswith("\\"):
+                merged = merged[:-1]
+            break
+        consumed += 1
+        merged = merged.rstrip("\r\n")
+        if merged.endswith("\\"):
+            merged = merged[:-1]
+        merged += next_line
+    return merged, consumed
+
+
+def _join_shell_continuations(text: str) -> str:
+    """Join every logical command in a script.
+
+    The scanner joins one command at a time (see `_join_shell_command`) so that
+    here-document bodies stay untouched. This helper joins a whole script.
+    """
+    # Shell removes a backslash before a newline, inserting nothing. A `\` that
+    # sits on the same line as a shell comment does not continue (`echo x \ #`).
+    parts = re.split(r"(\r\n|\n|\r)", text)
+    lines: list[str] = []
+    for index in range(0, len(parts), 2):
+        if index < len(parts):
+            lines.append(parts[index])
+    built: list[str] = []
+    index = 0
+    while index < len(lines):
+        merged, consumed = _join_shell_command(lines, index)
+        built.append(merged)
+        index += consumed
+    return "\n".join(built)
+
+
+def _unquoted_comment_start(text: str, start: int) -> int | None:
+    in_single = False
+    in_double = False
+    escaped = False
+    previous_char = ""
+    previous_escaped = False
+    index = start
+    while index < len(text):
+        char = text[index]
+        if escaped:
+            escaped = False
+            previous_char = char
+            previous_escaped = True
+            index += 1
+            continue
+        if char == "\\" and not in_single:
+            escaped = True
+            index += 1
+            continue
+        if char == "'" and not in_double:
+            in_single = not in_single
+        elif char == '"' and not in_single:
+            in_double = not in_double
+        elif (
+            char == "#"
+            and not in_single
+            and not in_double
+            and (index == start or (not previous_escaped and previous_char in COMMENT_WORD_END))
+        ):
+            return index
+        previous_char = char
+        previous_escaped = False
+        index += 1
+    return None
+
+
+def _sanitize_shell_comments(text: str) -> str:
+    """Replace shell comment text with spaces, preserving offsets and newlines.
+
+    Continuation lines are joined before this runs, so remaining newlines are
+    real command boundaries. A comment is blanked through the end of its line,
+    while quoting and word-internal `#` (`$#`, `url#frag`) stay untouched.
+    """
+    preserved: list[str] = []
+    cursor = 0
+    while True:
+        comment = _unquoted_comment_start(text, cursor)
+        if comment is None:
+            preserved.append(text[cursor:])
+            break
+        preserved.append(text[cursor:comment])
+        end = comment
+        while end < len(text) and text[end] not in "\r\n":
+            end += 1
+        preserved.append(" " * (end - comment))
+        cursor = end
+    return "".join(preserved)
+
+
+def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
+    """Tokenize shell text, returning (value, start, end) for each word.
+
+    Values have shell quoting removed, so `pre-commit="="4.7.0` is one
+    `pre-commit==4.7.0` token. Invalid shell text yields no tokens: the guard
+    should fail quietly rather than raise on a run block it cannot parse.
+    """
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    tokens: list[tuple[str, int, int]] = []
+    try:
+        while True:
+            start = lexer.instream.tell()
+            token = lexer.get_token()
+            if token == lexer.eof:
+                break
+            end = lexer.instream.tell()
+            tokens.append((token, start, end))
+    except ValueError:
+        return []
+    return tokens
+
+
+def _token_quoted(line: str, start: int) -> bool:
+    return start < len(line) and line[start] in "'\""
+
+
+def _token_backslash_leading(line: str, start: int) -> bool:
+    # POSIX shlex emits `\";\"` and `\\;` as literal operator tokens, not separators.
+    return start < len(line) and line[start] == "\\"
+
+
+def _unquoted_command_separator(token: str, line: str, start: int) -> bool:
+    return (
+        token in SHELL_COMMAND_SEPARATORS
+        and not _token_quoted(line, start)
+        and not _token_backslash_leading(line, start)
+    )
+
+
+def _unquoted_redirection(token: str, line: str, start: int) -> bool:
+    return (
+        token in SHELL_REDIRECTIONS
+        and not _token_quoted(line, start)
+        and not _token_backslash_leading(line, start)
+    )
+
+
+def _wrapper_leading_token(token: str) -> bool:
+    return token.startswith("-") or bool(ASSIGNMENT.match(token))
+
+
+def _wrapper_flag_operand_count(wrapper: str, flag: str) -> int:
+    if "=" in flag:
+        return 0
+    name = wrapper.lower()
+    if name == "env" and flag in ENV_WRAPPER_FLAGS_WITH_OPERAND:
+        return 1
+    if name == "command" and flag in COMMAND_WRAPPER_FLAGS_WITH_OPERAND:
+        return 1
+    return 0
+
+
+def _split_shell_words(value: str) -> list[str]:
+    """Split a shell word list the way `env -S` does."""
+    try:
+        return shlex.split(value)
+    except ValueError:
+        return value.split()
+
+
+def _env_split_words(
+    option: str,
+    tokens: list[tuple[str, int, int]],
+    index: int,
+) -> tuple[list[str], int, int] | None:
+    """Return the words `env -S` expands to, their source offset, and the index
+    after the option.
+
+    `env -S` splits its operand on whitespace and inserts the words as the
+    command and its arguments, so the words replace the option in the command.
+    """
+    if option in ("-S", "--split-string"):
+        if index + 1 >= len(tokens):
+            return None
+        value, value_start, _value_end = tokens[index + 1]
+        return _split_shell_words(value), value_start, index + 2
+    if option.startswith("--split-string="):
+        return _split_shell_words(option.split("=", 1)[1]), index, index + 1
+    if option.startswith("-S") and len(option) > 2:
+        return _split_shell_words(option[2:]), index, index + 1
+    return None
+
+
+def _collect_inline_tool_run_arguments(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> tuple[list[str], int]:
+    collected: list[str] = []
+    while index < len(tokens):
+        argument, argument_start, _argument_end = tokens[index]
+        if _unquoted_command_separator(argument, line, argument_start):
+            break
+        if _unquoted_redirection(argument, line, argument_start):
+            index += 1
+            if index < len(tokens):
+                index += 1
+            continue
+        collected.append(argument)
+        index += 1
+    return collected, index
+
+
+def _skip_wrapper_options(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    *,
+    wrapper: str,
+) -> int:
+    while index < len(tokens):
+        option, option_start, _option_end = tokens[index]
+        if _unquoted_command_separator(option, line, option_start):
+            break
+        if not _wrapper_leading_token(option):
+            break
+        if wrapper == "env":
+            split = _env_split_words(option, tokens, index)
+            if split is not None:
+                words, word_start, next_index = split
+                # The split words become the command, so they take the place of
+                # the option and its operand in the token stream.
+                tokens[index:next_index] = [(word, word_start, word_start) for word in words]
+                continue
+        operands = _wrapper_flag_operand_count(wrapper, option)
+        index += 1
+        index += operands
+    return index
+
+
+def _consume_command_prefix(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    *,
+    expect_command: bool,
+) -> int | None:
+    """Advance past a shell keyword, wrapper, assignment, or leading redirection."""
+    if not expect_command:
+        return None
+    token, start, _end = tokens[index]
+    if _token_quoted(line, start):
+        return None
+    if token in SHELL_KEYWORDS:
+        return index + 1
+    if token.lower() in SHELL_COMMAND_WRAPPERS:
+        return _skip_wrapper_options(tokens, line, index + 1, wrapper=token.lower())
+    if ASSIGNMENT.match(token):
+        return index + 1
+    if _unquoted_redirection(token, line, start):
+        index += 1
+        if index < len(tokens):
+            index += 1
+        return index
+    return None
+
+
+def _try_inline_uv_invocation(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    *,
+    expect_command: bool,
+) -> tuple[list[str], int] | None:
+    if not expect_command:
+        return None
+    token, start, _end = tokens[index]
+    # A quoted executable name (`"uvx" …`) is still a real invocation; `uv tool run` stays unquoted.
+    if (
+        token.lower() == "uv"
+        and not _token_quoted(line, start)
+        and index + 2 < len(tokens)
+        and tokens[index + 1][0].lower() == "tool"
+        and tokens[index + 2][0].lower() == "run"
+    ):
+        index += 3
+        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
+        return run_args, index
+    if token.lower() == "uvx":
+        index += 1
+        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
+        return run_args, index
+    return None
+
+
+def _uvx_segments_from_line(line: str) -> list[str]:
+    """Return argument tokens for inline `uvx` / `uv tool run` on one shell line."""
+    tokens = _tokenize_shell(line)
+    segments: list[str] = []
+    expect_command = True
+    index = 0
+    while index < len(tokens):
+        token, start, _end = tokens[index]
+        if _unquoted_command_separator(token, line, start):
+            expect_command = True
+            index += 1
+            continue
+        prefix_next = _consume_command_prefix(tokens, line, index, expect_command=expect_command)
+        if prefix_next is not None:
+            index = prefix_next
+            continue
+        invocation = _try_inline_uv_invocation(tokens, line, index, expect_command=expect_command)
+        if invocation is not None:
+            run_args, index = invocation
+            segments.extend(run_args)
+            expect_command = False
+            continue
+        if expect_command:
+            expect_command = False
+        index += 1
+    return segments
+
+
+def _skip_quoted_text(line: str, start: int, quote: str) -> int:
+    """Return the offset after the closing quote of a quoted run."""
+    index = start
+    length = len(line)
+    while index < length:
+        char = line[index]
+        if char == "\\" and quote == '"':
+            index += 2
+            continue
+        if char == quote:
+            return index + 1
+        index += 1
+    return length
+
+
+def _read_heredoc_delimiter(line: str, start: int) -> tuple[str, bool, int]:
+    """Read a heredoc delimiter word.
+
+    Returns the delimiter, whether the delimiter was quoted, and the offset
+    after the word. Bash never expands the delimiter word, but it removes
+    quotes, and a quoted delimiter makes the body literal.
+    """
+    index = start
+    length = len(line)
+    while index < length and line[index] in " \t":
+        index += 1
+    parts: list[str] = []
+    quoted = False
+    while index < length:
+        char = line[index]
+        if char in " \t;|&<>()\n":
+            break
+        if char == "\\":
+            quoted = True
+            index += 1
+            if index < length:
+                parts.append(line[index])
+                index += 1
+            continue
+        if char in "'\"":
+            quoted = True
+            if char == "'":
+                closing = line.find(char, index + 1)
+                if closing == -1:
+                    parts.append(line[index + 1 :])
+                    index = length
+                    break
+                parts.append(line[index + 1 : closing])
+                index = closing + 1
+                continue
+            # Inside double quotes a backslash escapes the next character.
+            index += 1
+            while index < length:
+                if line[index] == "\\" and index + 1 < length:
+                    escaped = line[index + 1]
+                    parts.append(escaped if escaped in '$`"\\' else f"\\{escaped}")
+                    index += 2
+                    continue
+                if line[index] == '"':
+                    index += 1
+                    break
+                parts.append(line[index])
+                index += 1
+            continue
+        parts.append(char)
+        index += 1
+    return "".join(parts), quoted, index
+
+
+def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool, bool]]:
+    """Return (delimiter, strip_tabs, quoted) for each heredoc opened on a line.
+
+    The operator is read from the source text: `shlex` always splits `<<-` into
+    `<<` and `-EOF`, so it cannot tell `<<-EOF` from `<< -EOF`. `<<<` is a
+    here-string, not a heredoc, and has no closing delimiter.
+    """
+    opened: list[tuple[str, bool, bool]] = []
+    index = 0
+    length = len(line)
+    while index < length:
+        char = line[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == "'":
+            index = _skip_quoted_text(line, index + 1, "'")
+            continue
+        if char == '"':
+            index = _skip_quoted_text(line, index + 1, '"')
+            continue
+        if char == "<" and line.startswith("<<", index):
+            if line.startswith("<<<", index):
+                index += 3
+                continue
+            operator_end = index + 2
+            strip_tabs = False
+            if operator_end < length and line[operator_end] == "-":
+                strip_tabs = True
+                operator_end += 1
+            delimiter, quoted, index = _read_heredoc_delimiter(line, operator_end)
+            if delimiter:
+                opened.append((delimiter, strip_tabs, quoted))
+            continue
+        index += 1
+    return opened
+
+
+def _line_closes_heredoc(delimiter: str, strip_tabs: bool, line: str) -> bool:
+    body = line.rstrip("\r\n")
+    if strip_tabs:
+        body = body.lstrip("\t")
+    return body == delimiter
+
+
+def _heredoc_body_continues(line: str) -> bool:
+    """True when an unquoted heredoc body line ends with an active backslash.
+
+    Bash removes the backslash and the newline, so the next body line is part
+    of the same line and cannot close the heredoc.
+    """
+    body = line.rstrip("\r\n")
+    if not body.endswith("\\"):
+        return False
+    backslashes = 0
+    index = len(body) - 1
+    while index >= 0 and body[index] == "\\":
+        backslashes += 1
+        index -= 1
+    return backslashes % 2 == 1
+
+
+def _uvx_invocation_segments(text: str) -> list[str]:
+    """Return argument tokens for real command-position `uvx` invocations.
+
+    Tokenizing keeps quoted text (`echo "uvx pre-commit==…"`) and `uvx` as an
+    ordinary argument from producing findings, while assignments (`FOO=bar
+    uvx …`) and keywords (`if uvx …; then uvx …`) still mark command positions.
+    After continuation joining, each remaining newline ends the `uvx` argument
+    list so a later `uv pip install …==` line is not attributed to `uvx`.
+    Here-document bodies are skipped so literal text cannot false-positive.
+    """
+    segments: list[str] = []
+    # Open heredocs, in the order Bash reads their bodies: delimiter, tab
+    # stripping, quoted (literal body), and whether the last body line ended
+    # with an active backslash.
+    pending: list[tuple[str, bool, bool, bool]] = []
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if pending:
+            delimiter, strip_tabs, quoted, continued = pending[0]
+            if not continued and _line_closes_heredoc(delimiter, strip_tabs, line):
+                pending.pop(0)
+            elif not quoted:
+                pending[0] = (delimiter, strip_tabs, quoted, _heredoc_body_continues(line))
+            index += 1
+            continue
+        # A command spans its continuation lines. Its heredoc body, if any,
+        # starts after the last of them.
+        merged, consumed = _join_shell_command(lines, index)
+        command = _sanitize_shell_comments(merged)
+        segments.extend(_uvx_segments_from_line(command))
+        for delimiter, strip_tabs, quoted in _heredocs_opened_on_line(command):
+            pending.append((delimiter, strip_tabs, quoted, False))
+        index += consumed
+    return segments
+
+
+def _inline_ci_tool_uvx_pins(run: str) -> list[str]:
+    tools: list[str] = []
+    seen: set[str] = set()
+    for segment in _uvx_invocation_segments(run):
+        for match in PKG_VERSION_PIN.finditer(segment):
+            normalized = _pep503_normalize(match.group("tool"))
+            if normalized in CI_LOCKED_TOOLS and normalized not in seen:
+                seen.add(normalized)
+                tools.append(normalized)
+    return tools
 
 
 def _parse(path: Path, text: str) -> tuple[object, list[str]]:
@@ -163,6 +799,13 @@ def check_workflow(path: Path) -> list[str]:
     if errors:
         return errors
     for node, where in _iter_steps(data):
+        run = node.get("run")
+        if isinstance(run, str):
+            for tool in _inline_ci_tool_uvx_pins(run):
+                findings.append(
+                    f"{path}: {where} pins {tool} inline with uvx or uv tool run; "
+                    "add it to the ci dependency group and use uv run --group ci"
+                )
         uses = node.get("uses")
         if not isinstance(uses, str):
             continue
