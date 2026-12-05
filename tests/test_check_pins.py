@@ -617,6 +617,39 @@ def test_env_split_string_detects_uv_tool_run() -> None:
     assert _guard._inline_ci_tool_uvx_pins("env -S 'uvx pre-commit==4.7.0'") == ["pre-commit"]
 
 
+def test_env_split_string_skips_env_options_and_assignments() -> None:
+    # `env` reads its own options and assignments before the utility, so the
+    # command word still starts a new command.
+    assert _guard._inline_ci_tool_uvx_pins("env -S 'FOO=1 uvx pre-commit==4.7.0'") == ["pre-commit"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S '-u PYTHONPATH uvx pre-commit==4.7.0'") == [
+        "pre-commit"
+    ]
+    assert _guard._inline_ci_tool_uvx_pins("env -S '--unset=PYTHONPATH uvx pre-commit==4.7.0'") == [
+        "pre-commit"
+    ]
+
+
+def test_unclosed_arithmetic_group_keeps_scanning_the_line() -> None:
+    # An unclosed `((` is a subshell in Bash, so the here-document after it
+    # still has a body that must be skipped.
+    script = "((echo hi); cat <<EOF\nuvx pip-audit==2.10.1 run\nEOF\n)\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_tab_stripping_heredoc_keeps_a_continued_line_verbatim() -> None:
+    # `<<-` strips the leading tabs of the first physical line only, so the
+    # joined line keeps the tab of its continuation and does not close.
+    script = "cat <<-EOF\n\tE\\\n\tOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+def test_tab_stripping_heredoc_closes_on_a_joined_delimiter() -> None:
+    # Without a tab on the continuation line, the joined line is the
+    # delimiter, so the command after it runs.
+    script = "cat <<-EOF\n\tE\\\nOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
 def test_env_split_string_runs_the_split_command() -> None:
     assert _guard._inline_ci_tool_uvx_pins("env -S uvx pre-commit==4.7.0 run") == ["pre-commit"]
     assert _guard._inline_ci_tool_uvx_pins("env -S 'uvx pre-commit==4.7.0'") == ["pre-commit"]

@@ -460,7 +460,14 @@ def _consume_command_prefix(
     if _token_expanded(start):
         # An expanded `env -S` word is an argument vector entry. The shell
         # never parses it, so it is not a keyword, wrapper, assignment, or
-        # redirection.
+        # redirection. `env` still reads its own options and assignments
+        # before the utility, so skip those to reach the command word.
+        if ASSIGNMENT.match(token):
+            return index + 1
+        if token in ENV_WRAPPER_FLAGS_WITH_OPERAND:
+            return index + 2
+        if token.startswith("-") and "=" in token:
+            return index + 1
         return None
     if _token_quoted(line, start):
         return None
@@ -679,21 +686,29 @@ def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool, bool]]:
             # An arithmetic expansion holds a shift operator, not a heredoc.
             closing = _skip_double_paren(line, index + 1)
             if closing is None:
+                # An unclosed expansion is a syntax error, so the rest of the
+                # line never runs.
                 break
             index = closing
             continue
         if char == "(" and line.startswith("((", index):
-            # An arithmetic command holds a shift operator, not a heredoc.
+            # An arithmetic command holds a shift operator, not a heredoc. An
+            # unclosed `((` is a subshell in Bash, so keep scanning the rest
+            # of the line for a here-document.
             closing = _skip_double_paren(line, index)
             if closing is None:
-                break
+                index += 2
+                continue
             index = closing
             continue
         if char == "[" and line.startswith("[[", index):
-            # The conditional builtin holds comparison operators.
+            # The conditional builtin holds comparison operators. An unclosed
+            # `[[` is literal text, so keep scanning the rest of the line for
+            # a here-document.
             closing = _skip_test_bracket(line, index)
             if closing is None:
-                break
+                index += 2
+                continue
             index = closing
             continue
         if char == "<" and line.startswith("<<", index):
@@ -746,12 +761,14 @@ class _Heredoc(NamedTuple):
         matched against.
         """
         text = line.rstrip("\r\n")
-        if self.strip_tabs:
-            text = text.lstrip("\t")
         if self.quoted or not self.continuing:
+            # The first physical line of a logical line: `<<-` strips the
+            # leading tabs of that line only.
+            if self.strip_tabs:
+                text = text.lstrip("\t")
             return text
-        # The previous line ended with an active backslash: Bash removes it
-        # and joins this line onto it.
+        # A continuation line: Bash appends it verbatim, so its leading tabs
+        # stay.
         return f"{self.accumulated[:-1]}{text}"
 
     def next_line(self, text: str) -> _Heredoc:

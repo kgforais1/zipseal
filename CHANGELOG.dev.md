@@ -161,6 +161,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   redirection; and the here-document test now uses different pins inside and
   after the body (123 `test_check_pins` cases). `TODO.md` records the files that
   grew past the file-size caps for a later split.
+- Review follow-up: `env -S` skips the options and assignments `env` reads
+  before the utility, an unclosed `((` or `[[` no longer hides a later
+  here-document, `<<-` strips the leading tabs of the first physical body line
+  only, so a continued line keeps its tab and does not close the body
+  (127 `test_check_pins` cases).
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
