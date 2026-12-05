@@ -37,6 +37,7 @@ import shlex
 import sys
 import tomllib
 from pathlib import Path
+from typing import NamedTuple
 
 import yaml
 from yaml.nodes import MappingNode, ScalarNode, SequenceNode
@@ -114,6 +115,10 @@ SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin"})
 ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C"})
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
+# Source offset of a word that came from an expanded `env -S` operand. Such a
+# word is an argument vector entry, not shell syntax: it is never a command
+# separator, a redirection, a keyword, or a quoted shell word.
+EXPANDED_WORD = -1
 
 SKIP_REPOS = {"local", "meta"}
 # GitHub resolves owner/repo case-insensitively, so a re-cased reference
@@ -310,18 +315,28 @@ def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
     return tokens
 
 
+def _token_expanded(start: int) -> bool:
+    """True when a token came from an expanded `env -S` operand."""
+    return start < 0
+
+
 def _token_quoted(line: str, start: int) -> bool:
+    if _token_expanded(start):
+        return False
     return start < len(line) and line[start] in "'\""
 
 
 def _token_backslash_leading(line: str, start: int) -> bool:
     # POSIX shlex emits `\";\"` and `\\;` as literal operator tokens, not separators.
+    if _token_expanded(start):
+        return False
     return start < len(line) and line[start] == "\\"
 
 
 def _unquoted_command_separator(token: str, line: str, start: int) -> bool:
     return (
-        token in SHELL_COMMAND_SEPARATORS
+        not _token_expanded(start)
+        and token in SHELL_COMMAND_SEPARATORS
         and not _token_quoted(line, start)
         and not _token_backslash_leading(line, start)
     )
@@ -329,7 +344,8 @@ def _unquoted_command_separator(token: str, line: str, start: int) -> bool:
 
 def _unquoted_redirection(token: str, line: str, start: int) -> bool:
     return (
-        token in SHELL_REDIRECTIONS
+        not _token_expanded(start)
+        and token in SHELL_REDIRECTIONS
         and not _token_quoted(line, start)
         and not _token_backslash_leading(line, start)
     )
@@ -362,22 +378,20 @@ def _env_split_words(
     option: str,
     tokens: list[tuple[str, int, int]],
     index: int,
-) -> tuple[list[str], int, int] | None:
-    """Return the words `env -S` expands to, their source offset, and the index
-    after the option.
+) -> tuple[list[str], int] | None:
+    """Return the words `env -S` expands to and the index after the option.
 
     `env -S` splits its operand on whitespace and inserts the words as the
-    command and its arguments, so the words replace the option in the command.
+    command and its arguments.
     """
     if option in ("-S", "--split-string"):
         if index + 1 >= len(tokens):
             return None
-        value, value_start, _value_end = tokens[index + 1]
-        return _split_shell_words(value), value_start, index + 2
+        return _split_shell_words(tokens[index + 1][0]), index + 2
     if option.startswith("--split-string="):
-        return _split_shell_words(option.split("=", 1)[1]), index, index + 1
+        return _split_shell_words(option.split("=", 1)[1]), index + 1
     if option.startswith("-S") and len(option) > 2:
-        return _split_shell_words(option[2:]), index, index + 1
+        return _split_shell_words(option[2:]), index + 1
     return None
 
 
@@ -410,6 +424,8 @@ def _skip_wrapper_options(
 ) -> int:
     while index < len(tokens):
         option, option_start, _option_end = tokens[index]
+        if _token_expanded(option_start):
+            break
         if _unquoted_command_separator(option, line, option_start):
             break
         if not _wrapper_leading_token(option):
@@ -417,10 +433,12 @@ def _skip_wrapper_options(
         if wrapper == "env":
             split = _env_split_words(option, tokens, index)
             if split is not None:
-                words, word_start, next_index = split
+                words, next_index = split
                 # The split words become the command, so they take the place of
-                # the option and its operand in the token stream.
-                tokens[index:next_index] = [(word, word_start, word_start) for word in words]
+                # the option and its operand in the token stream. They are an
+                # argument vector: `env` runs them, the shell never parses
+                # them, so they carry no source offset.
+                tokens[index:next_index] = [(word, EXPANDED_WORD, EXPANDED_WORD) for word in words]
                 continue
         operands = _wrapper_flag_operand_count(wrapper, option)
         index += 1
@@ -439,6 +457,11 @@ def _consume_command_prefix(
     if not expect_command:
         return None
     token, start, _end = tokens[index]
+    if _token_expanded(start):
+        # An expanded `env -S` word is an argument vector entry. The shell
+        # never parses it, so it is not a keyword, wrapper, assignment, or
+        # redirection.
+        return None
     if _token_quoted(line, start):
         return None
     if token in SHELL_KEYWORDS:
@@ -526,6 +549,56 @@ def _skip_quoted_text(line: str, start: int, quote: str) -> int:
     return length
 
 
+def _skip_double_paren(line: str, start: int) -> int | None:
+    """Return the offset after a balanced `((…))` group starting at `start`.
+
+    `None` means the group never closes on this line. An arithmetic expansion
+    `$((…))` and an arithmetic command `((…))` both hold a shift operator
+    that is not a here-document redirection.
+    """
+    index = start + 2
+    depth = 1
+    while index < len(line):
+        char = line[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char in "'\"":
+            index = _skip_quoted_text(line, index + 1, char)
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                if line[index + 1 : index + 2] != ")":
+                    return None
+                return index + 2
+        index += 1
+    return None
+
+
+def _skip_test_bracket(line: str, start: int) -> int | None:
+    """Return the offset after a balanced `[[…]]` group starting at `start`.
+
+    `None` means the group never closes on this line. The `[[` conditional
+    holds comparison operators, not here-document redirections.
+    """
+    index = start + 2
+    while index < len(line):
+        char = line[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char in "'\"":
+            index = _skip_quoted_text(line, index + 1, char)
+            continue
+        if line[index : index + 2] == "]]":
+            return index + 2
+        index += 1
+    return None
+
+
 def _read_heredoc_delimiter(line: str, start: int) -> tuple[str, bool, int]:
     """Read a heredoc delimiter word.
 
@@ -585,7 +658,8 @@ def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool, bool]]:
 
     The operator is read from the source text: `shlex` always splits `<<-` into
     `<<` and `-EOF`, so it cannot tell `<<-EOF` from `<< -EOF`. `<<<` is a
-    here-string, not a heredoc, and has no closing delimiter.
+    here-string, not a heredoc, and has no closing delimiter. A shift operator
+    inside an arithmetic expansion or command is not a redirection either.
     """
     opened: list[tuple[str, bool, bool]] = []
     index = 0
@@ -600,6 +674,27 @@ def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool, bool]]:
             continue
         if char == '"':
             index = _skip_quoted_text(line, index + 1, '"')
+            continue
+        if char == "$" and line.startswith("$((", index):
+            # An arithmetic expansion holds a shift operator, not a heredoc.
+            closing = _skip_double_paren(line, index + 1)
+            if closing is None:
+                break
+            index = closing
+            continue
+        if char == "(" and line.startswith("((", index):
+            # An arithmetic command holds a shift operator, not a heredoc.
+            closing = _skip_double_paren(line, index)
+            if closing is None:
+                break
+            index = closing
+            continue
+        if char == "[" and line.startswith("[[", index):
+            # The conditional builtin holds comparison operators.
+            closing = _skip_test_bracket(line, index)
+            if closing is None:
+                break
+            index = closing
             continue
         if char == "<" and line.startswith("<<", index):
             if line.startswith("<<<", index):
@@ -618,28 +713,51 @@ def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool, bool]]:
     return opened
 
 
-def _line_closes_heredoc(delimiter: str, strip_tabs: bool, line: str) -> bool:
-    body = line.rstrip("\r\n")
-    if strip_tabs:
-        body = body.lstrip("\t")
-    return body == delimiter
+def _ends_with_active_backslash(text: str) -> bool:
+    """True when `text` ends with a backslash that joins the next line.
 
-
-def _heredoc_body_continues(line: str) -> bool:
-    """True when an unquoted heredoc body line ends with an active backslash.
-
-    Bash removes the backslash and the newline, so the next body line is part
-    of the same line and cannot close the heredoc.
+    Only an odd number of trailing backslashes leaves one active.
     """
-    body = line.rstrip("\r\n")
-    if not body.endswith("\\"):
+    if not text.endswith("\\"):
         return False
     backslashes = 0
-    index = len(body) - 1
-    while index >= 0 and body[index] == "\\":
+    index = len(text) - 1
+    while index >= 0 and text[index] == "\\":
         backslashes += 1
         index -= 1
     return backslashes % 2 == 1
+
+
+class _Heredoc(NamedTuple):
+    """An open here-document and the logical body line read so far."""
+
+    delimiter: str
+    strip_tabs: bool
+    quoted: bool
+    accumulated: str = ""
+    continuing: bool = False
+
+    def logical_line(self, line: str) -> str:
+        """The logical body line that `line` completes.
+
+        A quoted body is literal, so every physical line stands alone. An
+        unquoted body drops an active trailing backslash and joins the next
+        physical line onto it, so the joined line is what the delimiter is
+        matched against.
+        """
+        text = line.rstrip("\r\n")
+        if self.strip_tabs:
+            text = text.lstrip("\t")
+        if self.quoted or not self.continuing:
+            return text
+        # The previous line ended with an active backslash: Bash removes it
+        # and joins this line onto it.
+        return f"{self.accumulated[:-1]}{text}"
+
+    def next_line(self, text: str) -> _Heredoc:
+        """Record `text` as the logical body line read so far."""
+        continuing = not self.quoted and _ends_with_active_backslash(text)
+        return self._replace(accumulated=text, continuing=continuing)
 
 
 def _uvx_invocation_segments(text: str) -> list[str]:
@@ -653,20 +771,19 @@ def _uvx_invocation_segments(text: str) -> list[str]:
     Here-document bodies are skipped so literal text cannot false-positive.
     """
     segments: list[str] = []
-    # Open heredocs, in the order Bash reads their bodies: delimiter, tab
-    # stripping, quoted (literal body), and whether the last body line ended
-    # with an active backslash.
-    pending: list[tuple[str, bool, bool, bool]] = []
+    # Open heredocs, in the order Bash reads their bodies.
+    pending: list[_Heredoc] = []
     lines = text.splitlines()
     index = 0
     while index < len(lines):
         line = lines[index]
         if pending:
-            delimiter, strip_tabs, quoted, continued = pending[0]
-            if not continued and _line_closes_heredoc(delimiter, strip_tabs, line):
+            heredoc = pending[0]
+            body = heredoc.logical_line(line)
+            if body == heredoc.delimiter:
                 pending.pop(0)
-            elif not quoted:
-                pending[0] = (delimiter, strip_tabs, quoted, _heredoc_body_continues(line))
+            else:
+                pending[0] = heredoc.next_line(body)
             index += 1
             continue
         # A command spans its continuation lines. Its heredoc body, if any,
@@ -675,7 +792,7 @@ def _uvx_invocation_segments(text: str) -> list[str]:
         command = _sanitize_shell_comments(merged)
         segments.extend(_uvx_segments_from_line(command))
         for delimiter, strip_tabs, quoted in _heredocs_opened_on_line(command):
-            pending.append((delimiter, strip_tabs, quoted, False))
+            pending.append(_Heredoc(delimiter, strip_tabs, quoted))
         index += consumed
     return segments
 

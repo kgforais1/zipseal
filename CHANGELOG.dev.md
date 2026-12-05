@@ -153,6 +153,14 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   source so tab stripping works, and heredoc bodies are found before continuation
   and comment normalization so a quoted body keeps its backslash-newline
   (116 `test_check_pins` cases).
+- More CodeRabbit again: the words `env -S` splits out are an argument vector,
+  so a separator inside the operand stays an argument and `uv tool run` is still
+  detected; an unquoted here-document body is matched against the joined
+  logical line, so a continued body line that joins into the delimiter closes
+  it; a shift operator inside an arithmetic expansion or command is not a
+  redirection; and the here-document test now uses different pins inside and
+  after the body (123 `test_check_pins` cases). `TODO.md` records the files that
+  grew past the file-size caps for a later split.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

@@ -534,7 +534,8 @@ def test_heredoc_body_does_not_false_positive() -> None:
 
 
 def test_heredoc_body_is_skipped_until_its_delimiter() -> None:
-    script = "cat <<'EOF'\nuvx pre-commit==4.7.0 run\nEOF\nuvx pre-commit==4.7.0 run"
+    # Different pins: the body pin must be skipped and the later one reported.
+    script = "cat <<'EOF'\nuvx pip-audit==2.10.1 run\nEOF\nuvx pre-commit==4.7.0 run"
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
 
 
@@ -570,6 +571,50 @@ def test_unquoted_heredoc_body_joins_its_backslash_newline() -> None:
     # heredoc and the command after it never runs.
     script = "cat <<EOF\ntext \\\nEOF\nuvx pre-commit==4.7.0 run"
     assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+def test_unquoted_heredoc_body_closes_on_a_joined_delimiter() -> None:
+    # Bash joins the continued body line into EOF, which closes the heredoc,
+    # so the command after it runs.
+    script = "cat <<EOF\nE\\\nOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_quoted_heredoc_body_does_not_close_on_a_joined_delimiter() -> None:
+    # A quoted body is literal, so the continued line stays two lines and
+    # neither of them is the delimiter.
+    script = "cat <<'EOF'\nE\\\nOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "echo $((1 << 2))\nuvx pre-commit==4.7.0 run",
+        "((1 << 2))\nuvx pre-commit==4.7.0 run",
+        "[[ 1 << 2 ]]\nuvx pre-commit==4.7.0 run",
+    ],
+    ids=["arithmetic expansion", "arithmetic command", "conditional"],
+)
+def test_arithmetic_shift_is_not_a_heredoc(script: str) -> None:
+    # A shift operator is not a here-document redirection, so the next line
+    # is still scanned.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_env_split_string_words_are_an_argument_vector() -> None:
+    # `env -S` runs the words it splits out. The shell never parses them, so
+    # a separator inside the operand is an ordinary argument.
+    equals_form = "env --split-string='echo ; uvx pre-commit==4.7.0'"
+    assert _guard._inline_ci_tool_uvx_pins(equals_form) == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S 'echo ; uvx pre-commit==4.7.0'") == []
+
+
+def test_env_split_string_detects_uv_tool_run() -> None:
+    assert _guard._inline_ci_tool_uvx_pins("env -S 'uv tool run pre-commit==4.7.0'") == [
+        "pre-commit"
+    ]
+    assert _guard._inline_ci_tool_uvx_pins("env -S 'uvx pre-commit==4.7.0'") == ["pre-commit"]
 
 
 def test_env_split_string_runs_the_split_command() -> None:
