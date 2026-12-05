@@ -638,6 +638,24 @@ def test_multiline_arithmetic_expression_does_not_hide_a_later_pin() -> None:
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
 
 
+def test_separator_glued_to_a_closing_paren_starts_a_command() -> None:
+    # `shlex` returns `));` as one token, but Bash reads `)` and `;`
+    # separately: the `;` starts a new command.
+    assert _guard._inline_ci_tool_uvx_pins("((x=1)); uvx pre-commit==4.7.0 run") == ["pre-commit"]
+    assert _guard._inline_ci_tool_uvx_pins("(true); uvx pre-commit==4.7.0 run") == ["pre-commit"]
+    assert _guard._inline_ci_tool_uvx_pins("x=$(( 1 << 2 )); uvx pre-commit==4.7.0 run") == [
+        "pre-commit"
+    ]
+    assert _guard._inline_ci_tool_uvx_pins(
+        "if (( 1 << 2 )); then uvx pre-commit==4.7.0 run; fi"
+    ) == ["pre-commit"]
+
+
+def test_quoted_operator_run_stays_one_argument() -> None:
+    # A quoted run is one word, so the `;` inside it is not a separator.
+    assert _guard._inline_ci_tool_uvx_pins('echo "); uvx pre-commit==4.7.0"') == []
+
+
 def test_tab_stripping_heredoc_keeps_a_continued_line_verbatim() -> None:
     # `<<-` strips the leading tabs of the first physical line only, so the
     # joined line keeps the tab of its continuation and does not close.

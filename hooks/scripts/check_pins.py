@@ -57,36 +57,14 @@ PKG_VERSION_PIN = re.compile(
     re.IGNORECASE,
 )
 SHELL_COMMAND_SEPARATORS = frozenset(
-    {
-        ";",
-        ";;",
-        ";&",
-        ";;&",
-        "&",
-        "|",
-        "||",
-        "|&",
-        "&&",
-        "(",
-        ")",
-        "{",
-        "}",
-    }
+    {";", ";;", ";&", ";;&", "&", "|", "||", "|&", "&&", "(", ")", "{", "}"}
 )
-SHELL_REDIRECTIONS = frozenset(
-    {
-        "<",
-        ">",
-        "<<",
-        ">>",
-        "<<<",
-        "&>",
-        "&>>",
-        "<&",
-        ">&",
-    }
-)
+SHELL_REDIRECTIONS = frozenset({"<", ">", "<<", ">>", "<<<", "&>", "&>>", "<&", ">&"})
 SHELL_OPERATORS = SHELL_COMMAND_SEPARATORS | SHELL_REDIRECTIONS
+# The punctuation `shlex` groups into one token, and the operators Bash reads
+# inside such a run, longest first so `));` splits into `)`, `)`, `;`.
+PUNCTUATION_CHARS = "();<>|&"
+SHELL_OPERATORS_BY_LENGTH = tuple(sorted(SHELL_OPERATORS, key=len, reverse=True))
 SHELL_KEYWORDS = frozenset(
     {
         "if",
@@ -117,8 +95,7 @@ ENV_WRAPPER_FLAGS_NO_OPERAND = frozenset({"-i", "-0", "-v", "--ignore-environmen
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
 # Source offset of a word that came from an expanded `env -S` operand. Such a
-# word is an argument vector entry, not shell syntax: it is never a command
-# separator, a redirection, a keyword, or a quoted shell word.
+# word is an argument vector entry, not shell syntax.
 EXPANDED_WORD = -1
 
 SKIP_REPOS = {"local", "meta"}
@@ -297,8 +274,7 @@ def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
     """Tokenize shell text, returning (value, start, end) for each word.
 
     Values have shell quoting removed, so `pre-commit="="4.7.0` is one
-    `pre-commit==4.7.0` token. Invalid shell text yields no tokens: the guard
-    should fail quietly rather than raise on a run block it cannot parse.
+    `pre-commit==4.7.0` token. Invalid shell text yields no tokens.
     """
     lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
@@ -310,7 +286,10 @@ def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
             if token == lexer.eof:
                 break
             end = lexer.instream.tell()
-            tokens.append((token, start, end))
+            if _is_punctuation_run(token, text, start):
+                tokens.extend(_split_operator_run(token, start))
+            else:
+                tokens.append((token, start, end))
     except ValueError:
         return []
     return tokens
@@ -319,6 +298,33 @@ def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
 def _token_expanded(start: int) -> bool:
     """True when a token came from an expanded `env -S` operand."""
     return start < 0
+
+
+def _is_punctuation_run(token: str, text: str, start: int) -> bool:
+    """True when a token is an unquoted, unescaped run of punctuation.
+
+    `shlex` returns a run such as `));` as one token, but Bash reads `)` and
+    `;` separately: the `;` starts a new command.
+    """
+    if not token or _token_quoted(text, start) or _token_backslash_leading(text, start):
+        return False
+    return all(char in PUNCTUATION_CHARS for char in token)
+
+
+def _split_operator_run(token: str, start: int) -> list[tuple[str, int, int]]:
+    """Split a run of punctuation into the shell operators it holds."""
+    parts: list[tuple[str, int, int]] = []
+    offset = 0
+    while offset < len(token):
+        for operator in SHELL_OPERATORS_BY_LENGTH:
+            if token.startswith(operator, offset):
+                parts.append((operator, start + offset, start + offset + len(operator)))
+                offset += len(operator)
+                break
+        else:
+            parts.append((token[offset], start + offset, start + offset + 1))
+            offset += 1
+    return parts
 
 
 def _token_quoted(line: str, start: int) -> bool:
@@ -382,8 +388,8 @@ def _env_split_words(
 ) -> tuple[list[str], int] | None:
     """Return the words `env -S` expands to and the index after the option.
 
-    `env -S` splits its operand on whitespace and inserts the words as the
-    command and its arguments.
+    `env -S` splits its operand on whitespace into the command and its
+    arguments.
     """
     if option in ("-S", "--split-string"):
         if index + 1 >= len(tokens):
@@ -559,7 +565,7 @@ def _skip_quoted_text(line: str, start: int, quote: str) -> int:
 
 
 def _skip_double_paren(line: str, start: int) -> int | None:
-    """Return the offset after a balanced `((…))` group starting at `start`.
+    """Return the offset after a balanced `((…))` group, or `None`.
 
     `None` means the group never closes on this line. An arithmetic expansion
     `$((…))` and an arithmetic command `((…))` hold a shift operator, not a
@@ -588,7 +594,7 @@ def _skip_double_paren(line: str, start: int) -> int | None:
 
 
 def _skip_test_bracket(line: str, start: int) -> int | None:
-    """Return the offset after a balanced `[[…]]` group starting at `start`.
+    """Return the offset after a balanced `[[…]]` group, or `None`.
 
     `None` means the group never closes on this line. The `[[` conditional
     holds comparison operators, not here-document redirections.
@@ -611,9 +617,9 @@ def _skip_test_bracket(line: str, start: int) -> int | None:
 def _read_heredoc_delimiter(line: str, start: int) -> tuple[str, bool, int]:
     """Read a heredoc delimiter word.
 
-    Returns the delimiter, whether the delimiter was quoted, and the offset
-    after the word. Bash never expands the delimiter word, but it removes
-    quotes, and a quoted delimiter makes the body literal.
+    Returns the delimiter, whether it was quoted, and the offset after the
+    word. Bash never expands the delimiter word, but it removes quotes, and a
+    quoted delimiter makes the body literal.
     """
     index = start
     length = len(line)
@@ -688,16 +694,13 @@ def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool, bool]]:
             # An arithmetic expansion holds a shift operator, not a heredoc.
             closing = _skip_double_paren(line, index + 1)
             if closing is None:
-                # An unclosed expansion is a syntax error, so the rest of the
-                # line never runs.
-                break
+                break  # An unclosed expansion is a syntax error.
             index = closing
             continue
         if char == "(" and line.startswith("((", index):
             # An arithmetic command holds a shift operator, not a heredoc. An
-            # unclosed `((` may be an expression that continues on the next
-            # line, so abandon the line rather than read its `<<` as a
-            # here-document. That fails closed: the line is not scanned.
+            # unclosed `((` may continue on the next line, so abandon the line
+            # rather than read its `<<` as a here-document. That fails closed.
             closing = _skip_double_paren(line, index)
             if closing is None:
                 break
@@ -705,8 +708,7 @@ def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool, bool]]:
             continue
         if char == "[" and line.startswith("[[", index):
             # The conditional builtin holds comparison operators. An unclosed
-            # `[[` is literal text, so keep scanning the rest of the line for
-            # a here-document.
+            # `[[` is literal text, so keep scanning for a here-document.
             closing = _skip_test_bracket(line, index)
             if closing is None:
                 index += 2
@@ -768,8 +770,7 @@ class _Heredoc(NamedTuple):
             if self.strip_tabs:
                 text = text.lstrip("\t")
             return text
-        # A continuation line: Bash appends it verbatim, so its leading tabs
-        # stay.
+        # A continuation line: Bash appends it verbatim, so its tabs stay.
         return f"{self.accumulated[:-1]}{text}"
 
     def next_line(self, text: str) -> _Heredoc:
@@ -784,8 +785,6 @@ def _uvx_invocation_segments(text: str) -> list[str]:
     Tokenizing keeps quoted text (`echo "uvx pre-commit==…"`) and `uvx` as an
     ordinary argument from producing findings, while assignments (`FOO=bar
     uvx …`) and keywords (`if uvx …; then uvx …`) still mark command positions.
-    After continuation joining, each remaining newline ends the `uvx` argument
-    list so a later `uv pip install …==` line is not attributed to `uvx`.
     Here-document bodies are skipped so literal text cannot false-positive.
     """
     segments: list[str] = []

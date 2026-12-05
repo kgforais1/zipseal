@@ -167,6 +167,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   continued line keeps its tab and does not close the body, and an unclosed
   `((` abandons its line so a multi-line arithmetic expression cannot hide a
   later pin (127 `test_check_pins` cases).
+- Review follow-up: a separator glued to a closing parenthesis starts a
+  command again, so `((x=1)); uvx …`, `(true); uvx …` and `if (( … )); then
+  uvx …; fi` report the floating pin Bash would run, while a quoted operator
+  run stays one argument. The shell operator sets are compacted so
+  `check_pins.py` stays under the 1000-line hard cap (129 `test_check_pins`
+  cases).
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
