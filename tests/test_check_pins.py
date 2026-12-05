@@ -674,6 +674,22 @@ def test_io_number_redirection_prefix_keeps_a_later_pin_reported() -> None:
     assert _guard._inline_ci_tool_uvx_pins("cat f 2>&1 uvx zizmor==1.2.3") == []
 
 
+def test_spaced_or_quoted_io_number_is_a_command_word() -> None:
+    # Bash reads an IO number only when the digits are glued to the operator:
+    # a spaced or quoted digit is the command word and nothing after it runs.
+    assert _guard._inline_ci_tool_uvx_pins("2 >f uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("2 >|out.log uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("\\2>&1 uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins('2"">&1 uvx zizmor==1.2.3') == []
+    # Glued numbers keep working, alone and chained.
+    assert _guard._inline_ci_tool_uvx_pins("3>&1 2>&1 uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("2>&- uvx zizmor==1.2.3") == ["zizmor"]
+    # A glued number after a separator still runs the command.
+    assert _guard._inline_ci_tool_uvx_pins("a;2>&1 uvx zizmor==1.2.3") == ["zizmor"]
+    # A spaced number before another redirect is a command that fails.
+    assert _guard._inline_ci_tool_uvx_pins("a; 2 3>&1 uvx zizmor==1.2.3") == []
+
+
 def test_tab_stripping_heredoc_keeps_a_continued_line_verbatim() -> None:
     # `<<-` strips the leading tabs of the first physical line only, so the
     # joined line keeps the tab of its continuation and does not close.

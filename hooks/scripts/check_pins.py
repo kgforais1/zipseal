@@ -488,10 +488,14 @@ def _consume_command_prefix(
     if ASSIGNMENT.match(token):
         return index + 1
     nxt = tokens[index + 1] if index + 1 < len(tokens) else None
-    if IO_NUMBER.match(token) and nxt is not None and _unquoted_redirection(nxt[0], line, nxt[1]):
-        # An IO number is a redirection prefix: `2>&1 uvx …` still runs `uvx`.
-        index += 1
-        token, start, _end = tokens[index]
+    if nxt is not None and IO_NUMBER.match(token):
+        # An IO number counts only glued to its operator (`2>&1`); recorded
+        # token offsets shift, so locate the digits in the source text.
+        pos = line.find(token, max(0, start - 1), start + 1)
+        glued = pos < 0 or line[pos + len(token) :].startswith(nxt[0])
+        if glued and not _token_backslash_leading(line, start) and nxt[0] in SHELL_REDIRECTIONS:
+            index += 1
+            token, start, _end = tokens[index]
     if _unquoted_redirection(token, line, start):
         index += 1
         if index < len(tokens):

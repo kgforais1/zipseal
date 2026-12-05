@@ -178,6 +178,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   pin, and a clobber target that looks like a command (`echo a >|uvx …`) is
   no longer reported. All forms were confirmed against real Bash (131
   `test_check_pins` cases).
+- Review follow-up: an IO number is only read when the digits are glued to
+  the redirection operator, so a spaced, escaped or quoted digit word
+  (`2 >f uvx …`, `\2>&1 uvx …`) is no longer reported, while glued forms
+  keep being reported (`10>&1 uvx …`, `a;2>&1 uvx …`). 134
+  `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
