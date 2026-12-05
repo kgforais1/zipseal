@@ -181,8 +181,19 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 - Review follow-up: an IO number is only read when the digits are glued to
   the redirection operator, so a spaced, escaped or quoted digit word
   (`2 >f uvx …`, `\2>&1 uvx …`) is no longer reported, while glued forms
-  keep being reported (`10>&1 uvx …`, `a;2>&1 uvx …`). 134
+  keep being reported (`10>&1 uvx …`, `a;2>&1 uvx …`). 132
   `test_check_pins` cases.
+- The shell scanner moves from `check_pins.py` (1000 lines, at the hard cap)
+  into its own `hooks/scripts/shell_scanner.py`; `check_pins.py` keeps the
+  pin policy and re-exports the scanner names the tests reach through the
+  guard module. Behavior is unchanged.
+- Review follow-up: token offsets can sit one character late, which hid a
+  pin behind a quoted or backslash-escaped redirect target (`2>"f" uvx …`,
+  `true;>"f" uvx …`) and behind a heredoc dash with a spaced delimiter
+  (`<<- EOF uvx …`); tokens are now located in the source text before the
+  quoting checks, the dash is consumed as part of the operator, and a
+  leading IO number is restricted to redirections starting with `<` or `>`
+  (`2&>f uvx …` is no longer reported). 136 `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

@@ -690,6 +690,41 @@ def test_spaced_or_quoted_io_number_is_a_command_word() -> None:
     assert _guard._inline_ci_tool_uvx_pins("a; 2 3>&1 uvx zizmor==1.2.3") == []
 
 
+def test_quoted_or_escaped_redirect_target_keeps_a_later_pin_reported() -> None:
+    # A quoted or backslash-escaped redirect target is still a file name, so
+    # the next word runs; a shifted token offset must not hide the operator.
+    assert _guard._inline_ci_tool_uvx_pins('2>"f" uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("2>'f' uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("2>\\f uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('true;>"f" uvx zizmor==1.2.3') == ["zizmor"]
+    # A redirect with no command before it still precedes the command.
+    assert _guard._inline_ci_tool_uvx_pins('>"f" uvx zizmor==1.2.3') == ["zizmor"]
+
+
+def test_heredoc_dash_with_a_spaced_delimiter_keeps_a_later_pin_reported() -> None:
+    # `<<-` tokenizes as `<<` plus a glued `-`; the delimiter is the word
+    # after it and the command still runs.
+    script = "<<- EOF uvx zizmor==1.2.3\nbody\nEOF"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("2<<- EOF uvx zizmor==1.2.3") == ["zizmor"]
+
+
+def test_io_number_never_prefixes_an_ampersand_redirection() -> None:
+    # Bash reads `2&>f` as the command word `2` with an `&>` redirect, so
+    # nothing after it runs and the guard stays silent.
+    assert _guard._inline_ci_tool_uvx_pins("2&>f uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("2&>>f uvx zizmor==1.2.3") == []
+
+
+def test_spaced_digit_with_leading_whitespace_is_a_command_word() -> None:
+    # Leading whitespace must not hide the space between the digit and the
+    # operator: Bash runs neither form.
+    assert _guard._inline_ci_tool_uvx_pins("  2 >f uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("10 >f uvx zizmor==1.2.3") == []
+    # The glued indented form still runs in Bash and is still reported.
+    assert _guard._inline_ci_tool_uvx_pins("  2>&1 uvx zizmor==1.2.3") == ["zizmor"]
+
+
 def test_tab_stripping_heredoc_keeps_a_continued_line_verbatim() -> None:
     # `<<-` strips the leading tabs of the first physical line only, so the
     # joined line keeps the tab of its continuation and does not close.

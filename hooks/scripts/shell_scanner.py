@@ -63,6 +63,8 @@ IO_NUMBER = re.compile(r"\A[0-9]+\Z")
 # Source offset of a word that came from an expanded `env -S` operand. Such a
 # word is an argument vector entry, not shell syntax.
 EXPANDED_WORD = -1
+# `<<-` with a spaced delimiter: the dash token that belongs to the operator.
+HEREDOC_DASH_OPERATOR = "<<"
 
 
 def _quote_state_at(text: str, index: int) -> tuple[bool, bool]:
@@ -297,13 +299,24 @@ def _unquoted_command_separator(token: str, line: str, start: int) -> bool:
     )
 
 
+def _locate_token(line: str, token: str, start: int) -> int:
+    """Return the source position of the token: recorded, or one earlier.
+
+    Recorded offsets shift by one when the previous token ended without
+    whitespace, because `shlex` consumed that character as its lookahead.
+    """
+    if line.startswith(token, start):
+        return start
+    if start > 0 and line.startswith(token, start - 1):
+        return start - 1
+    return start
+
+
 def _unquoted_redirection(token: str, line: str, start: int) -> bool:
-    return (
-        not _token_expanded(start)
-        and token in SHELL_REDIRECTIONS
-        and not _token_quoted(line, start)
-        and not _token_backslash_leading(line, start)
-    )
+    if _token_expanded(start) or token not in SHELL_REDIRECTIONS:
+        return False
+    pos = _locate_token(line, token, start)
+    return not _token_quoted(line, pos) and not _token_backslash_leading(line, pos)
 
 
 def _wrapper_leading_token(token: str) -> bool:
@@ -425,7 +438,9 @@ def _consume_command_prefix(
         if token.startswith("-") and "=" in token:
             return index + 1
         return None
-    if _token_quoted(line, start):
+    # A quoted word is never a keyword, wrapper, assignment or redirection.
+    # The record may sit one character late, so check the located position.
+    if _token_quoted(line, _locate_token(line, token, start)):
         return None
     if token in SHELL_KEYWORDS:
         return index + 1
@@ -436,15 +451,28 @@ def _consume_command_prefix(
     nxt = tokens[index + 1] if index + 1 < len(tokens) else None
     if nxt is not None and IO_NUMBER.match(token):
         # An IO number counts only glued to its operator (`2>&1`); recorded
-        # token offsets shift, so locate the digits in the source text.
-        pos = line.find(token, max(0, start - 1), start + 1)
-        glued = pos < 0 or line[pos + len(token) :].startswith(nxt[0])
-        if glued and not _token_backslash_leading(line, start) and nxt[0] in SHELL_REDIRECTIONS:
+        # token offsets shift, so locate the digits in the source text: skip
+        # any whitespace the record swallowed, then require the operator's
+        # first character right after the digits. Bash lets a number prefix
+        # only redirections starting with < or >, never `&>`.
+        pos = next((i for i in range(start, len(line)) if not line[i].isspace()), start)
+        glued = not line.startswith(token, pos) or line[pos + len(token) :].startswith(nxt[0])
+        if glued and not _token_backslash_leading(line, pos) and nxt[0][0] in "<>":
             index += 1
             token, start, _end = tokens[index]
     if _unquoted_redirection(token, line, start):
         index += 1
         if index < len(tokens):
+            # `<<-` with a spaced delimiter tokenizes as `<<` plus a lone
+            # `-`: the dash belongs to the operator, and the word after it is
+            # the heredoc delimiter. (`<<-EOF` already merges dash and
+            # delimiter into one token, which the plain skip handles.)
+            if (
+                token == HEREDOC_DASH_OPERATOR
+                and tokens[index][0] == "-"
+                and line.startswith("<<-", _locate_token(line, token, start))
+            ):
+                index += 1
             index += 1
         return index
     return None
