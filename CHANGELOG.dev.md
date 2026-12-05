@@ -148,6 +148,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   continuation joins only on a single unquoted trailing backslash (99 tests).
 - Further CodeRabbit: `env -u` wrapper operands, double-quoted line continuations,
   here-document body skipping, and block-scalar leading-redirection fixture (103 tests).
+- More CodeRabbit: `env -S` splits its operand into command words, here-strings
+  (`<<<`) no longer start delimiter tracking, the `<<-` operator is read from the
+  source so tab stripping works, and heredoc bodies are found before continuation
+  and comment normalization so a quoted body keeps its backslash-newline
+  (116 `test_check_pins` cases).
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

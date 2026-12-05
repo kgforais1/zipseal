@@ -497,6 +497,31 @@ def test_leading_redirection_block_reports_inline_uvx_pin(tmp_path: Path) -> Non
     ]
 
 
+INLINE_PIN_AFTER_SHELL_CONSTRUCT_CASES = [
+    ("env split string", "env -S uvx pre-commit==4.7.0 run --all-files"),
+    ("here string", "cat <<< note\nuvx pre-commit==4.7.0 run --all-files"),
+    ("tab stripping heredoc", "cat <<-EOF\n\tbody\n\tEOF\nuvx pre-commit==4.7.0 run"),
+    ("quoted heredoc body", "cat <<'EOF'\ntext \\\nEOF\nuvx pre-commit==4.7.0 run"),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "script"),
+    INLINE_PIN_AFTER_SHELL_CONSTRUCT_CASES,
+    ids=[case[0] for case in INLINE_PIN_AFTER_SHELL_CONSTRUCT_CASES],
+)
+def test_inline_pin_after_shell_construct_is_reported(
+    tmp_path: Path, name: str, script: str
+) -> None:
+    target = tmp_path / "workflow.yml"
+    target.write_text(_run_block(script), encoding="utf-8")
+    findings = check_workflow(target)
+    assert findings == [
+        f"{target}: job 'check' step 0 pins pre-commit inline with uvx or uv tool run; "
+        "add it to the ci dependency group and use uv run --group ci"
+    ]
+
+
 def test_quoted_double_line_continuation_joins_for_pin_scan() -> None:
     joined = _guard._join_shell_continuations('uvx pre-commit="="\\\n4.7.0 run')
     assert _guard._physical_line_continues('uvx pre-commit="="\\\n')
@@ -506,6 +531,64 @@ def test_quoted_double_line_continuation_joins_for_pin_scan() -> None:
 def test_heredoc_body_does_not_false_positive() -> None:
     script = "cat <<'EOF'\nuvx pre-commit==4.7.0 run\nEOF"
     assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+def test_heredoc_body_is_skipped_until_its_delimiter() -> None:
+    script = "cat <<'EOF'\nuvx pre-commit==4.7.0 run\nEOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_here_string_is_not_a_heredoc() -> None:
+    assert _guard._heredocs_opened_on_line("cat <<< note") == []
+    script = "cat <<< note\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_tab_stripping_heredoc_uses_the_source_operator() -> None:
+    assert _guard._heredocs_opened_on_line("cat <<-EOF") == [("EOF", True, False)]
+    # A space before the dash makes `-EOF` the literal delimiter.
+    assert _guard._heredocs_opened_on_line("cat << -EOF") == [("-EOF", False, False)]
+    assert _guard._heredocs_opened_on_line("cat <<'EOF'") == [("EOF", False, True)]
+    # A backslash inside a double-quoted delimiter escapes the next character.
+    assert _guard._heredocs_opened_on_line('cat <<"a\\"b"') == [('a"b', False, True)]
+
+
+def test_tab_stripping_heredoc_closes_on_an_indented_delimiter() -> None:
+    script = "cat <<-EOF\n\tbody\n\tEOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_quoted_heredoc_body_keeps_its_backslash_newline() -> None:
+    # A quoted body is literal, so Bash closes the heredoc at EOF and runs the
+    # command that follows it.
+    script = "cat <<'EOF'\ntext \\\nEOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_unquoted_heredoc_body_joins_its_backslash_newline() -> None:
+    # Bash removes the backslash and the newline, so EOF no longer closes the
+    # heredoc and the command after it never runs.
+    script = "cat <<EOF\ntext \\\nEOF\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+def test_env_split_string_runs_the_split_command() -> None:
+    assert _guard._inline_ci_tool_uvx_pins("env -S uvx pre-commit==4.7.0 run") == ["pre-commit"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S 'uvx pre-commit==4.7.0'") == ["pre-commit"]
+    assert _guard._inline_ci_tool_uvx_pins("env --split-string=uvx pre-commit==4.7.0") == [
+        "pre-commit"
+    ]
+
+
+def test_env_split_string_text_is_not_an_executable() -> None:
+    assert _guard._inline_ci_tool_uvx_pins("env -S echo uvx pre-commit==4.7.0") == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S 'echo uvx pre-commit==4.7.0'") == []
+
+
+def test_env_unset_operand_is_still_skipped() -> None:
+    assert _guard._inline_ci_tool_uvx_pins("env -u PYTHONPATH uvx pre-commit==4.7.0 run") == [
+        "pre-commit"
+    ]
 
 
 def test_backslash_continuation_rules() -> None:

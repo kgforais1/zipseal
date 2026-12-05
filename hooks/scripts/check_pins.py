@@ -109,7 +109,9 @@ SHELL_KEYWORDS = frozenset(
     }
 )
 SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin"})
-ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C", "-S", "-w"})
+# `env` flags that take a separate operand. `-S` is not listed: it splits its
+# operand into command words instead of consuming it.
+ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C"})
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
 
@@ -182,7 +184,34 @@ def _line_starts_shell_comment(line: str) -> bool:
     return _unquoted_comment_start(body, leading) == leading
 
 
+def _join_shell_command(lines: list[str], index: int) -> tuple[str, int]:
+    """Join one logical command that starts at `lines[index]`.
+
+    Returns the joined text and the number of physical lines it consumed.
+    """
+    merged = lines[index]
+    consumed = 1
+    while index + consumed < len(lines) and _physical_line_continues(merged):
+        next_line = lines[index + consumed]
+        if _line_starts_shell_comment(next_line):
+            merged = merged.rstrip("\r\n")
+            if merged.endswith("\\"):
+                merged = merged[:-1]
+            break
+        consumed += 1
+        merged = merged.rstrip("\r\n")
+        if merged.endswith("\\"):
+            merged = merged[:-1]
+        merged += next_line
+    return merged, consumed
+
+
 def _join_shell_continuations(text: str) -> str:
+    """Join every logical command in a script.
+
+    The scanner joins one command at a time (see `_join_shell_command`) so that
+    here-document bodies stay untouched. This helper joins a whole script.
+    """
     # Shell removes a backslash before a newline, inserting nothing. A `\` that
     # sits on the same line as a shell comment does not continue (`echo x \ #`).
     parts = re.split(r"(\r\n|\n|\r)", text)
@@ -193,21 +222,9 @@ def _join_shell_continuations(text: str) -> str:
     built: list[str] = []
     index = 0
     while index < len(lines):
-        merged = lines[index]
-        while index < len(lines) - 1 and _physical_line_continues(merged):
-            next_line = lines[index + 1]
-            if _line_starts_shell_comment(next_line):
-                merged = merged.rstrip("\r\n")
-                if merged.endswith("\\"):
-                    merged = merged[:-1]
-                break
-            index += 1
-            merged = merged.rstrip("\r\n")
-            if merged.endswith("\\"):
-                merged = merged[:-1]
-            merged += next_line
+        merged, consumed = _join_shell_command(lines, index)
         built.append(merged)
-        index += 1
+        index += consumed
     return "\n".join(built)
 
 
@@ -333,6 +350,37 @@ def _wrapper_flag_operand_count(wrapper: str, flag: str) -> int:
     return 0
 
 
+def _split_shell_words(value: str) -> list[str]:
+    """Split a shell word list the way `env -S` does."""
+    try:
+        return shlex.split(value)
+    except ValueError:
+        return value.split()
+
+
+def _env_split_words(
+    option: str,
+    tokens: list[tuple[str, int, int]],
+    index: int,
+) -> tuple[list[str], int, int] | None:
+    """Return the words `env -S` expands to, their source offset, and the index
+    after the option.
+
+    `env -S` splits its operand on whitespace and inserts the words as the
+    command and its arguments, so the words replace the option in the command.
+    """
+    if option in ("-S", "--split-string"):
+        if index + 1 >= len(tokens):
+            return None
+        value, value_start, _value_end = tokens[index + 1]
+        return _split_shell_words(value), value_start, index + 2
+    if option.startswith("--split-string="):
+        return _split_shell_words(option.split("=", 1)[1]), index, index + 1
+    if option.startswith("-S") and len(option) > 2:
+        return _split_shell_words(option[2:]), index, index + 1
+    return None
+
+
 def _collect_inline_tool_run_arguments(
     tokens: list[tuple[str, int, int]],
     line: str,
@@ -366,6 +414,14 @@ def _skip_wrapper_options(
             break
         if not _wrapper_leading_token(option):
             break
+        if wrapper == "env":
+            split = _env_split_words(option, tokens, index)
+            if split is not None:
+                words, word_start, next_index = split
+                # The split words become the command, so they take the place of
+                # the option and its operand in the token stream.
+                tokens[index:next_index] = [(word, word_start, word_start) for word in words]
+                continue
         operands = _wrapper_flag_operand_count(wrapper, option)
         index += 1
         index += operands
@@ -455,18 +511,109 @@ def _uvx_segments_from_line(line: str) -> list[str]:
     return segments
 
 
-def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool]]:
-    tokens = _tokenize_shell(line)
-    opened: list[tuple[str, bool]] = []
-    index = 0
-    while index < len(tokens):
-        token, start, _end = tokens[index]
-        if _unquoted_redirection(token, line, start) and token.startswith("<<"):
-            strip_tabs = len(token) > 2 and token.endswith("-")
-            if index + 1 < len(tokens):
-                opened.append((tokens[index + 1][0], strip_tabs))
-                index += 2
+def _skip_quoted_text(line: str, start: int, quote: str) -> int:
+    """Return the offset after the closing quote of a quoted run."""
+    index = start
+    length = len(line)
+    while index < length:
+        char = line[index]
+        if char == "\\" and quote == '"':
+            index += 2
+            continue
+        if char == quote:
+            return index + 1
+        index += 1
+    return length
+
+
+def _read_heredoc_delimiter(line: str, start: int) -> tuple[str, bool, int]:
+    """Read a heredoc delimiter word.
+
+    Returns the delimiter, whether the delimiter was quoted, and the offset
+    after the word. Bash never expands the delimiter word, but it removes
+    quotes, and a quoted delimiter makes the body literal.
+    """
+    index = start
+    length = len(line)
+    while index < length and line[index] in " \t":
+        index += 1
+    parts: list[str] = []
+    quoted = False
+    while index < length:
+        char = line[index]
+        if char in " \t;|&<>()\n":
+            break
+        if char == "\\":
+            quoted = True
+            index += 1
+            if index < length:
+                parts.append(line[index])
+                index += 1
+            continue
+        if char in "'\"":
+            quoted = True
+            if char == "'":
+                closing = line.find(char, index + 1)
+                if closing == -1:
+                    parts.append(line[index + 1 :])
+                    index = length
+                    break
+                parts.append(line[index + 1 : closing])
+                index = closing + 1
                 continue
+            # Inside double quotes a backslash escapes the next character.
+            index += 1
+            while index < length:
+                if line[index] == "\\" and index + 1 < length:
+                    escaped = line[index + 1]
+                    parts.append(escaped if escaped in '$`"\\' else f"\\{escaped}")
+                    index += 2
+                    continue
+                if line[index] == '"':
+                    index += 1
+                    break
+                parts.append(line[index])
+                index += 1
+            continue
+        parts.append(char)
+        index += 1
+    return "".join(parts), quoted, index
+
+
+def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool, bool]]:
+    """Return (delimiter, strip_tabs, quoted) for each heredoc opened on a line.
+
+    The operator is read from the source text: `shlex` always splits `<<-` into
+    `<<` and `-EOF`, so it cannot tell `<<-EOF` from `<< -EOF`. `<<<` is a
+    here-string, not a heredoc, and has no closing delimiter.
+    """
+    opened: list[tuple[str, bool, bool]] = []
+    index = 0
+    length = len(line)
+    while index < length:
+        char = line[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == "'":
+            index = _skip_quoted_text(line, index + 1, "'")
+            continue
+        if char == '"':
+            index = _skip_quoted_text(line, index + 1, '"')
+            continue
+        if char == "<" and line.startswith("<<", index):
+            if line.startswith("<<<", index):
+                index += 3
+                continue
+            operator_end = index + 2
+            strip_tabs = False
+            if operator_end < length and line[operator_end] == "-":
+                strip_tabs = True
+                operator_end += 1
+            delimiter, quoted, index = _read_heredoc_delimiter(line, operator_end)
+            if delimiter:
+                opened.append((delimiter, strip_tabs, quoted))
+            continue
         index += 1
     return opened
 
@@ -476,6 +623,23 @@ def _line_closes_heredoc(delimiter: str, strip_tabs: bool, line: str) -> bool:
     if strip_tabs:
         body = body.lstrip("\t")
     return body == delimiter
+
+
+def _heredoc_body_continues(line: str) -> bool:
+    """True when an unquoted heredoc body line ends with an active backslash.
+
+    Bash removes the backslash and the newline, so the next body line is part
+    of the same line and cannot close the heredoc.
+    """
+    body = line.rstrip("\r\n")
+    if not body.endswith("\\"):
+        return False
+    backslashes = 0
+    index = len(body) - 1
+    while index >= 0 and body[index] == "\\":
+        backslashes += 1
+        index -= 1
+    return backslashes % 2 == 1
 
 
 def _uvx_invocation_segments(text: str) -> list[str]:
@@ -488,17 +652,31 @@ def _uvx_invocation_segments(text: str) -> list[str]:
     list so a later `uv pip install …==` line is not attributed to `uvx`.
     Here-document bodies are skipped so literal text cannot false-positive.
     """
-    joined = _sanitize_shell_comments(_join_shell_continuations(text))
     segments: list[str] = []
-    pending_heredocs: list[tuple[str, bool]] = []
-    for line in joined.splitlines():
-        if pending_heredocs:
-            delimiter, strip_tabs = pending_heredocs[0]
-            if _line_closes_heredoc(delimiter, strip_tabs, line):
-                pending_heredocs.pop(0)
+    # Open heredocs, in the order Bash reads their bodies: delimiter, tab
+    # stripping, quoted (literal body), and whether the last body line ended
+    # with an active backslash.
+    pending: list[tuple[str, bool, bool, bool]] = []
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if pending:
+            delimiter, strip_tabs, quoted, continued = pending[0]
+            if not continued and _line_closes_heredoc(delimiter, strip_tabs, line):
+                pending.pop(0)
+            elif not quoted:
+                pending[0] = (delimiter, strip_tabs, quoted, _heredoc_body_continues(line))
+            index += 1
             continue
-        segments.extend(_uvx_segments_from_line(line))
-        pending_heredocs.extend(_heredocs_opened_on_line(line))
+        # A command spans its continuation lines. Its heredoc body, if any,
+        # starts after the last of them.
+        merged, consumed = _join_shell_command(lines, index)
+        command = _sanitize_shell_comments(merged)
+        segments.extend(_uvx_segments_from_line(command))
+        for delimiter, strip_tabs, quoted in _heredocs_opened_on_line(command):
+            pending.append((delimiter, strip_tabs, quoted, False))
+        index += consumed
     return segments
 
 
