@@ -59,7 +59,7 @@ PKG_VERSION_PIN = re.compile(
 SHELL_COMMAND_SEPARATORS = frozenset(
     {";", ";;", ";&", ";;&", "&", "|", "||", "|&", "&&", "(", ")", "{", "}"}
 )
-SHELL_REDIRECTIONS = frozenset({"<", ">", "<<", ">>", "<<<", "&>", "&>>", "<&", ">&"})
+SHELL_REDIRECTIONS = frozenset({"<", ">", "<<", ">>", "<<<", "&>", "&>>", "<&", ">&", "<>", ">|"})
 SHELL_OPERATORS = SHELL_COMMAND_SEPARATORS | SHELL_REDIRECTIONS
 # The punctuation `shlex` groups into one token, and the operators Bash reads
 # inside such a run, longest first so `));` splits into `)`, `)`, `;`.
@@ -94,6 +94,8 @@ ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C", "-P"})
 ENV_WRAPPER_FLAGS_NO_OPERAND = frozenset({"-i", "-0", "-v", "--ignore-environment", "--null"})
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
+# A Bash IO number such as the `2` of `2>&1`. Bash reads only ASCII digits.
+IO_NUMBER = re.compile(r"\A[0-9]+\Z")
 # Source offset of a word that came from an expanded `env -S` operand. Such a
 # word is an argument vector entry, not shell syntax.
 EXPANDED_WORD = -1
@@ -485,6 +487,11 @@ def _consume_command_prefix(
         return _skip_wrapper_options(tokens, line, index + 1, wrapper=token.lower())
     if ASSIGNMENT.match(token):
         return index + 1
+    nxt = tokens[index + 1] if index + 1 < len(tokens) else None
+    if IO_NUMBER.match(token) and nxt is not None and _unquoted_redirection(nxt[0], line, nxt[1]):
+        # An IO number is a redirection prefix: `2>&1 uvx …` still runs `uvx`.
+        index += 1
+        token, start, _end = tokens[index]
     if _unquoted_redirection(token, line, start):
         index += 1
         if index < len(tokens):

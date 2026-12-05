@@ -656,6 +656,24 @@ def test_quoted_operator_run_stays_one_argument() -> None:
     assert _guard._inline_ci_tool_uvx_pins('echo "); uvx pre-commit==4.7.0"') == []
 
 
+def test_clobber_and_read_write_redirections_keep_a_later_pin_reported() -> None:
+    # `>|` and `<>` are redirection operators, so their target is not a command
+    # and the next word still runs.
+    assert _guard._inline_ci_tool_uvx_pins(">|/dev/null uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("<>/dev/null uvx zizmor==1.2.3") == ["zizmor"]
+    # A clobber target that looks like a command stays a file name.
+    assert _guard._inline_ci_tool_uvx_pins("echo a >|uvx zizmor==1.2.3") == []
+
+
+def test_io_number_redirection_prefix_keeps_a_later_pin_reported() -> None:
+    # An IO number prefixes a redirection, so Bash still runs the next command.
+    assert _guard._inline_ci_tool_uvx_pins("2>&1 uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("2>err.log uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("1>&2 uvx zizmor==1.2.3") == ["zizmor"]
+    # Mid-command the number is a plain argument word and nothing runs after it.
+    assert _guard._inline_ci_tool_uvx_pins("cat f 2>&1 uvx zizmor==1.2.3") == []
+
+
 def test_tab_stripping_heredoc_keeps_a_continued_line_verbatim() -> None:
     # `<<-` strips the leading tabs of the first physical line only, so the
     # joined line keeps the tab of its continuation and does not close.

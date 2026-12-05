@@ -173,6 +173,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   run stays one argument. The shell operator sets are compacted so
   `check_pins.py` stays under the 1000-line hard cap (129 `test_check_pins`
   cases).
+- Review follow-up: the clobber (`>|`) and read-write (`<>`) redirections and
+  an IO-number redirection prefix (`2>&1 uvx …`) no longer hide a following
+  pin, and a clobber target that looks like a command (`echo a >|uvx …`) is
+  no longer reported. All forms were confirmed against real Bash (131
+  `test_check_pins` cases).
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
