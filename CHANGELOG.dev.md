@@ -202,6 +202,16 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   …`); and a variable command word (`$X uvx …`, unset `X` vanishes at run
   time) keeps the command position open. The check-pins hook now also runs
   when `shell_scanner.py` itself changes. 140 `test_check_pins` cases.
+- Review follow-up: a glued quoted separator (`echo ok;"uvx" zizmor==1.2.3`)
+  starts a command again — the separator is located in the source like the
+  redirections are. A variable word keeps the command position open only
+  when it is bare (`$X uvx …`), not glued (`$X-1 uvx …` runs nothing); an
+  expanded `env -S` word that starts with `$` and a backtick substitution
+  (`&grave;true&grave; uvx …`) do the same; and `exec -a` takes its operand.
+  Known limits, accepted: a variable glued to a quoted command (`$X"uvx" …`)
+  needs run-time expansion, and redirect targets the scanner cannot resolve
+  (`2> $X`, `2>*(glob)`, `1<2`) are reported conservatively. 144
+  `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

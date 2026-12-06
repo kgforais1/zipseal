@@ -60,6 +60,9 @@ COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
 # A Bash IO number such as the `2` of `2>&1`. Bash reads only ASCII digits.
 IO_NUMBER = re.compile(r"\A[0-9]+\Z")
+# A word that is exactly one variable reference. A glued suffix (`$X-1`,
+# `$X""`) expands to a different word that Bash fails to run.
+VARIABLE_WORD = re.compile(r"\A\$[A-Za-z0-9_?@*#]*\Z")
 # Source offset of a word that came from an expanded `env -S` operand. Such a
 # word is an argument vector entry, not shell syntax.
 EXPANDED_WORD = -1
@@ -291,12 +294,10 @@ def _token_backslash_leading(line: str, start: int) -> bool:
 
 
 def _unquoted_command_separator(token: str, line: str, start: int) -> bool:
-    return (
-        not _token_expanded(start)
-        and token in SHELL_COMMAND_SEPARATORS
-        and not _token_quoted(line, start)
-        and not _token_backslash_leading(line, start)
-    )
+    if _token_expanded(start) or token not in SHELL_COMMAND_SEPARATORS:
+        return False
+    pos = _locate_token(line, token, start)
+    return not _token_quoted(line, pos) and not _token_backslash_leading(line, pos)
 
 
 def _locate_token(line: str, token: str, start: int) -> int:
@@ -310,6 +311,19 @@ def _locate_token(line: str, token: str, start: int) -> int:
     if start > 0 and line.startswith(token, start - 1):
         return start - 1
     return start
+
+
+def _bare_variable_word(line: str, token: str, start: int) -> bool:
+    """True for a word that is exactly a variable reference: `$X`, `$1`, `$?`.
+
+    A glued suffix (`$X-1`, `$X""`) forms a different word whose expansion
+    Bash fails to run, so it must not keep a command position open.
+    """
+    pos = _locate_token(line, token, start)
+    end = pos
+    while end < len(line) and not line[end].isspace() and line[end] not in SHELL_OPERATORS:
+        end += 1
+    return VARIABLE_WORD.match(line[pos:end]) is not None
 
 
 def _unquoted_redirection(token: str, line: str, start: int) -> bool:
@@ -330,6 +344,8 @@ def _wrapper_flag_operand_count(wrapper: str, flag: str) -> int:
     if name == "env" and flag in ENV_WRAPPER_FLAGS_WITH_OPERAND:
         return 1
     if name == "command" and flag in COMMAND_WRAPPER_FLAGS_WITH_OPERAND:
+        return 1
+    if name == "exec" and flag == "-a":
         return 1
     return 0
 
@@ -442,6 +458,11 @@ def _consume_command_prefix(
             return index + 1
         if token.startswith("-") and "=" in token:
             return index + 1
+        if token.startswith("$"):
+            # `env -S "$X uvx …"`: the shell expands `$X` inside the quotes
+            # before `env` splits the string, so the next word may still be
+            # the command.
+            return index + 1
         return None
     # A quoted word is never a keyword, wrapper, assignment or redirection.
     # The record may sit one character late, so check the located position.
@@ -487,10 +508,11 @@ def _consume_command_prefix(
                 index += 1
             index += 1
         return index
-    if token.startswith("$"):
-        # An unset variable vanishes at run time, so the word after it may
-        # still be the command (`$X uvx …` with X unset). Keep the command
-        # position open: the report is conservative, never a miss.
+    if token.startswith("`") or (token.startswith("$") and _bare_variable_word(line, token, start)):
+        # An unset variable or an empty command substitution vanishes at run
+        # time (`$X uvx …`, `&grave;true&grave; uvx …`), so the word after it
+        # may still be the command. A glued suffix (`$X-1`, `$X""`) is a
+        # different word that Bash fails to run. The report is conservative.
         return index + 1
     return None
 

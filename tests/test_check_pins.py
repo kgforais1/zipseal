@@ -738,6 +738,38 @@ def test_variable_command_word_keeps_the_next_word_a_command() -> None:
     assert _guard._inline_ci_tool_uvx_pins("${X} uvx zizmor==1.2.3") == ["zizmor"]
 
 
+def test_variable_word_must_be_bare_to_vanish() -> None:
+    # A glued suffix is a different command word that Bash fails to run, so
+    # nothing after it executes and the guard stays silent.
+    assert _guard._inline_ci_tool_uvx_pins("$X-1 uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("$X=1 uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins('$X"" uvx zizmor==1.2.3') == []
+
+
+def test_glued_quoted_separator_starts_a_command() -> None:
+    # A separator directly before a quoted word still separates: the recorded
+    # offset may sit on the quote, so the token is located in the source.
+    assert _guard._inline_ci_tool_uvx_pins('echo ok;"uvx" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('echo ok&"uvx" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('true|"uvx" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('$X|"uvx" zizmor==1.2.3') == ["zizmor"]
+    # A quoted separator glued to a word is one argument word, not a command.
+    assert _guard._inline_ci_tool_uvx_pins('echo ";"uvx" zizmor==1.2.3') == []
+
+
+def test_expanded_variable_and_backticks_keep_the_command_position() -> None:
+    # `env -S` receives the variable already expanded by the shell, and an
+    # empty command substitution vanishes: the next word still runs.
+    assert _guard._inline_ci_tool_uvx_pins('env -S "$X uvx zizmor==1.2.3"') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S "$X" uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("`true` uvx zizmor==1.2.3") == ["zizmor"]
+
+
+def test_exec_name_flag_takes_an_operand() -> None:
+    # `exec -a foo uvx …` runs uvx with argv[0] foo.
+    assert _guard._inline_ci_tool_uvx_pins("exec -a foo uvx zizmor==1.2.3") == ["zizmor"]
+
+
 def test_io_number_never_prefixes_an_ampersand_redirection() -> None:
     # Bash reads `2&>f` as the command word `2` with an `&>` redirect, so
     # nothing after it runs and the guard stays silent.
