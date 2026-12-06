@@ -441,7 +441,7 @@ def _env_split_words(
         last = _operand_last_token(tokens, index, line)
         # An unquoted command substitution is split into several tokens; read
         # its complete source instead of the first token's trailing `$`.
-        words = _split_shell_words(raw if last != index else option[2:])
+        words = [raw] if last != index else _split_shell_words(option[2:])
         if (
             not literal
             and len(words) == 1

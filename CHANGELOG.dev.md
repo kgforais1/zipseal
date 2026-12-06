@@ -322,6 +322,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 - Review follow-up: an expanded empty `env -S` word no longer ends wrapper
   parsing before a later `--`; variables and empty substitutions in spaced or
   glued operands now expose the pinned command exactly as real Bash does.
+- Review follow-up: spaces inside an unquoted glued command substitution
+  (`env -S$( true ) -- …` and `env -S$(true ) -- …`) stay inside the
+  expansion instead of being split as env operand whitespace. Confirmed
+  against real Bash.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
