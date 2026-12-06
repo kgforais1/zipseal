@@ -516,9 +516,12 @@ def _skip_wrapper_options(
                 # The split operand ended env's options; the next word is the
                 # command, not another env option or assignment to consume.
                 command_index = index + 1
-                if command_index < len(tokens) and _wrapper_leading_token(tokens[command_index][0]):
+                while command_index < len(tokens) and ASSIGNMENT.match(tokens[command_index][0]):
+                    command_index += 1
+                if command_index < len(tokens):
                     command, _start, end = tokens[command_index]
-                    tokens[command_index] = (command, ENV_COMMAND_WORD, end)
+                    if command not in ("command", "env", "time"):
+                        tokens[command_index] = (command, ENV_COMMAND_WORD, end)
                 return command_index
             break
         if _unquoted_command_separator(option, line, option_start):

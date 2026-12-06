@@ -221,6 +221,21 @@ def test_double_dash_after_a_vanished_glued_operand_ends_env_options() -> None:
     assert _guard._inline_ci_tool_uvx_pins("env -S'' -- -- uvx zizmor==1.2.3") == []
     assert _guard._inline_ci_tool_uvx_pins("env -S'' -- -u HOME uvx zizmor==1.2.3") == []
     assert _guard._inline_ci_tool_uvx_pins("env -S'-- -u HOME uvx zizmor==1.2.3'") == []
+    # Env assignments still precede the utility after `--`; shell-only words
+    # are then the utility itself, not wrappers or keywords that expose uvx.
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- FOO=1 uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- FOO=1 BAR=2 uvx zizmor==1.2.3") == [
+        "zizmor"
+    ]
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- exec uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- builtin uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- if uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- while uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- exec -a x uvx zizmor==1.2.3") == []
+    # These names can be real executables, so their own uvx arguments run.
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- command uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- time uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- env uvx zizmor==1.2.3") == ["zizmor"]
 
 
 def test_escaped_dollar_and_dangling_backslash_do_not_vanish() -> None:

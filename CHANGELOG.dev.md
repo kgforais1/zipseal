@@ -315,6 +315,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   command (`env -S"$X" -- uvx zizmor==1.2.3`). Option-looking words after
   that marker remain the command rather than being consumed as env options.
   Confirmed against real Bash. 175 scanner tests.
+- Review follow-up: after a split `--`, env assignments are skipped before
+  marking the utility. Shell-only `exec`, `builtin` and keywords no longer
+  expose a later pin, while the real `command`, `env` and `time` executables
+  still do. Confirmed against real Bash.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
