@@ -270,6 +270,20 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   so every file stays under the 1000-line hard cap: `shell_scanner.py`
   keeps the scanning and `check_pins.py` the policy. 163
   `test_check_pins` cases.
+- Review follow-up: a differential fuzz found split regressions, all fixed.
+  A synthetic `env -S` word now advances one token instead of comparing
+  shifted offsets (so `env -S "${X}uvx …"` reports), the word span returns
+  the tuple its annotation promises (an empty word no longer crashes the
+  hook), an unterminated quotation closes like Bash instead of dropping the
+  whole line, a bare quoted spelling needs at least one expansion
+  (`'"uvx' …` is silent), a literal empty `env -S` field is a vanishing
+  word, and the synthetic glued word is bounded to a `uvx` skeleton after
+  the expansions are removed. Substitutions that expand to nothing are
+  skipped as words and as glued parts of arguments
+  (`uvx $(true) zizmor==1.2.3`), an `env -S` operand spans a glued `$(…)`,
+  and `$"uvx"`, `$''u"v"x`, `` uvx`true` `` and mid-word substitutions
+  spell the pinned command. The 4025-case real-Bash corpus now reports every
+  invocation Bash runs. 167 `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

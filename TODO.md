@@ -45,8 +45,8 @@ An item that needs more than a few lines of thought gets a plan in
   Apple Silicon Mac.
 - Consider `--format 7z`, `--oversize=volumes` and `--tight` (`SPEC.md` §6.2, §6.4, §6.7).
 - Split the files that grew past their caps so the file-size hook stops
-  warning. The word rules now live in `hooks/scripts/shell_words.py` (199
-  lines) and the scanning half in `shell_scanner.py` (841 lines against a
+  warning. The word rules now live in `hooks/scripts/shell_words.py` (262
+  lines) and the scanning half in `shell_scanner.py` (924 lines against a
   600-line soft cap and a 1000-line hard cap); `check_pins.py` is back to
   259 lines, and the word-rule tests live in `tests/test_shell_words.py`.
   Then split

@@ -25,6 +25,7 @@ from shell_words import (
     VANISHING_WORD,
     _bare_expansion_word,
     _glued_uvx_word,
+    _locale_uvx_word,
     _locate_token,
     _skip_quoted_text,
     _suffix_uvx_word,
@@ -226,12 +227,8 @@ def _sanitize_shell_comments(text: str) -> str:
     return "".join(preserved)
 
 
-def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
-    """Tokenize shell text, returning (value, start, end) for each word.
-
-    Values have shell quoting removed, so `pre-commit="="4.7.0` is one
-    `pre-commit==4.7.0` token. Invalid shell text yields no tokens.
-    """
+def _tokenize_shell_attempt(text: str) -> list[tuple[str, int, int]] | None:
+    """Tokenize once, or return None when a quotation never closes."""
     lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     # Real comments are blanked by `_sanitize_shell_comments` first, which
@@ -251,8 +248,26 @@ def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
             else:
                 tokens.append((token, start, end))
     except ValueError:
-        return []
+        return None
     return tokens
+
+
+def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
+    """Tokenize shell text, returning (value, start, end) for each word.
+
+    Values have shell quoting removed, so `pre-commit="="4.7.0` is one
+    `pre-commit==4.7.0` token. Bash reads an unterminated quotation as
+    running to the end of the line, so a closing quote is appended and the
+    text tokenized again rather than dropping the whole line.
+    """
+    tokens = _tokenize_shell_attempt(text)
+    if tokens is not None:
+        return tokens
+    for closer in ('"', "'"):
+        tokens = _tokenize_shell_attempt(text + closer)
+        if tokens is not None:
+            return tokens
+    return []
 
 
 def _is_punctuation_run(token: str, text: str, start: int) -> bool:
@@ -341,8 +356,30 @@ def _env_split_words(
         if index + 1 >= len(tokens):
             return None
         operand_start = tokens[index + 1][1]
+        last = index + 1
+        # A command substitution glued into the operand splits the token
+        # stream, so the operand word is read from the source up to the end
+        # of the run.
+        while (
+            last + 1 < len(tokens) and tokens[last][0].endswith("$") and tokens[last + 1][0] == "("
+        ):
+            cursor = last + 1
+            depth = 0
+            while cursor < len(tokens):
+                depth += tokens[cursor][0].count("(") - tokens[cursor][0].count(")")
+                cursor += 1
+                if depth <= 0:
+                    break
+            last = cursor - 1
+            while last + 1 < len(tokens) and tokens[last + 1][1] <= tokens[last][2]:
+                last += 1
+        if last == index + 1:
+            operand = tokens[index + 1][0]
+        else:
+            end = tokens[last][2] + 1
+            operand = line[operand_start:end]
         literal = _env_operand_single_quoted(line, option, operand_start)
-        return _split_shell_words(tokens[index + 1][0]), index + 2, not literal
+        return _split_shell_words(operand), last + 1, not literal
     if option.startswith("--split-string="):
         operand_start = _locate_token(line, option, tokens[index][1]) + len("--split-string=")
         literal = _env_operand_single_quoted(line, option, operand_start)
@@ -362,6 +399,33 @@ def _collect_inline_tool_run_arguments(
     collected: list[str] = []
     while index < len(tokens):
         argument, argument_start, _argument_end = tokens[index]
+        # An unquoted substitution that expands to nothing removes its word,
+        # so the words after it are still the arguments (`uvx $(true)
+        # zizmor==1.2.3` runs the pinned command). A backtick substitution is
+        # one token; `$( … )` arrives as the operator tokens.
+        if argument == "$" and index + 1 < len(tokens) and tokens[index + 1][0] == "(":
+            index += 1  # the dollar
+            depth = 0
+            while index < len(tokens):
+                depth += tokens[index][0].count("(") - tokens[index][0].count(")")
+                index += 1
+                if depth <= 0:
+                    break
+            continue
+        if argument[:1] == "`" and argument[-1:] == "`" and len(argument) > 1:
+            index += 1
+            continue
+        if argument == "(" and collected and collected[-1].endswith("$"):
+            # A command substitution glued to the previous word: it expands
+            # to nothing more often than not, so the words after it are still
+            # the arguments.
+            depth = 0
+            while index < len(tokens):
+                depth += tokens[index][0].count("(") - tokens[index][0].count(")")
+                index += 1
+                if depth <= 0:
+                    break
+            continue
         # A brace is an ordinary argument word to a running command (`uvx }
         # zizmor==1` still runs the pin); only real separators end it.
         if _unquoted_command_separator(argument, line, argument_start) and argument not in (
@@ -435,13 +499,24 @@ def _consume_command_prefix(
             return index + 1
         if token.startswith("-") and "=" in token:
             return index + 1
-        if start == EXPANDED_WORD and token.startswith(("$", "`")) and VANISHING_WORD.match(token):
+        if (
+            start == EXPANDED_WORD
+            and token.startswith(("$", "`"))
+            and VANISHING_WORD.match(token)
+            and not _glued_uvx_word(line, token, start)
+            and not _suffix_uvx_word(line, token, start)
+        ):
             # `env -S "$X uvx …"`: the shell expands `$X` inside the double
             # quotes before `env` splits the string, and an empty
             # substitution vanishes, so the next word may still be the
             # command. Only a whole variable name vanishes (`$X-1` and `$$`
             # name programs that cannot run) and a single-quoted operand was
-            # never expanded at all.
+            # never expanded at all. A word that itself spells the pinned
+            # command with a glued expansion (`$Xuvx`, `uvx$X`) is an
+            # invocation, not a vanishing prefix.
+            return index + 1
+        if start == LITERAL_EXPANDED_WORD and token == "":
+            # `env -S` drops empty fields, so the next word is the command.
             return index + 1
         return None
     # A quoted word is never a keyword, wrapper, assignment or redirection.
@@ -530,6 +605,11 @@ def _try_inline_uv_invocation(
         index += 1
         run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
         return run_args, index
+    if _locale_uvx_word(line, token, start):
+        # `$"uvx"`: a translated spelling of the pinned command.
+        index += 1
+        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
+        return run_args, index
     if token.startswith(("$", "`")) and _glued_uvx_word(line, token, start):
         # `$X"uvx"`, "`true`uvx": the expansion can be empty, so the word
         # itself may run the pinned command. Treat it as the invocation and
@@ -537,9 +617,15 @@ def _try_inline_uv_invocation(
         word, begin = _word_span(line, token, start)
         end = begin + len(word)
         # Token spans carry the same one-character shift, so a token that
-        # straddles the word end is still inside it.
-        while index < len(tokens) and tokens[index][1] <= end:
+        # straddles the word end is still inside it. A synthetic word (an
+        # inserted `env -S` word, a negative offset) has no source position,
+        # so it is a single token: the words after it are the arguments.
+        if begin < 0:
             index += 1
+        else:
+            end = begin + len(word)
+            while index < len(tokens) and tokens[index][1] <= end:
+                index += 1
         run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
         return run_args, index
     if _suffix_uvx_word(line, token, start):
@@ -549,10 +635,12 @@ def _try_inline_uv_invocation(
         # lie inside the word source are stepped over first.
         word, begin = _word_span(line, token, start)
         end = begin + len(word)
-        # Token spans carry the same one-character shift, so a token that
-        # straddles the word end is still inside it.
-        while index < len(tokens) and tokens[index][1] <= end:
+        if begin < 0:
             index += 1
+        else:
+            end = begin + len(word)
+            while index < len(tokens) and tokens[index][1] <= end:
+                index += 1
         run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
         return run_args, index
     return None

@@ -54,7 +54,20 @@ _QUOTES = r"[\"']*"
 
 _GLUE = r"[\"'\\]*"
 
-_LEADING_RUN = rf"(?:\"?(?:{GLUED_EXPANSION})\"?)*"
+# Expansions removed with the shortest variable name, and the bare spelling
+# left behind: what a synthetic `env -S` word spells once every expansion is
+# empty.
+_SKELETON_EXPANSION = re.compile(r"\$[A-Za-z_]\w*?|\$[1-9@*!]|\$\{[^}]*\}|\$\([^()]*\)|`[^`]+`")
+# Escapes only: a literal quote left in the skeleton means the word spells
+# something quoted (`'uvx'`), which is not the pinned command.
+_SKELETON_UVX = re.compile(r"\A[\\]*u[\\]*v[\\]*x[\\]*\Z")
+
+# An empty quote pair is skippable before the first expansion; single
+# quotes around an expansion are literal and keep it non-vanishing.
+# A skippable prefix before the first expansion: empty quote pairs and
+# locale-quoted empty strings (`$''`), and a quoted expansion. Single
+# quotes around an expansion are literal and keep it non-vanishing.
+_LEADING_RUN = rf"(?:(?:\$[\"']{{2}}|[\"']{{2}})?(?:\"?(?:{GLUED_EXPANSION})\"?)?)*"
 
 _EXPANSION_RUN = rf"(?:{_QUOTES}(?:{GLUED_EXPANSION}){_QUOTES})*"
 
@@ -67,7 +80,15 @@ GLUED_UVX_WORD = re.compile(
     rf"\A\"?(?:{GLUED_EXPANSION}{_QUOTES})+{UVX_SPELLING}(?:(?:{GLUED_EXPANSION}){_QUOTES})*{_QUOTES}\Z"
 )
 
-SUFFIX_UVX_WORD = re.compile(rf"\A{UVX_SPELLING}(?:(?:{GLUED_EXPANSION}){_QUOTES})*{_QUOTES}\Z")
+# The pinned command itself, optionally quoted, with a vanishing expansion
+# glued after it: `uvx$X` is `uvx` when `X` is unset. At least one expansion
+# must follow the spelling, because a bare quoted spelling (`"uvx"`,
+# `'"uvx'`) is just the quoted pinned word and Bash either runs it plainly
+# (reported by the unquoted `uvx` clause) or runs something else. Quotes may
+# sit between and around the expansions.
+SUFFIX_UVX_WORD = re.compile(
+    rf"\A(?=[^$`]*[$`]){UVX_SPELLING}(?:(?:{GLUED_EXPANSION}){_QUOTES})*{_QUOTES}\Z"
+)
 
 EXPANDED_WORD = -1
 
@@ -124,7 +145,9 @@ def _word_span(line: str, token: str, start: int) -> tuple[str, int]:
     (an inserted `env -S` word, a negative offset) has no source position.
     """
     if start < 0:
-        return token
+        # A synthetic word (an inserted `env -S` word) has no source
+        # position; it stands for itself.
+        return token, start
     pos = _locate_token(line, token, start)
     while pos < len(line) and line[pos].isspace():
         pos += 1
@@ -174,13 +197,39 @@ def _bare_expansion_word(line: str, token: str, start: int) -> bool:
     return EXPANSION_WORD.match(_word_source(line, token, start)) is not None
 
 
+def _locale_uvx_word(line: str, token: str, start: int) -> bool:
+    """True for a locale-quoted spelling of `uvx`: `$"uvx"`.
+
+    A translated string is the command itself in a plain locale, so the
+    guard must treat it as the pinned invocation.
+    """
+    word = _word_source(line, token, start)
+    return (
+        word.startswith('$"') and word.endswith('"') and _SKELETON_UVX.match(word[2:-1]) is not None
+    )
+
+
 def _glued_uvx_word(line: str, token: str, start: int) -> bool:
     """True for a vanishing expansion glued to a literal `uvx`.
 
     `$X"uvx"`, "`true`uvx" and `${X}uvx` all run the pinned command when the
-    expansion is empty, so the word itself may be the pinned invocation.
+    expansion is empty, so the word itself may be the pinned invocation. A
+    synthetic word lost its quotes, so a name Bash terminated at a quote
+    reads as one name here: `env -S "$X""uvx"` arrives as `$Xuvx`, and the
+    word is `uvx` when the expansion is empty.
     """
-    return GLUED_UVX_WORD.match(_word_source(line, token, start)) is not None
+    if GLUED_UVX_WORD.match(_word_source(line, token, start)) is not None:
+        return True
+    # Only a shell-expanded word can lose its quotes; a literal one (a
+    # single-quoted `env -S` operand) keeps them and never vanishes. The
+    # quotes are gone from the value, so the name a quote terminated reads
+    # as one name: remove the expansions with the shortest name and require
+    # the literal skeleton to spell `uvx`, which is the word Bash runs when
+    # every expansion is empty (`$X""uvx` arrives as `$Xuvx`).
+    if start != EXPANDED_WORD:
+        return False
+    skeleton = _SKELETON_EXPANSION.sub("", token)
+    return _SKELETON_UVX.match(skeleton) is not None
 
 
 def _suffix_uvx_word(line: str, token: str, start: int) -> bool:

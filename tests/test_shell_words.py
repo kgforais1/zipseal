@@ -108,6 +108,27 @@ def test_special_parameters_do_not_vanish_into_a_command() -> None:
     assert _guard._inline_ci_tool_uvx_pins("$# uvx zizmor==1.2.3") == []
 
 
+def test_substitutions_glued_into_the_invocation_are_skipped() -> None:
+    # A substitution that expands to nothing removes its word, wherever it
+    # sits: as the word itself, inside an argument, or glued into one.
+    assert _guard._inline_ci_tool_uvx_pins("uvx $(true) zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("uvx `true` zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("uvx a$(true) zizmor==1.2.3") == ["zizmor"]
+
+
+def test_quoted_spellings_with_vanishing_parts_are_the_pinned_command() -> None:
+    # Empty quote pairs, locale-quoted empties and mid-word substitutions all
+    # vanish, leaving the pinned spelling as the command.
+    assert _guard._inline_ci_tool_uvx_pins("uvx`true` zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("echo ok;$''u\"v\"x zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env u'v'x`true` zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S u"v"x"`true`" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('time $"uvx" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('if \'\'"$*"u"v"x zizmor==1.2.3; then true; fi') == [
+        "zizmor"
+    ]
+
+
 def test_escaped_dollar_and_dangling_backslash_do_not_vanish() -> None:
     # A backslash before `$` escapes the dollar, and a word cannot end with a
     # single backslash (it would escape the next character), so neither word
@@ -148,6 +169,28 @@ def test_repeated_expansions_and_interleaved_quotes_glue_the_pinned_word() -> No
     assert _guard._inline_ci_tool_uvx_pins("u'v'x$X zizmor==1.2.3") == ["zizmor"]
     assert _guard._inline_ci_tool_uvx_pins("$X\\uvx zizmor==1.2.3") == ["zizmor"]
     assert _guard._inline_ci_tool_uvx_pins("uvx$X$Y zizmor==1.2.3") == ["zizmor"]
+
+
+def test_env_split_synthetic_glued_word_is_the_pinned_command() -> None:
+    # The quotes in the operand terminate the variable name in Bash, so a
+    # word that arrives as one name is the pinned command when empty.
+    assert _guard._inline_ci_tool_uvx_pins('env -S "$X""uvx" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S ""$X""uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S ""uvx${X:-} zizmor==1.2.3"') == ["zizmor"]
+    # `env -S` drops empty fields, so an empty word is a vanishing word.
+    assert _guard._inline_ci_tool_uvx_pins("env -S '\"\" uvx zizmor==1.2.3'") == ["zizmor"]
+
+
+def test_vanishing_substitution_words_do_not_end_the_invocation() -> None:
+    # An unquoted substitution that expands to nothing removes its word, so
+    # the words after it are still the pinned command's arguments.
+    assert _guard._inline_ci_tool_uvx_pins("uvx $(true) zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("uvx $(echo) zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('"uvx" $(true) zizmor==1.2.3') == ["zizmor"]
+    # A quoted spelling with no expansion is not a glued pinned word: Bash
+    # runs the literal quoted word, which is not the pinned command.
+    assert _guard._inline_ci_tool_uvx_pins("echo ok;'\"uvx' zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins('echo ok;""uvx" zizmor==1.2.3') == []
 
 
 def test_uvx_glued_to_a_trailing_vanishing_expansion_is_reported() -> None:
