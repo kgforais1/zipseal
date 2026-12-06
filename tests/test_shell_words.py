@@ -214,6 +214,11 @@ def test_double_dash_after_a_vanished_glued_operand_ends_env_options() -> None:
     assert _guard._inline_ci_tool_uvx_pins("env -S'' -- uvx zizmor==1.2.3") == ["zizmor"]
     assert _guard._inline_ci_tool_uvx_pins('env -S"$X" -- uvx zizmor==1.2.3') == ["zizmor"]
     assert _guard._inline_ci_tool_uvx_pins("env -S$(true) -- uvx zizmor==1.2.3") == ["zizmor"]
+    # The word before `--` can vanish even when it is not the `-S` operand.
+    assert _guard._inline_ci_tool_uvx_pins('env -S "$X" -- uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S $X -- uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S $(true) -- uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S"$X -- uvx zizmor==1.2.3"') == ["zizmor"]
     assert _guard._inline_ci_tool_uvx_pins("env -S -- uvx zizmor==1.2.3") == ["zizmor"]
     assert _guard._inline_ci_tool_uvx_pins("env -S'-- uvx zizmor==1.2.3'") == ["zizmor"]
     # After end-of-options, another option-looking word is the command Bash

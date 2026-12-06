@@ -319,6 +319,9 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   marking the utility. Shell-only `exec`, `builtin` and keywords no longer
   expose a later pin, while the real `command`, `env` and `time` executables
   still do. Confirmed against real Bash.
+- Review follow-up: an expanded empty `env -S` word no longer ends wrapper
+  parsing before a later `--`; variables and empty substitutions in spaced or
+  glued operands now expose the pinned command exactly as real Bash does.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

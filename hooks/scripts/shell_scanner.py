@@ -326,6 +326,12 @@ def _split_shell_words(value: str) -> list[str]:
         return value.split()
 
 
+def _expanded_word_vanishes(line: str, token: str, start: int) -> bool:
+    if start != EXPANDED_WORD or not VANISHING_WORD.match(token):
+        return False
+    return not _glued_uvx_word(line, token, start) and not _suffix_uvx_word(line, token, start)
+
+
 def _env_operand_single_quoted(line: str, option: str, operand_start: int) -> bool:
     r"""True when the `env -S` operand was never expanded by the shell.
 
@@ -513,8 +519,7 @@ def _skip_wrapper_options(
         option, option_start, _option_end = tokens[index]
         if _token_expanded(option_start):
             if wrapper == "env" and option == "--":
-                # The split operand ended env's options; the next word is the
-                # command, not another env option or assignment to consume.
+                # A split -- ends env's options; the next word is the utility.
                 command_index = index + 1
                 while command_index < len(tokens) and ASSIGNMENT.match(tokens[command_index][0]):
                     command_index += 1
@@ -523,6 +528,9 @@ def _skip_wrapper_options(
                     if command not in ("command", "env", "time"):
                         tokens[command_index] = (command, ENV_COMMAND_WORD, end)
                 return command_index
+            if _expanded_word_vanishes(line, option, option_start):
+                index += 1
+                continue
             break
         if _unquoted_command_separator(option, line, option_start):
             break
@@ -571,13 +579,7 @@ def _consume_command_prefix(
             return index + 1
         if token.startswith("-") and "=" in token:
             return index + 1
-        if (
-            start == EXPANDED_WORD
-            and token.startswith(("$", "`"))
-            and VANISHING_WORD.match(token)
-            and not _glued_uvx_word(line, token, start)
-            and not _suffix_uvx_word(line, token, start)
-        ):
+        if _expanded_word_vanishes(line, token, start):
             # `env -S "$X uvx …"`: the shell expands `$X` inside the double
             # quotes before `env` splits the string, and an empty
             # substitution vanishes, so the next word may still be the
