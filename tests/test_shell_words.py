@@ -266,6 +266,19 @@ def test_split_double_dash_does_not_mark_shell_syntax_as_the_utility() -> None:
     assert _guard._inline_ci_tool_uvx_pins('env -S "--" builtin -- uvx zizmor==1.2.3') == []
 
 
+def test_real_utilities_inside_a_split_operand_keep_the_command_position() -> None:
+    # These utilities are real executables, not shell syntax in env's argv.
+    for utility in ("time", "env", "command"):
+        assert _guard._inline_ci_tool_uvx_pins(f'env -S "{utility} uvx zizmor==1.2.3"') == [
+            "zizmor"
+        ]
+    assert _guard._inline_ci_tool_uvx_pins('env -S "-- time uvx zizmor==1.2.3"') == ["zizmor"]
+    # Shell-only builtins and keywords are just missing executables to env.
+    assert _guard._inline_ci_tool_uvx_pins('env -S "exec uvx zizmor==1.2.3"') == []
+    assert _guard._inline_ci_tool_uvx_pins('env -S "builtin uvx zizmor==1.2.3"') == []
+    assert _guard._inline_ci_tool_uvx_pins('env -S "if uvx zizmor==1.2.3"') == []
+
+
 def test_escaped_dollar_and_dangling_backslash_do_not_vanish() -> None:
     # A backslash before `$` escapes the dollar, and a word cannot end with a
     # single backslash (it would escape the next character), so neither word

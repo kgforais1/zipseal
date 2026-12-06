@@ -331,6 +331,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   their shell meaning. The word predicates move into `shell_words.py` to stay
   under the scanner file-size cap. Confirmed against real Bash. 176 scanner
   tests.
+- Review follow-up: `time`, nested `env` and `command` inside an `env -S`
+  argument vector retain the command position, including after a split `--`;
+  shell-only builtins and keywords remain silent. Confirmed against real
+  Bash. 177 scanner tests.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

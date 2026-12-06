@@ -568,6 +568,10 @@ def _consume_command_prefix(
     if _token_expanded(start):
         if start == ENV_COMMAND_WORD:
             return None
+        if token in ("time",):
+            return index + 1
+        if token in ("command", "env"):
+            return _skip_wrapper_options(tokens, line, index + 1, wrapper=token)
         # An expanded `env -S` word is an argument vector entry, not shell
         # syntax. `env` still reads its own options and assignments before the
         # utility, so skip those to reach the command word.
@@ -580,14 +584,9 @@ def _consume_command_prefix(
         if token.startswith("-") and "=" in token:
             return index + 1
         if _expanded_word_vanishes(line, token, start):
-            # `env -S "$X uvx …"`: the shell expands `$X` inside the double
-            # quotes before `env` splits the string, and an empty
-            # substitution vanishes, so the next word may still be the
-            # command. Only a whole variable name vanishes (`$X-1` and `$$`
-            # name programs that cannot run) and a single-quoted operand was
-            # never expanded at all. A word that itself spells the pinned
-            # command with a glued expansion (`$Xuvx`, `uvx$X`) is an
-            # invocation, not a vanishing prefix.
+            # An empty expansion vanishes after shell expansion, leaving the
+            # next word as the command. Glued suffixes and pinned spellings
+            # are not prefixes; literal single-quoted operands never expand.
             return index + 1
         if start == LITERAL_EXPANDED_WORD and token == "":
             # `env -S` drops empty fields, so the next word is the command.
