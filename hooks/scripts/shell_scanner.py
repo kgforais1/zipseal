@@ -333,13 +333,13 @@ def _env_operand_single_quoted(line: str, option: str, operand_start: int) -> bo
     at = operand_start
     while at < len(line) and line[at].isspace():
         at += 1
-    if line[at] == "'":
+    if line[at : at + 1] == "'":
         # Single quotes never expand, but only when the quoted section is a
         # word of its own: an empty pair followed by more text (`''$X …`)
         # quotes nothing, and the words after it still expand.
         close = line.find("'", at + 1)
         return close != -1 and line[close + 1 : close + 2] in ("", " ", "\t", "\n")
-    if line[at] == '"':
+    if line[at : at + 1] == '"':
         # An escaped dollar inside double quotes is literal too.
         return line[at + 1 : at + 2] == "\\"
     return False
@@ -392,6 +392,13 @@ def _env_split_words(
     if option.startswith("-S") and len(option) > 2:
         operand_start = _locate_token(line, option, tokens[index][1]) + 2
         literal = _env_operand_single_quoted(line, option, operand_start)
+        words = _split_shell_words(option[2:])
+        if not literal and len(words) == 1 and VANISHING_WORD.match(words[0]):
+            # The glued operand vanished, so Bash leaves a bare `-S` and the
+            # operand is the next word: `env -S"$X" 'uvx zizmor==1.2.3'`
+            # runs the pinned command.
+            if index + 1 < len(tokens):
+                return _split_shell_words(tokens[index + 1][0]), index + 2, True
         return _split_shell_words(option[2:]), index + 1, not literal
     return None
 

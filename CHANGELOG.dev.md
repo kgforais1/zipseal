@@ -294,7 +294,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   at a quote reads short), empty pairs vanish, and a trailing escape is no
   longer accepted in the bare spelling (a trailing backslash can never end
   a word). Every fuzz seed now reports every invocation Bash runs.
-  169 `test_check_pins` cases.
+  171 `test_check_pins` cases.
+- Review follow-up: a glued `-S` operand that vanishes leaves a bare `-S`
+  in Bash's argv, so the next word is the operand and `env -S"$X" 'uvx
+  zizmor==1.2.3'` runs the pinned command — the scanner now reads it that
+  way. A trailing `-S`/`--split-string=` option with no operand no longer
+  indexes past the end of the line.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

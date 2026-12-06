@@ -158,6 +158,22 @@ def test_empty_quote_pair_prefix_does_not_make_the_operand_literal() -> None:
     assert _guard._inline_ci_tool_uvx_pins("env -S '$X' -u HOME uvx zizmor==1.2.3") == []
 
 
+def test_vanished_glued_operand_makes_the_next_word_the_operand() -> None:
+    # When the glued `-S` operand vanishes, Bash leaves a bare `-S` and the
+    # next word is the operand, which env splits into the pinned command.
+    assert _guard._inline_ci_tool_uvx_pins("env -S\"$X\" 'uvx zizmor==1.2.3'") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S"$X" "uvx zizmor==1.2.3"') == ["zizmor"]
+    # A standalone quoted command with a space inside is one word, and Bash
+    # cannot run it, so the guard stays silent.
+    assert _guard._inline_ci_tool_uvx_pins("'uvx zizmor==1.2.3'") == []
+
+
+def test_option_at_end_of_line_does_not_crash() -> None:
+    # A trailing option with no operand indexes nothing past the line.
+    assert _guard._inline_ci_tool_uvx_pins("- run: env --split-string=") == []
+    assert _guard._inline_ci_tool_uvx_pins("- run: env -S") == []
+
+
 def test_escaped_dollar_and_dangling_backslash_do_not_vanish() -> None:
     # A backslash before `$` escapes the dollar, and a word cannot end with a
     # single backslash (it would escape the next character), so neither word
