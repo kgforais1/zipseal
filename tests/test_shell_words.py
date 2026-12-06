@@ -279,6 +279,17 @@ def test_real_utilities_inside_a_split_operand_keep_the_command_position() -> No
     assert _guard._inline_ci_tool_uvx_pins('env -S "if uvx zizmor==1.2.3"') == []
 
 
+def test_redirection_between_a_vanished_operand_and_the_next_operand() -> None:
+    # Redirections are shell syntax, not argv: env reads the next remaining
+    # word as the `-S` operand, and the pinned utility follows it.
+    for redirection in (">/dev/null", "2>&1", "< /dev/null"):
+        script = f"env -S$(true) {redirection} -- uvx zizmor==1.2.3"
+        assert _guard._inline_ci_tool_uvx_pins(script) == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S$(true) > /dev/null uvx zizmor==1.2.3") == [
+        "zizmor"
+    ]
+
+
 def test_escaped_dollar_and_dangling_backslash_do_not_vanish() -> None:
     # A backslash before `$` escapes the dollar, and a word cannot end with a
     # single backslash (it would escape the next character), so neither word

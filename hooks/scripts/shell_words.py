@@ -315,6 +315,22 @@ def _plain_utility_word(line: str, token: str, start: int) -> bool:
     )
 
 
+def _operand_after_redirections(tokens: list[tuple[str, int, int]], line: str, index: int) -> int:
+    """Return the next argv word after any interspersed redirections."""
+    while index < len(tokens):
+        token, start, _end = tokens[index]
+        if IO_NUMBER.match(token) and index + 1 < len(tokens):
+            following = tokens[index + 1]
+            pos = _locate_token(line, token, start)
+            if line[pos + len(token) :].startswith(following[0]):
+                index += 1
+                token, start, _end = tokens[index]
+        if not _unquoted_redirection(token, line, start):
+            break
+        index += 2
+    return index
+
+
 def _skip_quoted_text(line: str, start: int, quote: str) -> int:
     """Return the offset after the closing quote of a quoted run."""
     index = start

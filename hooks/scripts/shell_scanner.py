@@ -29,6 +29,7 @@ from shell_words import (
     _expanded_word_vanishes,
     _glued_uvx_word,
     _locate_token,
+    _operand_after_redirections,
     _plain_utility_word,
     _skip_quoted_text,
     _suffix_uvx_word,
@@ -435,19 +436,19 @@ def _env_split_words(
         literal = _env_operand_single_quoted(line, option, operand_start)
         raw = raw[prefix_len:]
         last = _operand_last_token(tokens, index, line)
-        # An unquoted command substitution is split into several tokens; read
-        # its complete source instead of the first token's trailing `$`.
+        # Read a fragmented command substitution as one complete source word.
         words = [raw] if last != index else _split_shell_words(option[2:])
+        operand_index = _operand_after_redirections(tokens, line, last + 1)
         if (
             not literal
             and len(words) == 1
             and VANISHING_WORD.match(words[0])
             and GLUED_ONE_EXPANSION.match(raw)
-            and last + 1 < len(tokens)
-            and tokens[last + 1][0] not in SHELL_OPERATORS
-            and not IO_NUMBER.match(tokens[last + 1][0])
+            and operand_index < len(tokens)
+            and tokens[operand_index][0] not in SHELL_OPERATORS
+            and not IO_NUMBER.match(tokens[operand_index][0])
         ):
-            return _split_shell_words(tokens[last + 1][0]), last + 2, True
+            return _split_shell_words(tokens[operand_index][0]), operand_index + 1, True
         return _split_shell_words(option[2:]), index + 1, not literal
     return None
 
