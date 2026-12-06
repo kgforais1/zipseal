@@ -245,6 +245,27 @@ def test_double_dash_after_a_vanished_glued_operand_ends_env_options() -> None:
     assert _guard._inline_ci_tool_uvx_pins("env -S'' -- env uvx zizmor==1.2.3") == ["zizmor"]
 
 
+def test_split_double_dash_does_not_mark_shell_syntax_as_the_utility() -> None:
+    # After `--`, shell separators, redirections and expansions still have
+    # their shell meaning; only a plain word is env's utility.
+    for separator in (";", "&&", "|"):
+        assert _guard._inline_ci_tool_uvx_pins(f'env -S "--" {separator} uvx zizmor==1.2.3') == [
+            "zizmor"
+        ]
+    for redirection in ("> /dev/null", "2>&1", "< /dev/null"):
+        assert _guard._inline_ci_tool_uvx_pins(f'env -S "--" {redirection} uvx zizmor==1.2.3') == [
+            "zizmor"
+        ]
+    assert _guard._inline_ci_tool_uvx_pins('env -S "--" $X uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S "--" "$X"uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S "--" ${X:-} uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S "--" FOO=1 ; uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S$(true) -- ; uvx zizmor==1.2.3") == ["zizmor"]
+    # Shell-only utilities still cannot expose a later pin.
+    assert _guard._inline_ci_tool_uvx_pins('env -S "--" exec -- uvx zizmor==1.2.3') == []
+    assert _guard._inline_ci_tool_uvx_pins('env -S "--" builtin -- uvx zizmor==1.2.3') == []
+
+
 def test_escaped_dollar_and_dangling_backslash_do_not_vanish() -> None:
     # A backslash before `$` escapes the dollar, and a word cannot end with a
     # single backslash (it would escape the next character), so neither word

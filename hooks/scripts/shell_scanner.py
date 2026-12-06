@@ -26,8 +26,10 @@ from shell_words import (
     VANISHING_WORD,
     _bare_expansion_word,
     _bare_uvx_source,
+    _expanded_word_vanishes,
     _glued_uvx_word,
     _locate_token,
+    _plain_utility_word,
     _skip_quoted_text,
     _suffix_uvx_word,
     _token_backslash_leading,
@@ -326,12 +328,6 @@ def _split_shell_words(value: str) -> list[str]:
         return value.split()
 
 
-def _expanded_word_vanishes(line: str, token: str, start: int) -> bool:
-    if start != EXPANDED_WORD or not VANISHING_WORD.match(token):
-        return False
-    return not _glued_uvx_word(line, token, start) and not _suffix_uvx_word(line, token, start)
-
-
 def _env_operand_single_quoted(line: str, option: str, operand_start: int) -> bool:
     r"""True when the `env -S` operand was never expanded by the shell.
 
@@ -524,8 +520,12 @@ def _skip_wrapper_options(
                 while command_index < len(tokens) and ASSIGNMENT.match(tokens[command_index][0]):
                     command_index += 1
                 if command_index < len(tokens):
-                    command, _start, end = tokens[command_index]
-                    if command not in ("command", "env", "time"):
+                    command, command_start, end = tokens[command_index]
+                    if _plain_utility_word(line, command, command_start) and command not in (
+                        "command",
+                        "env",
+                        "time",
+                    ):
                         tokens[command_index] = (command, ENV_COMMAND_WORD, end)
                 return command_index
             if _expanded_word_vanishes(line, option, option_start):

@@ -292,11 +292,27 @@ def _suffix_uvx_word(line: str, token: str, start: int) -> bool:
     return SUFFIX_UVX_WORD.match(_word_source(line, token, start)) is not None
 
 
+def _expanded_word_vanishes(line: str, token: str, start: int) -> bool:
+    if start != EXPANDED_WORD or not VANISHING_WORD.match(token):
+        return False
+    return not _glued_uvx_word(line, token, start) and not _suffix_uvx_word(line, token, start)
+
+
 def _unquoted_redirection(token: str, line: str, start: int) -> bool:
     if _token_expanded(start) or token not in SHELL_REDIRECTIONS:
         return False
     pos = _locate_token(line, token, start)
     return not _token_quoted(line, pos) and not _token_backslash_leading(line, pos)
+
+
+def _plain_utility_word(line: str, token: str, start: int) -> bool:
+    """True for a plain utility, not shell syntax or a vanishing word."""
+    return (
+        not token.startswith(("$", "`"))
+        and not IO_NUMBER.match(token)
+        and not _unquoted_command_separator(token, line, start)
+        and not _unquoted_redirection(token, line, start)
+    )
 
 
 def _skip_quoted_text(line: str, start: int, quote: str) -> int:

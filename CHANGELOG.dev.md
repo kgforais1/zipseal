@@ -326,6 +326,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   (`env -S$( true ) -- …` and `env -S$(true ) -- …`) stay inside the
   expansion instead of being split as env operand whitespace. Confirmed
   against real Bash.
+- Review follow-up: after a split `--`, only a plain word is marked as env's
+  utility; separators, redirections, IO numbers and vanishing words retain
+  their shell meaning. The word predicates move into `shell_words.py` to stay
+  under the scanner file-size cap. Confirmed against real Bash. 176 scanner
+  tests.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
