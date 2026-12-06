@@ -299,7 +299,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   in Bash's argv, so the next word is the operand and `env -S"$X" 'uvx
   zizmor==1.2.3'` runs the pinned command — the scanner now reads it that
   way. A trailing `-S`/`--split-string=` option with no operand no longer
-  indexes past the end of the line.
+  indexes past the end of the line. 173 `test_check_pins` cases.
+- Review follow-up: the next-word fallback is bounded to a real vanishing
+  operand — the next token must not be a separator, redirection or IO
+  number (`env -S"$X" ; uvx zizmor==1.2.3` reports again), and the glued
+  source must be exactly one quoted expansion, so literal text glued after
+  it (`env -S"$X"foo …`) takes no fallback. Confirmed against real Bash.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

@@ -174,6 +174,25 @@ def test_option_at_end_of_line_does_not_crash() -> None:
     assert _guard._inline_ci_tool_uvx_pins("- run: env -S") == []
 
 
+def test_vanished_glued_operand_still_lets_the_command_run() -> None:
+    # Bash runs the pinned command whether a separator, redirection or the
+    # bare `-S` follows, and env errors out on its missing operand.
+    assert _guard._inline_ci_tool_uvx_pins('env -S"$X" ; uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S"$X" | uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S"$X" >/dev/null uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S$X ; uvx zizmor==1.2.3") == ["zizmor"]
+
+
+def test_glued_operand_that_is_not_one_vanishing_word_takes_no_fallback() -> None:
+    # A glued operand with literal text or more than one word is the operand
+    # itself: the words after it do not vanish or split.
+    assert _guard._inline_ci_tool_uvx_pins("env -S\"$X\"foo 'uvx zizmor==1.2.3'") == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S'$X'x zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins('env -S"$X""$Y"x zizmor==1.2.3') == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S\\$X zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S'$X' uvx zizmor==1.2.3") == []
+
+
 def test_escaped_dollar_and_dangling_backslash_do_not_vanish() -> None:
     # A backslash before `$` escapes the dollar, and a word cannot end with a
     # single backslash (it would escape the next character), so neither word

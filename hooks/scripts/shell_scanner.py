@@ -22,6 +22,7 @@ from shell_words import (
     PUNCTUATION_CHARS,
     SHELL_OPERATORS,
     SHELL_OPERATORS_BY_LENGTH,
+    STRICT_EXPANSION,
     VANISHING_WORD,
     _bare_expansion_word,
     _bare_uvx_source,
@@ -345,6 +346,9 @@ def _env_operand_single_quoted(line: str, option: str, operand_start: int) -> bo
     return False
 
 
+GLUED_ONE_EXPANSION = re.compile(rf"\A(?:\"\"|'')*\"?(?:{STRICT_EXPANSION})+\"?(?:\"\"|'')*\Z")
+
+
 def _env_split_words(
     option: str,
     tokens: list[tuple[str, int, int]],
@@ -393,12 +397,17 @@ def _env_split_words(
         operand_start = _locate_token(line, option, tokens[index][1]) + 2
         literal = _env_operand_single_quoted(line, option, operand_start)
         words = _split_shell_words(option[2:])
-        if not literal and len(words) == 1 and VANISHING_WORD.match(words[0]):
-            # The glued operand vanished, so Bash leaves a bare `-S` and the
-            # operand is the next word: `env -S"$X" 'uvx zizmor==1.2.3'`
-            # runs the pinned command.
-            if index + 1 < len(tokens):
-                return _split_shell_words(tokens[index + 1][0]), index + 2, True
+        raw = _word_source(line, option, tokens[index][1])[2:]
+        if (
+            not literal
+            and len(words) == 1
+            and VANISHING_WORD.match(words[0])
+            and GLUED_ONE_EXPANSION.match(raw)
+            and index + 1 < len(tokens)
+            and tokens[index + 1][0] not in SHELL_OPERATORS
+            and not IO_NUMBER.match(tokens[index + 1][0])
+        ):
+            return _split_shell_words(tokens[index + 1][0]), index + 2, True
         return _split_shell_words(option[2:]), index + 1, not literal
     return None
 
