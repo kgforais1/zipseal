@@ -339,6 +339,9 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   its real operand are skipped as shell syntax, so `env -S$(true) >/dev/null
   -- uvx …` and IO-number variants report. Confirmed against real Bash. 178
   scanner tests.
+- Review follow-up: the external wrappers `timeout 5 uvx …` and `nohup uvx
+  …` retain the pinned command position. Confirmed against real Bash. 180
+  scanner tests.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

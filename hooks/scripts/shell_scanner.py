@@ -67,7 +67,7 @@ SHELL_KEYWORDS = frozenset(
     }
 )
 
-SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin"})
+SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin", "nohup"})
 
 ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C", "-P"})
 
@@ -593,10 +593,8 @@ def _consume_command_prefix(
             # `env -S` drops empty fields, so the next word is the command.
             return index + 1
         return None
-    # A quoted word is never a keyword, wrapper, assignment or redirection.
-    # The record may sit one character late, so check the located position.
-    # A double-quoted bare expansion (`"$X"`) still may vanish, so it is not
-    # treated as an ordinary quoted command word.
+    # Quoted words are not shell prefixes, except a double-quoted expansion
+    # that may vanish. Locate the token before checking its source quote.
     if _token_quoted(line, _locate_token(line, token, start)) and not (
         _word_source(line, token, start).startswith('"')
         and _bare_expansion_word(line, token, start)
@@ -604,6 +602,8 @@ def _consume_command_prefix(
         return None
     if token in SHELL_KEYWORDS:
         return index + 1
+    if token.lower() in ("timeout",):
+        return index + 2
     if token.lower() in SHELL_COMMAND_WRAPPERS:
         return _skip_wrapper_options(tokens, line, index + 1, wrapper=token.lower())
     if ASSIGNMENT.match(token):

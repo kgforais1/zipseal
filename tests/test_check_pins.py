@@ -262,6 +262,16 @@ WORKFLOW_CASES = [
         True,
     ),
     (
+        "timeout duration still runs uvx",
+        _run_step("timeout 5 uvx pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
+        "nohup still runs uvx",
+        _run_step("nohup uvx pre-commit==4.7.0 run --all-files"),
+        True,
+    ),
+    (
         "extras spelling still pins tool",
         _run_step("uvx pip-audit[audit]==2.10.1 -r req.txt"),
         True,
