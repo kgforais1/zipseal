@@ -709,6 +709,35 @@ def test_heredoc_dash_with_a_spaced_delimiter_keeps_a_later_pin_reported() -> No
     assert _guard._inline_ci_tool_uvx_pins("2<<- EOF uvx zizmor==1.2.3") == ["zizmor"]
 
 
+def test_heredoc_dash_with_an_empty_quoted_delimiter_keeps_a_later_pin_reported() -> None:
+    # An empty quoted delimiter merges with the dash into one `-` token whose
+    # source continues with a quote; consuming a further word would eat the
+    # command that Bash runs.
+    assert _guard._inline_ci_tool_uvx_pins('<<-"" uvx zizmor==1.2.3') == ["zizmor"]
+    # And the quoted word after it stays a command word that runs nothing.
+    assert _guard._inline_ci_tool_uvx_pins('<<-"" ">" uvx zizmor==1.2.3') == []
+
+
+def test_empty_token_after_an_io_number_does_not_crash() -> None:
+    # shlex can emit an empty word; the IO-number check must not crash on it.
+    assert _guard._inline_ci_tool_uvx_pins('2 "" uvx zizmor==1.2.3') == []
+
+
+def test_braces_are_arguments_to_a_running_command() -> None:
+    # A brace is an ordinary word mid-command: Bash still runs the pin.
+    assert _guard._inline_ci_tool_uvx_pins("uvx } zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("uvx { zizmor==1.2.3") == ["zizmor"]
+    # A real separator still ends the invocation.
+    assert _guard._inline_ci_tool_uvx_pins("uvx zizmor==1; }") == ["zizmor"]
+
+
+def test_variable_command_word_keeps_the_next_word_a_command() -> None:
+    # An unset variable vanishes at run time, so the word after it may still
+    # be the command; reporting it is the conservative direction.
+    assert _guard._inline_ci_tool_uvx_pins("$X uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("${X} uvx zizmor==1.2.3") == ["zizmor"]
+
+
 def test_io_number_never_prefixes_an_ampersand_redirection() -> None:
     # Bash reads `2&>f` as the command word `2` with an `&>` redirect, so
     # nothing after it runs and the guard stays silent.

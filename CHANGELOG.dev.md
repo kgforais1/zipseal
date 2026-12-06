@@ -194,6 +194,14 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   quoting checks, the dash is consumed as part of the operator, and a
   leading IO number is restricted to redirections starting with `<` or `>`
   (`2&>f uvx …` is no longer reported). 136 `test_check_pins` cases.
+- Review follow-up: a differential fuzz against real Bash caught two bugs in
+  the dash fix and two older misses. An empty quoted delimiter (`<<-"" uvx
+  …`) merges with the dash into one token, so the dash is only consumed when
+  the source after it separates; an empty word after an IO number no longer
+  crashes the hook; a brace is an ordinary argument word (`uvx } zizmor==1
+  …`); and a variable command word (`$X uvx …`, unset `X` vanishes at run
+  time) keeps the command position open. The check-pins hook now also runs
+  when `shell_scanner.py` itself changes. 140 `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

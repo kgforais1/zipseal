@@ -371,7 +371,12 @@ def _collect_inline_tool_run_arguments(
     collected: list[str] = []
     while index < len(tokens):
         argument, argument_start, _argument_end = tokens[index]
-        if _unquoted_command_separator(argument, line, argument_start):
+        # A brace is an ordinary argument word to a running command (`uvx }
+        # zizmor==1` still runs the pin); only real separators end it.
+        if _unquoted_command_separator(argument, line, argument_start) and argument not in (
+            "{",
+            "}",
+        ):
             break
         if _unquoted_redirection(argument, line, argument_start):
             index += 1
@@ -457,7 +462,7 @@ def _consume_command_prefix(
         # only redirections starting with < or >, never `&>`.
         pos = next((i for i in range(start, len(line)) if not line[i].isspace()), start)
         glued = not line.startswith(token, pos) or line[pos + len(token) :].startswith(nxt[0])
-        if glued and not _token_backslash_leading(line, pos) and nxt[0][0] in "<>":
+        if glued and not _token_backslash_leading(line, pos) and nxt[0][:1] in ("<", ">"):
             index += 1
             token, start, _end = tokens[index]
     if _unquoted_redirection(token, line, start):
@@ -466,15 +471,27 @@ def _consume_command_prefix(
             # `<<-` with a spaced delimiter tokenizes as `<<` plus a lone
             # `-`: the dash belongs to the operator, and the word after it is
             # the heredoc delimiter. (`<<-EOF` already merges dash and
-            # delimiter into one token, which the plain skip handles.)
+            # delimiter into one token, which the plain skip handles.) When
+            # the delimiter was quoted empty (`<<-""`), shlex merges it with
+            # the dash into one `-` token whose source continues with a
+            # quote; consuming a further word would eat the command, so the
+            # dash is only consumed when the source after it separates.
+            dash_pos = _locate_token(line, token, start)
+            after_dash = line[dash_pos + 3 : dash_pos + 4]
             if (
                 token == HEREDOC_DASH_OPERATOR
                 and tokens[index][0] == "-"
-                and line.startswith("<<-", _locate_token(line, token, start))
+                and line.startswith("<<-", dash_pos)
+                and (not after_dash or after_dash.isspace() or after_dash in SHELL_OPERATORS)
             ):
                 index += 1
             index += 1
         return index
+    if token.startswith("$"):
+        # An unset variable vanishes at run time, so the word after it may
+        # still be the command (`$X uvx …` with X unset). Keep the command
+        # position open: the report is conservative, never a miss.
+        return index + 1
     return None
 
 
