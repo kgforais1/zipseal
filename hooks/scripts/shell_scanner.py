@@ -60,24 +60,26 @@ COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
 # A Bash IO number such as the `2` of `2>&1`. Bash reads only ASCII digits.
 IO_NUMBER = re.compile(r"\A[0-9]+\Z")
-# A word that is exactly one expansion, optionally double-quoted: `$X`, `$?`,
-# `"$X"`, a backtick substitution. Double quotes expand, so the word may
-# vanish at run time; a glued suffix (`$X-1`, `$X""`, a backtick word plus
-# `x`) is a different word that Bash fails to run.
-EXPANSION_WORD = re.compile(
-    r"\A\"?(\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9]|\$[@*]|`[^`]*`)\"?\Z"
-)
 # An expansion that can vanish: a variable, a positional parameter `$1`-`$9`,
 # `$@` or `$*`, `${X}` with an optional empty default, or a backtick
 # substitution. `$?`, `$#`, `$0`, `$$` and `${#X}` never vanish: they expand
-# to a number or a program name, so a word that glues to them cannot run.
-VANISHING_EXPANSION = r"\$[A-Za-z_]\w*|\$[1-9]|\$[@*]|\$\{[A-Za-z_]\w*:?-?\}|`[^`]+`"
+# to a number or a program name, so a word that glues to them cannot run, and
+# a quoted default keeps a word that survives.
+VANISHING_EXPANSION = r"\$[A-Za-z_]\w*|\$[1-9]|\$[@*]|\$\{(?!#)[^}\"']*\}|`[^`]+`"
+VANISHING_WORD = re.compile(rf"\A(?:{VANISHING_EXPANSION})\Z")
+# A word that is exactly one expansion, optionally double-quoted. Double
+# quotes expand, so the word may vanish at run time; a glued suffix
+# (`$X-1`, `$X""`) is a different word that Bash fails to run.
+EXPANSION_WORD = re.compile(rf"\A\"?(?:{VANISHING_EXPANSION})\"?\Z")
 # A vanishing expansion glued to a literal `uvx`: `$X"uvx"`, "`true`uvx". The
 # expansion can be empty, so the word itself may run the pinned command.
-GLUED_UVX_WORD = re.compile(rf"\A({VANISHING_EXPANSION})[\"']*uvx[\"']*\Z")
-# The pinned command itself with a vanishing expansion glued after it:
-# `uvx$X` is `uvx` when `X` is unset.
-SUFFIX_UVX_WORD = re.compile(rf"\Auvx({VANISHING_EXPANSION})?[\"']*\Z")
+GLUED_UVX_WORD = re.compile(rf"\A\"?(?:{VANISHING_EXPANSION})[\"']*uvx[\"']*\Z")
+# The pinned command itself, optionally quoted, with a vanishing expansion
+# glued after it: `uvx$X` is `uvx` when `X` is unset. The expansion may
+# repeat and quotes may sit between and around the parts.
+SUFFIX_UVX_WORD = re.compile(
+    rf"\A[\"']?uvx[\"']?(?:[\"']?(?:{VANISHING_EXPANSION})[\"']?)*[\"']*\Z"
+)
 # Source offset of a word that came from an expanded `env -S` operand. Such a
 # word is an argument vector entry, not shell syntax.
 EXPANDED_WORD = -1
@@ -359,12 +361,15 @@ def _word_source(line: str, token: str, start: int) -> str:
     ):
         begin -= 1
     end = begin
-    while (
-        end < len(line)
-        and not line[end].isspace()
-        and (line[end] not in SHELL_OPERATORS or line[end] in "{}")
-    ):
-        end += 1
+    while end < len(line):
+        if line[end] in "'\"":
+            # A quoted run is part of one word, even when it holds an
+            # operator character: advance past the closing quote.
+            end = _skip_quoted_text(line, end + 1, line[end])
+        elif line[end].isspace() or (line[end] in SHELL_OPERATORS and line[end] not in "{}"):
+            break
+        else:
+            end += 1
     return line[begin:end]
 
 
@@ -467,11 +472,11 @@ def _env_split_words(
         return _split_shell_words(tokens[index + 1][0]), index + 2, not literal
     if option.startswith("--split-string="):
         operand_start = _locate_token(line, option, tokens[index][1]) + len("--split-string=")
-        literal = line[operand_start : operand_start + 1] == "'"
+        literal = _env_operand_single_quoted(line, option, operand_start)
         return _split_shell_words(option.split("=", 1)[1]), index + 1, not literal
     if option.startswith("-S") and len(option) > 2:
         operand_start = _locate_token(line, option, tokens[index][1]) + 2
-        literal = line[operand_start : operand_start + 1] == "'"
+        literal = _env_operand_single_quoted(line, option, operand_start)
         return _split_shell_words(option[2:]), index + 1, not literal
     return None
 
@@ -557,7 +562,7 @@ def _consume_command_prefix(
             return index + 1
         if token.startswith("-") and "=" in token:
             return index + 1
-        if start == EXPANDED_WORD and token.startswith(("$", "`")) and EXPANSION_WORD.match(token):
+        if start == EXPANDED_WORD and token.startswith(("$", "`")) and VANISHING_WORD.match(token):
             # `env -S "$X uvx …"`: the shell expands `$X` inside the double
             # quotes before `env` splits the string, and an empty
             # substitution vanishes, so the next word may still be the

@@ -243,6 +243,18 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   variable, a positional parameter `$1`-`$9`, `$@`/`$*`, `${X}` with an empty
   default, or a backtick substitution still vanish, so those glued words are
   still reported. 157 `test_check_pins` cases.
+- Review follow-up: every word rule now shares `VANISHING_EXPANSION`. A
+  double-quoted variable glued to the pinned word (`echo ok;"$X"uvx …`),
+  repeated expansions (`uvx$X$Y …`), quotes between and around the parts
+  (`uvx"$X"`, `"uvx$X"`) and a single-quoted prefix (`'uvx'"$@" …`) are
+  reported, while `${#X}`, `${X:-""}` (a quoted default keeps a word) and
+  `$0` stay silent, in the standalone rule, the glued rule, the suffix rule
+  and the `env -S` gate alike. The word scan skips quoted runs, so a quoted
+  operator inside the word no longer splits it, and the glued
+  `env --split-string=`/`-S` spellings detect an escaped dollar. The
+  round-8 claims that an escaped space before `#` hides a comment and that a
+  `{` comment opener is misread were verified INVALID against real Bash.
+  160 `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

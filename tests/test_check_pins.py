@@ -861,6 +861,33 @@ def test_env_operand_quote_detection_skips_extra_spacing_and_escapes() -> None:
 def test_uvx_glued_to_a_trailing_vanishing_expansion_is_reported() -> None:
     # `uvx$X` with an unset X is the pinned command itself.
     assert _guard._inline_ci_tool_uvx_pins("uvx$X zizmor==1.2.3") == ["zizmor"]
+    # The same bounds cover the `env -S` split words: `${#X}` and `$0` expand
+    # to a length and a program name, so nothing after them runs.
+    assert _guard._inline_ci_tool_uvx_pins('env -S "${#X} uvx zizmor==1.2.3"') == []
+    assert _guard._inline_ci_tool_uvx_pins('env -S "$0 uvx zizmor==1.2.3"') == []
+
+
+def test_glued_vanishing_forms_survive_quotes_and_repeats() -> None:
+    # A double-quoted variable glued to `uvx` may vanish, an expansion may
+    # repeat, and quotes may sit between and around the parts.
+    assert _guard._inline_ci_tool_uvx_pins('echo ok;"$X"uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('uvx"$X" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('"uvx$X" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("uvx$X$Y zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("'uvx'\"$@\" zizmor==1.2.3") == ["zizmor"]
+
+
+def test_quoted_operators_inside_a_word_end_it_correctly() -> None:
+    # A quoted semicolon stays inside the word, so `uvx${X}";"` is one word
+    # naming a command that does not exist.
+    assert _guard._inline_ci_tool_uvx_pins('uvx${X}";" zizmor==1.2.3') == []
+
+
+def test_env_split_glued_forms_detect_escaped_dollars() -> None:
+    # An escaped dollar inside double quotes is literal: env runs a program
+    # named `$X` in both glued spellings.
+    assert _guard._inline_ci_tool_uvx_pins('env -S"\\$X uvx zizmor==1.2.3"') == []
+    assert _guard._inline_ci_tool_uvx_pins('env --split-string="\\$X uvx zizmor==1.2.3"') == []
 
 
 def test_non_vanishing_expansions_do_not_glue_into_the_pinned_word() -> None:
