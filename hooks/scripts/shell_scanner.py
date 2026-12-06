@@ -60,12 +60,20 @@ COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
 # A Bash IO number such as the `2` of `2>&1`. Bash reads only ASCII digits.
 IO_NUMBER = re.compile(r"\A[0-9]+\Z")
-# A word that is exactly one variable reference. A glued suffix (`$X-1`,
-# `$X""`) expands to a different word that Bash fails to run.
-VARIABLE_WORD = re.compile(r"\A\$[A-Za-z0-9_?@*#]*\Z")
+# A word that is exactly one expansion, optionally double-quoted: `$X`, `$?`,
+# `"$X"`, a backtick substitution. Double quotes expand, so the word may
+# vanish at run time; a glued suffix (`$X-1`, `$X""`, a backtick word plus
+# `x`) is a different word that Bash fails to run.
+EXPANSION_WORD = re.compile(r"\A\"?(\$\{[A-Za-z0-9_?@*#]*\}|\$[A-Za-z0-9_?@*#]+|`[^`]*`)\"?\Z")
+# A vanishing expansion glued to a literal `uvx`: `$X"uvx"`, "`true`uvx". The
+# expansion can be empty, so the word itself may run the pinned command.
+GLUED_UVX_WORD = re.compile(r"\A(\$[A-Za-z0-9_?@*#{}]+|`[^`]+`)[\"']*uvx[\"']*\Z")
 # Source offset of a word that came from an expanded `env -S` operand. Such a
 # word is an argument vector entry, not shell syntax.
 EXPANDED_WORD = -1
+# Source offset of a word from a single-quoted `env -S` operand: the shell
+# never expanded it, so it is an ordinary literal word.
+LITERAL_EXPANDED_WORD = -2
 # `<<-` with a spaced delimiter: the dash token that belongs to the operator.
 HEREDOC_DASH_OPERATOR = "<<"
 
@@ -231,6 +239,10 @@ def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
     """
     lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    # Real comments are blanked by `_sanitize_shell_comments` first, which
+    # knows a `#` only starts a comment at a word start: shlex would also
+    # drop the rest of the line after a word-internal `#` (`echo $#`).
+    lexer.commenters = ""
     tokens: list[tuple[str, int, int]] = []
     try:
         while True:
@@ -313,17 +325,44 @@ def _locate_token(line: str, token: str, start: int) -> int:
     return start
 
 
-def _bare_variable_word(line: str, token: str, start: int) -> bool:
-    """True for a word that is exactly a variable reference: `$X`, `$1`, `$?`.
+def _word_source(line: str, token: str, start: int) -> str:
+    """Return the word's source text: from its located start to the next
+    whitespace or operator.
 
-    A glued suffix (`$X-1`, `$X""`) forms a different word whose expansion
-    Bash fails to run, so it must not keep a command position open.
+    Braces are word characters here (`${X}` is one variable word). Recorded
+    offsets shift by one when the previous token ended without whitespace,
+    because `shlex` consumed that character as its lookahead.
     """
     pos = _locate_token(line, token, start)
     end = pos
-    while end < len(line) and not line[end].isspace() and line[end] not in SHELL_OPERATORS:
+    while (
+        end < len(line)
+        and not line[end].isspace()
+        and (line[end] not in SHELL_OPERATORS or line[end] in "{}")
+    ):
         end += 1
-    return VARIABLE_WORD.match(line[pos:end]) is not None
+    return line[pos:end]
+
+
+def _bare_expansion_word(line: str, token: str, start: int) -> bool:
+    """True for a word that is exactly one expansion, optionally double-quoted.
+
+    Double quotes expand, so `"$X"` may vanish at run time (an unset `X`
+    leaves an empty word that cannot run, but `X=env` runs the next word
+    through env). A glued suffix (`$X-1`, `$X""`, a backtick word plus `x`)
+    forms a different word that Bash fails to run. Single quotes and an
+    escaped dollar never expand.
+    """
+    return EXPANSION_WORD.match(_word_source(line, token, start)) is not None
+
+
+def _glued_uvx_word(line: str, token: str, start: int) -> bool:
+    """True for a vanishing expansion glued to a literal `uvx`.
+
+    `$X"uvx"`, "`true`uvx" and `${X}uvx` all run the pinned command when the
+    expansion is empty, so the word itself may be the pinned invocation.
+    """
+    return GLUED_UVX_WORD.match(_word_source(line, token, start)) is not None
 
 
 def _unquoted_redirection(token: str, line: str, start: int) -> bool:
@@ -358,12 +397,25 @@ def _split_shell_words(value: str) -> list[str]:
         return value.split()
 
 
+def _env_operand_single_quoted(line: str, option: str, operand_start: int) -> bool:
+    """True when the `env -S` operand was single-quoted in the source.
+
+    A single-quoted operand was never expanded by the shell, so its words
+    are literal text (`env -S '$X uvx …'` runs a program named `$X`).
+    """
+    at = line[operand_start : operand_start + 1]
+    before = line[operand_start - 1 : operand_start]
+    return "'" in (at, before)
+
+
 def _env_split_words(
     option: str,
     tokens: list[tuple[str, int, int]],
     index: int,
-) -> tuple[list[str], int] | None:
-    """Return the words `env -S` expands to and the index after the option.
+    line: str,
+) -> tuple[list[str], int, bool] | None:
+    """Return the words `env -S` expands to, the index after the option, and
+    whether the shell expanded the operand before `env` split it.
 
     `env -S` splits its operand on whitespace into the command and its
     arguments.
@@ -371,11 +423,17 @@ def _env_split_words(
     if option in ("-S", "--split-string"):
         if index + 1 >= len(tokens):
             return None
-        return _split_shell_words(tokens[index + 1][0]), index + 2
+        operand_start = tokens[index + 1][1]
+        literal = _env_operand_single_quoted(line, option, operand_start)
+        return _split_shell_words(tokens[index + 1][0]), index + 2, not literal
     if option.startswith("--split-string="):
-        return _split_shell_words(option.split("=", 1)[1]), index + 1
+        operand_start = _locate_token(line, option, tokens[index][1]) + len("--split-string=")
+        literal = line[operand_start : operand_start + 1] == "'"
+        return _split_shell_words(option.split("=", 1)[1]), index + 1, not literal
     if option.startswith("-S") and len(option) > 2:
-        return _split_shell_words(option[2:]), index + 1
+        operand_start = _locate_token(line, option, tokens[index][1]) + 2
+        literal = line[operand_start : operand_start + 1] == "'"
+        return _split_shell_words(option[2:]), index + 1, not literal
     return None
 
 
@@ -420,14 +478,16 @@ def _skip_wrapper_options(
         if not _wrapper_leading_token(option):
             break
         if wrapper == "env":
-            split = _env_split_words(option, tokens, index)
+            split = _env_split_words(option, tokens, index, line)
             if split is not None:
-                words, next_index = split
+                words, next_index, expandable = split
                 # The split words become the command, so they take the place of
                 # the option and its operand in the token stream. They are an
                 # argument vector: `env` runs them, the shell never parses
-                # them, so they carry no source offset.
-                tokens[index:next_index] = [(word, EXPANDED_WORD, EXPANDED_WORD) for word in words]
+                # them, so they carry no source offset. A single-quoted
+                # operand was never expanded, so its words stay literal.
+                offset = EXPANDED_WORD if expandable else LITERAL_EXPANDED_WORD
+                tokens[index:next_index] = [(word, offset, offset) for word in words]
                 continue
         operands = _wrapper_flag_operand_count(wrapper, option)
         index += 1
@@ -458,15 +518,23 @@ def _consume_command_prefix(
             return index + 1
         if token.startswith("-") and "=" in token:
             return index + 1
-        if token.startswith("$"):
-            # `env -S "$X uvx …"`: the shell expands `$X` inside the quotes
-            # before `env` splits the string, so the next word may still be
-            # the command.
+        if start == EXPANDED_WORD and token.startswith(("$", "`")) and EXPANSION_WORD.match(token):
+            # `env -S "$X uvx …"`: the shell expands `$X` inside the double
+            # quotes before `env` splits the string, and an empty
+            # substitution vanishes, so the next word may still be the
+            # command. Only a whole variable name vanishes (`$X-1` and `$$`
+            # name programs that cannot run) and a single-quoted operand was
+            # never expanded at all.
             return index + 1
         return None
     # A quoted word is never a keyword, wrapper, assignment or redirection.
     # The record may sit one character late, so check the located position.
-    if _token_quoted(line, _locate_token(line, token, start)):
+    # A double-quoted bare expansion (`"$X"`) still may vanish, so it is not
+    # treated as an ordinary quoted command word.
+    if _token_quoted(line, _locate_token(line, token, start)) and not (
+        _word_source(line, token, start).startswith('"')
+        and _bare_expansion_word(line, token, start)
+    ):
         return None
     if token in SHELL_KEYWORDS:
         return index + 1
@@ -508,11 +576,12 @@ def _consume_command_prefix(
                 index += 1
             index += 1
         return index
-    if token.startswith("`") or (token.startswith("$") and _bare_variable_word(line, token, start)):
+    if token.startswith(("$", "`")) and _bare_expansion_word(line, token, start):
         # An unset variable or an empty command substitution vanishes at run
         # time (`$X uvx …`, `&grave;true&grave; uvx …`), so the word after it
-        # may still be the command. A glued suffix (`$X-1`, `$X""`) is a
-        # different word that Bash fails to run. The report is conservative.
+        # may still be the command. A glued suffix (`$X-1`, `$X""`, a
+        # backtick word plus `x`) is a different word that Bash fails to
+        # run. The report is conservative.
         return index + 1
     return None
 
@@ -527,18 +596,27 @@ def _try_inline_uv_invocation(
     if not expect_command:
         return None
     token, start, _end = tokens[index]
-    # A quoted executable name (`"uvx" …`) is still a real invocation; `uv tool run` stays unquoted.
+    # A quoted executable name still executes (`"uv" tool run …`), so a
+    # quote never hides this invocation.
     if (
         token.lower() == "uv"
-        and not _token_quoted(line, start)
         and index + 2 < len(tokens)
         and tokens[index + 1][0].lower() == "tool"
         and tokens[index + 2][0].lower() == "run"
     ):
+        # A quoted `uv` still executes (`"uv" tool run …`), so quoting does
+        # not hide this invocation.
         index += 3
         run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
         return run_args, index
     if token.lower() == "uvx":
+        index += 1
+        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
+        return run_args, index
+    if token.startswith(("$", "`")) and _glued_uvx_word(line, token, start):
+        # `$X"uvx"`, "`true`uvx": the expansion can be empty, so the word
+        # itself may run the pinned command. Treat it as the invocation and
+        # collect the words after it.
         index += 1
         run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
         return run_args, index

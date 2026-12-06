@@ -212,6 +212,19 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   needs run-time expansion, and redirect targets the scanner cannot resolve
   (`2> $X`, `2>*(glob)`, `1<2`) are reported conservatively. 144
   `test_check_pins` cases.
+- Review follow-up: the variable and substitution rules are bounded to whole
+  words, because `$X-1`, `$$` and a backtick word glued to more text name
+  programs that cannot run. A single-quoted `env -S` operand was never
+  expanded by the shell and stays literal. A vanishing expansion glued to a
+  literal command name (`$X"uvx" zizmor==1.2.3` and its backtick and braced
+  forms) may itself run the pinned command and is reported. A double-quoted
+  variable runs the next word through env when `X=env`, so it is reported
+  conservatively, while a single-quoted or escaped dollar stays silent. A
+  quoted `uv` still executes, so `"uv" tool run zizmor==1.2.3` is reported.
+  A word-internal `#` no longer ends the scan: `echo $#;uvx zizmor==1.2.3`
+  runs the pinned command. The remaining limits need run-time values:
+  assigned command words like `X=uvx; $X …` and glued quoted commands other
+  than `uvx`. 150 `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
