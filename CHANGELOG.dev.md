@@ -284,6 +284,17 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   and `$"uvx"`, `$''u"v"x`, `` uvx`true` `` and mid-word substitutions
   spell the pinned command. The 4025-case real-Bash corpus now reports every
   invocation Bash runs. 167 `test_check_pins` cases.
+- Review follow-up: locale-quoted (`$"uvx" …`) and ANSI-C-quoted
+  (`$'uvx' …`) spellings, double-quoted expansions glued to more text
+  (`$Y$"uvx" …`, `"$@"$1 uvx …`), mid-word substitutions in quoted
+  spellings (`$"u"v"x"'' …`) and expansions glued to a quoted operand word
+  (`env -S ""$X"u"v"x$Yu …`) are now classified. The word source resolves
+  the locale and ANSI-C wrappers to plain double quotes, the synthetic
+  skeleton tries both name lengths per expansion (a name Bash terminated
+  at a quote reads short), empty pairs vanish, and a trailing escape is no
+  longer accepted in the bare spelling (a trailing backslash can never end
+  a word). Eight of nine fuzz seeds now report every invocation Bash runs.
+  168 `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

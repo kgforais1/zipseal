@@ -24,8 +24,8 @@ from shell_words import (
     SHELL_OPERATORS_BY_LENGTH,
     VANISHING_WORD,
     _bare_expansion_word,
+    _bare_uvx_source,
     _glued_uvx_word,
-    _locale_uvx_word,
     _locate_token,
     _skip_quoted_text,
     _suffix_uvx_word,
@@ -605,8 +605,9 @@ def _try_inline_uv_invocation(
         index += 1
         run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
         return run_args, index
-    if _locale_uvx_word(line, token, start):
-        # `$"uvx"`: a translated spelling of the pinned command.
+    if _bare_uvx_source(line, token, start):
+        # A spelling Bash resolves to the pinned command: `uvx`, `$"uvx"`,
+        # `$'uvx'`, `"uvx"$''`.
         index += 1
         run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
         return run_args, index

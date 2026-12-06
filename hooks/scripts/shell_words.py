@@ -48,7 +48,7 @@ GLUED_EXPANSION = (
 
 VANISHING_WORD = re.compile(rf"\A(?:{STRICT_EXPANSION})+\Z")
 
-EXPANSION_WORD = re.compile(rf"\A\"?(?:{STRICT_EXPANSION})+\"?\Z")
+EXPANSION_WORD = re.compile(rf"\A(?:\"(?:{STRICT_EXPANSION})\"|(?:{STRICT_EXPANSION}))+\Z")
 
 _QUOTES = r"[\"']*"
 
@@ -57,10 +57,28 @@ _GLUE = r"[\"'\\]*"
 # Expansions removed with the shortest variable name, and the bare spelling
 # left behind: what a synthetic `env -S` word spells once every expansion is
 # empty.
-_SKELETON_EXPANSION = re.compile(r"\$[A-Za-z_]\w*?|\$[1-9@*!]|\$\{[^}]*\}|\$\([^()]*\)|`[^`]+`")
+# An expansion as it arrives in a synthetic word's value. Each one can also
+# end early, because a name Bash terminated at a quote reads as one name
+# here: `$X""uvx` arrives as `$Xuvx`, and the word is `uvx` when the
+# expansion is empty, so both name lengths are tried.
+_SKELETON_NAME = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*")
+_EXPANSION_IN_VALUE = re.compile(
+    r"\$[A-Za-z_][A-Za-z0-9_]*|\$[1-9@*!]|\$\{[^}]*\}|\$\([^()]*\)|`[^`]+`"
+)
+_EXPANSION_LIMIT = 64
 # Escapes only: a literal quote left in the skeleton means the word spells
 # something quoted (`'uvx'`), which is not the pinned command.
-_SKELETON_UVX = re.compile(r"\A[\\]*u[\\]*v[\\]*x[\\]*\Z")
+_SKELETON_UVX = re.compile(r"\A[\\]*u[\\]*v[\\]*x\Z")
+# A locale-quoted (`$"…"`) or ANSI-C-quoted (`$'…'`) section: its content is
+# a plain string the shell produced, so the wrapper resolves to a plain
+# double-quoted section before the word is matched. The quotes stay: they
+# terminate a variable name (`$Y$"uvx"` is `$Y` plus `uvx`), which the
+# wrapper letters would otherwise run into.
+_ANSI_OR_LOCALE_QUOTED = re.compile(r"\$(['\"])([^'\"]*)\1")
+_ANSI_OR_LOCALE_QUOTED_SUB = r'"\2"'
+_DOUBLE_QUOTED = re.compile(r'"([^"]*)"')
+# Empty quote pairs vanish from a word; non-empty single quotes are literal.
+_EMPTY_QUOTES = re.compile(r"''|\"\"")
 
 # An empty quote pair is skippable before the first expansion; single
 # quotes around an expansion are literal and keep it non-vanishing.
@@ -177,7 +195,21 @@ def _word_span(line: str, token: str, start: int) -> tuple[str, int]:
             break
         else:
             end += 1
-    return line[begin:end], begin
+    word = _ANSI_OR_LOCALE_QUOTED.sub(_ANSI_OR_LOCALE_QUOTED_SUB, line[begin:end])
+    return word, begin
+
+
+def _bare_uvx_source(line: str, token: str, start: int) -> bool:
+    """True when the word spells the pinned command once Bash resolves it.
+
+    A locale-quoted or ANSI-C-quoted section and double quotes resolve to
+    plain text; escapes glue the letters; single quotes are literal text and
+    keep the word something else (`'"uvx'` is not the pinned command).
+    """
+    word = _word_source(line, token, start)
+    word = _EMPTY_QUOTES.sub("", word)
+    word = _DOUBLE_QUOTED.sub(r"\1", word)
+    return _SKELETON_UVX.match(word) is not None
 
 
 def _word_source(line: str, token: str, start: int) -> str:
@@ -197,16 +229,35 @@ def _bare_expansion_word(line: str, token: str, start: int) -> bool:
     return EXPANSION_WORD.match(_word_source(line, token, start)) is not None
 
 
-def _locale_uvx_word(line: str, token: str, start: int) -> bool:
-    """True for a locale-quoted spelling of `uvx`: `$"uvx"`.
+def _skeleton_candidates(token: str) -> list[str]:
+    """Return every spelling of the word once the expansions are empty.
 
-    A translated string is the command itself in a plain locale, so the
-    guard must treat it as the pinned invocation.
+    Each plain-name expansion may end anywhere inside its name, because a
+    name Bash terminated at a quote reads as one name here, so both lengths
+    are tried. Other expansions and literals keep their boundaries.
     """
-    word = _word_source(line, token, start)
-    return (
-        word.startswith('$"') and word.endswith('"') and _SKELETON_UVX.match(word[2:-1]) is not None
-    )
+    if not token:
+        return [token]
+    spans = []
+    for span in _EXPANSION_IN_VALUE.finditer(token):
+        if _SKELETON_NAME.fullmatch(span.group()):
+            spans.append([span.group()[: size + 2] for size in range(len(span.group()) - 1)])
+        else:
+            spans.append([span.group()])
+    combos = 1
+    for options in spans:
+        combos *= len(options)
+    if not spans or combos > _EXPANSION_LIMIT:
+        return [token]
+    from itertools import product
+
+    results = []
+    for combo in product(*spans):
+        text = token
+        for piece in combo:
+            text = text.replace(piece, "", 1)
+        results.append(text)
+    return results
 
 
 def _glued_uvx_word(line: str, token: str, start: int) -> bool:
@@ -228,8 +279,9 @@ def _glued_uvx_word(line: str, token: str, start: int) -> bool:
     # every expansion is empty (`$X""uvx` arrives as `$Xuvx`).
     if start != EXPANDED_WORD:
         return False
-    skeleton = _SKELETON_EXPANSION.sub("", token)
-    return _SKELETON_UVX.match(skeleton) is not None
+    return any(
+        _SKELETON_UVX.match(candidate) is not None for candidate in _skeleton_candidates(token)
+    )
 
 
 def _suffix_uvx_word(line: str, token: str, start: int) -> bool:

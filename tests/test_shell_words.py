@@ -129,6 +129,24 @@ def test_quoted_spellings_with_vanishing_parts_are_the_pinned_command() -> None:
     ]
 
 
+def test_locale_ansi_c_and_quoted_expansion_spellings_are_the_command() -> None:
+    # A locale-quoted or ANSI-C-quoted section, double quotes and empty
+    # pairs all resolve away, leaving the pinned command.
+    assert _guard._inline_ci_tool_uvx_pins("$'uvx' zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("\"uvx\"$'' zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("${X}$'uvx' zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('$Y$"uvx" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('$"uvx"$X zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('if $"u"v"x" zizmor==1.2.3; then true; fi') == ["zizmor"]
+    # A word of quoted expansions vanishes as a whole, with or without more
+    # expansions around it.
+    assert _guard._inline_ci_tool_uvx_pins('"$@"$1 uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('"$@"$X uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('$X$Y"$@" uvx zizmor==1.2.3') == ["zizmor"]
+    # A quoted expansion nested in a quoted operand still spells it.
+    assert _guard._inline_ci_tool_uvx_pins('env -S ""$X"u"v"x$Yu zizmor==1.2.3') == ["zizmor"]
+
+
 def test_escaped_dollar_and_dangling_backslash_do_not_vanish() -> None:
     # A backslash before `$` escapes the dollar, and a word cannot end with a
     # single backslash (it would escape the next character), so neither word
