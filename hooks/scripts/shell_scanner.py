@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Decide what a workflow `run:` block really executes.
+"""Scan a workflow `run:` block the way Bash reads it.
 
-This is the shell-scanning half of the pin guard (`check_pins.py`): it joins
-continuations, skips comments and here-document bodies, tokenizes the way
-`shlex` plus Bash read a line, and returns the argument segments of every
-`uvx` / `uv tool run` invocation that sits at a command position. It is a
-heuristic and fails closed on constructs it cannot parse. The pin policy
-rules live in `check_pins.py`.
+This is the scanning half of the pin guard (`check_pins.py`): it joins
+continuations, blanks comments, skips here-document bodies, tokenizes the
+line and reports the argument segments of every `uvx` / `uv tool run`
+invocation that sits at a command position. The word rules (token offsets,
+quoting, vanishing expansions) live in `shell_words.py`.
 """
 
 from __future__ import annotations
@@ -15,20 +14,31 @@ import re
 import shlex
 from typing import NamedTuple
 
-# A shell comment begins at an unquoted `#` that starts a word: at the start
-# of a command or after whitespace or a command separator. `$#` and a URL
-# fragment inside a word are not comments.
+from shell_words import (
+    ASSIGNMENT,
+    EXPANDED_WORD,
+    IO_NUMBER,
+    LITERAL_EXPANDED_WORD,
+    PUNCTUATION_CHARS,
+    SHELL_OPERATORS,
+    SHELL_OPERATORS_BY_LENGTH,
+    VANISHING_WORD,
+    _bare_expansion_word,
+    _glued_uvx_word,
+    _locate_token,
+    _skip_quoted_text,
+    _suffix_uvx_word,
+    _token_backslash_leading,
+    _token_expanded,
+    _token_quoted,
+    _unquoted_command_separator,
+    _unquoted_redirection,
+    _word_source,
+    _word_span,
+)
+
 COMMENT_WORD_END = " \t\r\n;()<>|&"
 
-SHELL_COMMAND_SEPARATORS = frozenset(
-    {";", ";;", ";&", ";;&", "&", "|", "||", "|&", "&&", "(", ")", "{", "}"}
-)
-SHELL_REDIRECTIONS = frozenset({"<", ">", "<<", ">>", "<<<", "&>", "&>>", "<&", ">&", "<>", ">|"})
-SHELL_OPERATORS = SHELL_COMMAND_SEPARATORS | SHELL_REDIRECTIONS
-# The punctuation `shlex` groups into one token, and the operators Bash reads
-# inside such a run, longest first so `));` splits into `)`, `)`, `;`.
-PUNCTUATION_CHARS = "();<>|&"
-SHELL_OPERATORS_BY_LENGTH = tuple(sorted(SHELL_OPERATORS, key=len, reverse=True))
 SHELL_KEYWORDS = frozenset(
     {
         "if",
@@ -51,45 +61,15 @@ SHELL_KEYWORDS = frozenset(
         "fi",
     }
 )
+
 SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin"})
-# `env` flags and how many operands each takes. `-S` is not listed: it splits
-# its operand into command words instead of consuming it.
+
 ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C", "-P"})
+
 ENV_WRAPPER_FLAGS_NO_OPERAND = frozenset({"-i", "-0", "-v", "--ignore-environment", "--null"})
+
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
-ASSIGNMENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=")
-# A Bash IO number such as the `2` of `2>&1`. Bash reads only ASCII digits.
-IO_NUMBER = re.compile(r"\A[0-9]+\Z")
-# An expansion that can vanish: a variable, a positional parameter `$1`-`$9`,
-# `$@` or `$*`, `${X}` with an optional empty default, or a backtick
-# substitution. `$?`, `$#`, `$0`, `$$` and `${#X}` never vanish: they expand
-# to a number or a program name, so a word that glues to them cannot run, and
-# a quoted default keeps a word that survives.
-VANISHING_EXPANSION = r"\$[A-Za-z_]\w*|\$[1-9]|\$[@*]|\$\{(?!#)[^}\"']*\}|`[^`]+`"
-VANISHING_WORD = re.compile(rf"\A(?:{VANISHING_EXPANSION})\Z")
-# A word that is expansions and adjacent quotes only: the word may vanish at
-# run time when every expansion is empty. A glued suffix (`$X-1`, `$X""`) is
-# a different word that Bash fails to run.
-EXPANSION_WORD = re.compile(rf"\A\"?(?:{VANISHING_EXPANSION})+\"?\Z")
-# `uvx` spelled with quotes or escapes between the letters: `u'v'x` is one
-# word spelling `uvx`, and `$X\uvx` glues an escaped letter onto it.
-UVX_SPELLING = r"[\"'\\]*u[\"'\\]*v[\"'\\]*x[\"'\\]*"
-# A vanishing expansion glued to a literal `uvx`: `$X"uvx"`, "`true`uvx". The
-# expansion can be empty, so the word itself may run the pinned command.
-GLUED_UVX_WORD = re.compile(rf"\A\"?(?:{VANISHING_EXPANSION})+{UVX_SPELLING}\Z")
-# The pinned command itself, optionally quoted, with a vanishing expansion
-# glued after it: `uvx$X` is `uvx` when `X` is unset. The expansion may
-# repeat and quotes or escapes may sit between and around the parts.
-SUFFIX_UVX_WORD = re.compile(
-    rf"\A{UVX_SPELLING}(?:[\"'\\]?(?:{VANISHING_EXPANSION})[\"'\\]?)*[\"'\\]*\Z"
-)
-# Source offset of a word that came from an expanded `env -S` operand. Such a
-# word is an argument vector entry, not shell syntax.
-EXPANDED_WORD = -1
-# Source offset of a word from a single-quoted `env -S` operand: the shell
-# never expanded it, so it is an ordinary literal word.
-LITERAL_EXPANDED_WORD = -2
-# `<<-` with a spaced delimiter: the dash token that belongs to the operator.
+
 HEREDOC_DASH_OPERATOR = "<<"
 
 
@@ -275,11 +255,6 @@ def _tokenize_shell(text: str) -> list[tuple[str, int, int]]:
     return tokens
 
 
-def _token_expanded(start: int) -> bool:
-    """True when a token came from an expanded `env -S` operand."""
-    return start < 0
-
-
 def _is_punctuation_run(token: str, text: str, start: int) -> bool:
     """True when a token is an unquoted, unescaped run of punctuation.
 
@@ -305,111 +280,6 @@ def _split_operator_run(token: str, start: int) -> list[tuple[str, int, int]]:
             parts.append((token[offset], start + offset, start + offset + 1))
             offset += 1
     return parts
-
-
-def _token_quoted(line: str, start: int) -> bool:
-    if _token_expanded(start):
-        return False
-    return start < len(line) and line[start] in "'\""
-
-
-def _token_backslash_leading(line: str, start: int) -> bool:
-    # POSIX shlex emits `\";\"` and `\\;` as literal operator tokens, not separators.
-    if _token_expanded(start):
-        return False
-    return start < len(line) and line[start] == "\\"
-
-
-def _unquoted_command_separator(token: str, line: str, start: int) -> bool:
-    if _token_expanded(start) or token not in SHELL_COMMAND_SEPARATORS:
-        return False
-    pos = _locate_token(line, token, start)
-    return not _token_quoted(line, pos) and not _token_backslash_leading(line, pos)
-
-
-def _locate_token(line: str, token: str, start: int) -> int:
-    """Return the source position of the token: recorded, or one earlier.
-
-    Recorded offsets shift by one when the previous token ended without
-    whitespace, because `shlex` consumed that character as its lookahead.
-    """
-    if line.startswith(token, start):
-        return start
-    if start > 0 and line.startswith(token, start - 1):
-        return start - 1
-    return start
-
-
-def _word_source(line: str, token: str, start: int) -> str:
-    """Return the word's source text around its located position.
-
-    Recorded offsets shift by one when the previous token ended without
-    whitespace, because `shlex` consumed that character as its lookahead, and
-    a leading space is skipped inside the record, so the word is widened
-    both ways from the located position: whitespace is skipped forward, then
-    the walk continues back over word characters to the word's start. Braces
-    are word characters here (`${X}` is one variable word). A synthetic word
-    (an inserted `env -S` word, a negative offset) has no source position.
-    """
-    if start < 0:
-        return token
-    pos = _locate_token(line, token, start)
-    while pos < len(line) and line[pos].isspace():
-        pos += 1
-    begin = pos
-    while (
-        begin > 0
-        and not line[begin - 1].isspace()
-        and (line[begin - 1] not in SHELL_OPERATORS or line[begin - 1] in "{}")
-    ):
-        begin -= 1
-    end = begin
-    while end < len(line):
-        if line[end] in "'\"":
-            # A quoted run is part of one word, even when it holds an
-            # operator character: advance past the closing quote.
-            end = _skip_quoted_text(line, end + 1, line[end])
-        elif line[end].isspace() or (line[end] in SHELL_OPERATORS and line[end] not in "{}"):
-            break
-        else:
-            end += 1
-    return line[begin:end]
-
-
-def _bare_expansion_word(line: str, token: str, start: int) -> bool:
-    """True for a word that is exactly one expansion, optionally double-quoted.
-
-    Double quotes expand, so `"$X"` may vanish at run time (an unset `X`
-    leaves an empty word that cannot run, but `X=env` runs the next word
-    through env). A glued suffix (`$X-1`, `$X""`, a backtick word plus `x`)
-    forms a different word that Bash fails to run. Single quotes and an
-    escaped dollar never expand.
-    """
-    return EXPANSION_WORD.match(_word_source(line, token, start)) is not None
-
-
-def _glued_uvx_word(line: str, token: str, start: int) -> bool:
-    """True for a vanishing expansion glued to a literal `uvx`.
-
-    `$X"uvx"`, "`true`uvx" and `${X}uvx` all run the pinned command when the
-    expansion is empty, so the word itself may be the pinned invocation.
-    """
-    return GLUED_UVX_WORD.match(_word_source(line, token, start)) is not None
-
-
-def _suffix_uvx_word(line: str, token: str, start: int) -> bool:
-    """True for `uvx` with a vanishing expansion glued after it.
-
-    `uvx$X` is `uvx` when `X` is unset, so the pinned command itself runs.
-    """
-    return SUFFIX_UVX_WORD.match(_word_source(line, token, start)) is not None
-
-
-def _unquoted_redirection(token: str, line: str, start: int) -> bool:
-    if _token_expanded(start) or token not in SHELL_REDIRECTIONS:
-        return False
-    pos = _locate_token(line, token, start)
-    return not _token_quoted(line, pos) and not _token_backslash_leading(line, pos)
 
 
 def _wrapper_leading_token(token: str) -> bool:
@@ -663,14 +533,26 @@ def _try_inline_uv_invocation(
     if token.startswith(("$", "`")) and _glued_uvx_word(line, token, start):
         # `$X"uvx"`, "`true`uvx": the expansion can be empty, so the word
         # itself may run the pinned command. Treat it as the invocation and
-        # collect the words after it.
-        index += 1
+        # collect the words after the whole word.
+        word, begin = _word_span(line, token, start)
+        end = begin + len(word)
+        # Token spans carry the same one-character shift, so a token that
+        # straddles the word end is still inside it.
+        while index < len(tokens) and tokens[index][1] <= end:
+            index += 1
         run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
         return run_args, index
-    if token[:3].lower() == "uvx" and _suffix_uvx_word(line, token, start):
-        # `uvx$X`: the pinned command itself with a vanishing expansion glued
-        # after it. Same conservative treatment.
-        index += 1
+    if _suffix_uvx_word(line, token, start):
+        # `uvx$X`, "uvx$(true)": the pinned command itself with a vanishing
+        # expansion glued after it, so the word is the invocation. A command
+        # substitution inside it splits the token stream, so the tokens that
+        # lie inside the word source are stepped over first.
+        word, begin = _word_span(line, token, start)
+        end = begin + len(word)
+        # Token spans carry the same one-character shift, so a token that
+        # straddles the word end is still inside it.
+        while index < len(tokens) and tokens[index][1] <= end:
+            index += 1
         run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
         return run_args, index
     return None
@@ -702,21 +584,6 @@ def _uvx_segments_from_line(line: str) -> list[str]:
             expect_command = False
         index += 1
     return segments
-
-
-def _skip_quoted_text(line: str, start: int, quote: str) -> int:
-    """Return the offset after the closing quote of a quoted run."""
-    index = start
-    length = len(line)
-    while index < length:
-        char = line[index]
-        if char == "\\" and quote == '"':
-            index += 2
-            continue
-        if char == quote:
-            return index + 1
-        index += 1
-    return length
 
 
 def _skip_double_paren(line: str, start: int) -> int | None:

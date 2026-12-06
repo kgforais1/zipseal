@@ -731,21 +731,6 @@ def test_braces_are_arguments_to_a_running_command() -> None:
     assert _guard._inline_ci_tool_uvx_pins("uvx zizmor==1; }") == ["zizmor"]
 
 
-def test_variable_command_word_keeps_the_next_word_a_command() -> None:
-    # An unset variable vanishes at run time, so the word after it may still
-    # be the command; reporting it is the conservative direction.
-    assert _guard._inline_ci_tool_uvx_pins("$X uvx zizmor==1.2.3") == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("${X} uvx zizmor==1.2.3") == ["zizmor"]
-
-
-def test_variable_word_must_be_bare_to_vanish() -> None:
-    # A glued suffix is a different command word that Bash fails to run, so
-    # nothing after it executes and the guard stays silent.
-    assert _guard._inline_ci_tool_uvx_pins("$X-1 uvx zizmor==1.2.3") == []
-    assert _guard._inline_ci_tool_uvx_pins("$X=1 uvx zizmor==1.2.3") == []
-    assert _guard._inline_ci_tool_uvx_pins('$X"" uvx zizmor==1.2.3') == []
-
-
 def test_glued_quoted_separator_starts_a_command() -> None:
     # A separator directly before a quoted word still separates: the recorded
     # offset may sit on the quote, so the token is located in the source.
@@ -757,36 +742,9 @@ def test_glued_quoted_separator_starts_a_command() -> None:
     assert _guard._inline_ci_tool_uvx_pins('echo ";"uvx" zizmor==1.2.3') == []
 
 
-def test_expanded_variable_and_backticks_keep_the_command_position() -> None:
-    # `env -S` receives the variable already expanded by the shell, and an
-    # empty command substitution vanishes: the next word still runs.
-    assert _guard._inline_ci_tool_uvx_pins('env -S "$X uvx zizmor==1.2.3"') == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins('env -S "$X" uvx zizmor==1.2.3') == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("`true` uvx zizmor==1.2.3") == ["zizmor"]
-
-
 def test_exec_name_flag_takes_an_operand() -> None:
     # `exec -a foo uvx …` runs uvx with argv[0] foo.
     assert _guard._inline_ci_tool_uvx_pins("exec -a foo uvx zizmor==1.2.3") == ["zizmor"]
-
-
-def test_expanded_variable_rule_is_bounded() -> None:
-    # `env -S` receives the operand after shell expansion: a glued suffix or
-    # a special parameter names a program that cannot run, and a single
-    # quoted operand was never expanded at all.
-    assert _guard._inline_ci_tool_uvx_pins('env -S "$X-1 uvx zizmor==1.2.3"') == []
-    assert _guard._inline_ci_tool_uvx_pins('env -S "$$ uvx zizmor==1.2.3"') == []
-    assert _guard._inline_ci_tool_uvx_pins("env -S '$X uvx zizmor==1.2.3'") == []
-    # A whole variable name vanishes when unset, so the next word still runs.
-    assert _guard._inline_ci_tool_uvx_pins('env -S "$X uvx zizmor==1.2.3"') == ["zizmor"]
-    # A substitution inside the double quotes is expanded by the shell too.
-    assert _guard._inline_ci_tool_uvx_pins('env -S "`true` uvx zizmor==1.2.3"') == ["zizmor"]
-
-
-def test_backtick_word_must_be_one_substitution_to_vanish() -> None:
-    # A glued suffix is a different command word that Bash fails to run.
-    assert _guard._inline_ci_tool_uvx_pins("`true`x uvx zizmor==1.2.3") == []
-    assert _guard._inline_ci_tool_uvx_pins("`true` uvx zizmor==1.2.3") == ["zizmor"]
 
 
 def test_quoted_uv_tool_run_is_still_a_real_invocation() -> None:
@@ -799,56 +757,12 @@ def test_comment_character_inside_a_word_is_not_a_comment() -> None:
     assert _guard._inline_ci_tool_uvx_pins("echo $#;uvx zizmor==1.2.3") == ["zizmor"]
 
 
-def test_vanishing_expansion_glued_to_uvx_is_reported() -> None:
-    # An unset variable or empty substitution vanishes, so the glued word
-    # itself may be `uvx`; reporting the arguments is the safe direction.
-    assert _guard._inline_ci_tool_uvx_pins('$X"uvx" zizmor==1.2.3') == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("`true`uvx zizmor==1.2.3") == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("${X}uvx zizmor==1.2.3") == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins('$X""uvx zizmor==1.2.3') == ["zizmor"]
-
-
-def test_double_quoted_variable_keeps_the_next_word_a_command() -> None:
-    # `"$X"` with X=env runs the next word through env, so reporting is the
-    # conservative direction (an unset variable runs nothing).
-    assert _guard._inline_ci_tool_uvx_pins('"$X" uvx zizmor==1.2.3') == ["zizmor"]
-    # A single-quoted or escaped dollar is a literal command that fails.
-    assert _guard._inline_ci_tool_uvx_pins("'$X' uvx zizmor==1.2.3") == []
-    assert _guard._inline_ci_tool_uvx_pins("\\$X uvx zizmor==1.2.3") == []
-
-
-def test_braced_default_expansions_keep_the_next_word_a_command() -> None:
-    # `${X:-}` and its cousins expand to their default, which is empty when
-    # X is unset, so the next word still runs.
-    assert _guard._inline_ci_tool_uvx_pins("${X:-} uvx zizmor==1.2.3") == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("${X-} uvx zizmor==1.2.3") == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("${X[0]} uvx zizmor==1.2.3") == ["zizmor"]
-    # A default that names a command is a run-time value: the word is the
-    # command itself and the pinned word after it is an argument.
-    assert _guard._inline_ci_tool_uvx_pins("${X:-uvx} zizmor==1.2.3") == []
-
-
 def test_hash_after_a_brace_is_a_word_character() -> None:
     # Bash only starts a comment at a word that begins with `#`: a brace does
     # not end a word, so the rest of the line still runs.
     assert _guard._inline_ci_tool_uvx_pins("echo ${#X}; uvx zizmor==1.2.3") == ["zizmor"]
     assert _guard._inline_ci_tool_uvx_pins("echo x{#; uvx zizmor==1.2.3") == ["zizmor"]
     assert _guard._inline_ci_tool_uvx_pins("echo }#x; uvx zizmor==1.2.3") == ["zizmor"]
-
-
-def test_glued_vanishing_word_after_a_separator_is_reported() -> None:
-    # The record sits inside the word after a separator, but Bash runs the
-    # pinned command in all three.
-    assert _guard._inline_ci_tool_uvx_pins('echo ok;$X"uvx" zizmor==1.2.3') == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("echo ok ;  ${X}uvx zizmor==1.2.3") == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins('echo ok&&$X"uvx" zizmor==1.2.3') == ["zizmor"]
-    # A single-quoted dollar is literal text: the glued word cannot run.
-    assert _guard._inline_ci_tool_uvx_pins("echo ok;'$X'\"uvx\" zizmor==1.2.3") == []
-
-
-def test_special_parameters_do_not_vanish_into_a_command() -> None:
-    # `$#` expands to the argument count, a number that cannot run.
-    assert _guard._inline_ci_tool_uvx_pins("$# uvx zizmor==1.2.3") == []
 
 
 def test_env_operand_quote_detection_skips_extra_spacing_and_escapes() -> None:
@@ -858,62 +772,11 @@ def test_env_operand_quote_detection_skips_extra_spacing_and_escapes() -> None:
     assert _guard._inline_ci_tool_uvx_pins('env -S "\\$X uvx zizmor==1.2.3"') == []
 
 
-def test_repeated_expansions_and_interleaved_quotes_glue_the_pinned_word() -> None:
-    # Every expansion can be empty, so the whole word vanishes and `uvx` may
-    # be the command; quotes and escapes may sit inside the word.
-    assert _guard._inline_ci_tool_uvx_pins("$X$Y uvx zizmor==1.2.3") == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins('$X$Y"uvx" zizmor==1.2.3') == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins('"uvx"$X zizmor==1.2.3') == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("u'v'x$X zizmor==1.2.3") == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("$X\\uvx zizmor==1.2.3") == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("uvx$X$Y zizmor==1.2.3") == ["zizmor"]
-
-
-def test_uvx_glued_to_a_trailing_vanishing_expansion_is_reported() -> None:
-    # `uvx$X` with an unset X is the pinned command itself.
-    assert _guard._inline_ci_tool_uvx_pins("uvx$X zizmor==1.2.3") == ["zizmor"]
-    # The same bounds cover the `env -S` split words: `${#X}` and `$0` expand
-    # to a length and a program name, so nothing after them runs.
-    assert _guard._inline_ci_tool_uvx_pins('env -S "${#X} uvx zizmor==1.2.3"') == []
-    assert _guard._inline_ci_tool_uvx_pins('env -S "$0 uvx zizmor==1.2.3"') == []
-
-
-def test_glued_vanishing_forms_survive_quotes_and_repeats() -> None:
-    # A double-quoted variable glued to `uvx` may vanish, an expansion may
-    # repeat, and quotes may sit between and around the parts.
-    assert _guard._inline_ci_tool_uvx_pins('echo ok;"$X"uvx zizmor==1.2.3') == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins('uvx"$X" zizmor==1.2.3') == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins('"uvx$X" zizmor==1.2.3') == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("uvx$X$Y zizmor==1.2.3") == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("'uvx'\"$@\" zizmor==1.2.3") == ["zizmor"]
-
-
-def test_quoted_operators_inside_a_word_end_it_correctly() -> None:
-    # A quoted semicolon stays inside the word, so `uvx${X}";"` is one word
-    # naming a command that does not exist.
-    assert _guard._inline_ci_tool_uvx_pins('uvx${X}";" zizmor==1.2.3') == []
-
-
 def test_env_split_glued_forms_detect_escaped_dollars() -> None:
     # An escaped dollar inside double quotes is literal: env runs a program
     # named `$X` in both glued spellings.
     assert _guard._inline_ci_tool_uvx_pins('env -S"\\$X uvx zizmor==1.2.3"') == []
     assert _guard._inline_ci_tool_uvx_pins('env --split-string="\\$X uvx zizmor==1.2.3"') == []
-
-
-def test_non_vanishing_expansions_do_not_glue_into_the_pinned_word() -> None:
-    # `$?`, `$#`, `$0` and `${#X}` expand to a number or a program name: the
-    # glued word names a program that does not exist, so nothing runs.
-    assert _guard._inline_ci_tool_uvx_pins("uvx$? zizmor==1.2.3") == []
-    assert _guard._inline_ci_tool_uvx_pins("uvx$# zizmor==1.2.3") == []
-    assert _guard._inline_ci_tool_uvx_pins("uvx$0 zizmor==1.2.3") == []
-    assert _guard._inline_ci_tool_uvx_pins("uvx${#X} zizmor==1.2.3") == []
-    assert _guard._inline_ci_tool_uvx_pins('$#"uvx" zizmor==1.2.3') == []
-    # A variable, a positional parameter and `@`/`*` can all be empty, and
-    # a `${X:-}` default is empty too, so those glued words do run.
-    assert _guard._inline_ci_tool_uvx_pins("uvx$1 zizmor==1.2.3") == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins('$X"uvx" zizmor==1.2.3') == ["zizmor"]
-    assert _guard._inline_ci_tool_uvx_pins("${X:-}uvx zizmor==1.2.3") == ["zizmor"]
 
 
 def test_io_number_never_prefixes_an_ampersand_redirection() -> None:

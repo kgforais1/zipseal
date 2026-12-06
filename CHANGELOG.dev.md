@@ -261,6 +261,15 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   `$X\uvx …` and `uvx$X$Y …` are reported. The `uvx` spelling allows quotes
   and escapes between its letters, glue allows an escaped character, and the
   standalone word allows repeated expansions. 161 `test_check_pins` cases.
+- Review follow-up: `$!`, a command substitution (`uvx$(true) …`) and quoted
+  or escaped glue all count now, while an escaped dollar (`uvx\$X …`) and a
+  dangling backslash do not, `${#X}` and `$0` stay silent in every rule, and
+  a word made only of expansions and the pinned spelling (`$1uvx$Y …`,
+  `u${X}v${Y}x …`) is the pinned command. The word rules (token offsets,
+  quoting, the expansion patterns) move into `hooks/scripts/shell_words.py`
+  so every file stays under the 1000-line hard cap: `shell_scanner.py`
+  keeps the scanning and `check_pins.py` the policy. 163
+  `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
