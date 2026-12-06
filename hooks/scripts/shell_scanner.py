@@ -70,6 +70,9 @@ ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C", "-P"})
 
 ENV_WRAPPER_FLAGS_NO_OPERAND = frozenset({"-i", "-0", "-v", "--ignore-environment", "--null"})
 
+# A synthetic option-looking word after `--` is env's command, not an option.
+ENV_COMMAND_WORD = -3
+
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 
 HEREDOC_DASH_OPERATOR = "<<"
@@ -363,6 +366,27 @@ GLUED_ONE_EXPANSION = re.compile(
 OPTION_PREFIX = re.compile(r"(['\"]?)[\\']*--?[\\']*S")
 
 
+def _operand_last_token(tokens: list[tuple[str, int, int]], index: int, line: str = "") -> int:
+    """Return the last token in an operand, including a glued substitution."""
+    last = index
+    while last + 1 < len(tokens) and tokens[last][0].endswith("$") and tokens[last + 1][0] == "(":
+        cursor = last + 1
+        depth = 0
+        while cursor < len(tokens):
+            depth += tokens[cursor][0].count("(") - tokens[cursor][0].count(")")
+            cursor += 1
+            if depth <= 0:
+                break
+        last = cursor - 1
+        while last + 1 < len(tokens) and tokens[last + 1][1] <= tokens[last][2]:
+            following = tokens[last + 1]
+            begin = _locate_token(line, following[0], following[1])
+            if line and line[begin - 1 : begin].isspace():
+                break
+            last += 1
+    return last
+
+
 def _env_split_words(
     option: str,
     tokens: list[tuple[str, int, int]],
@@ -379,23 +403,10 @@ def _env_split_words(
         if index + 1 >= len(tokens):
             return None
         operand_start = tokens[index + 1][1]
-        last = index + 1
         # A command substitution glued into the operand splits the token
         # stream, so the operand word is read from the source up to the end
         # of the run.
-        while (
-            last + 1 < len(tokens) and tokens[last][0].endswith("$") and tokens[last + 1][0] == "("
-        ):
-            cursor = last + 1
-            depth = 0
-            while cursor < len(tokens):
-                depth += tokens[cursor][0].count("(") - tokens[cursor][0].count(")")
-                cursor += 1
-                if depth <= 0:
-                    break
-            last = cursor - 1
-            while last + 1 < len(tokens) and tokens[last + 1][1] <= tokens[last][2]:
-                last += 1
+        last = _operand_last_token(tokens, index + 1)
         if last == index + 1:
             operand = tokens[index + 1][0]
         else:
@@ -420,18 +431,21 @@ def _env_split_words(
             prefix_len += 1
         operand_start = _locate_token(line, option, tokens[index][1]) + prefix_len
         literal = _env_operand_single_quoted(line, option, operand_start)
-        words = _split_shell_words(option[2:])
-        raw = raw[len(prefix.group()) :]
+        raw = raw[prefix_len:]
+        last = _operand_last_token(tokens, index, line)
+        # An unquoted command substitution is split into several tokens; read
+        # its complete source instead of the first token's trailing `$`.
+        words = _split_shell_words(raw if last != index else option[2:])
         if (
             not literal
             and len(words) == 1
             and VANISHING_WORD.match(words[0])
             and GLUED_ONE_EXPANSION.match(raw)
-            and index + 1 < len(tokens)
-            and tokens[index + 1][0] not in SHELL_OPERATORS
-            and not IO_NUMBER.match(tokens[index + 1][0])
+            and last + 1 < len(tokens)
+            and tokens[last + 1][0] not in SHELL_OPERATORS
+            and not IO_NUMBER.match(tokens[last + 1][0])
         ):
-            return _split_shell_words(tokens[index + 1][0]), index + 2, True
+            return _split_shell_words(tokens[last + 1][0]), last + 2, True
         return _split_shell_words(option[2:]), index + 1, not literal
     return None
 
@@ -498,6 +512,14 @@ def _skip_wrapper_options(
     while index < len(tokens):
         option, option_start, _option_end = tokens[index]
         if _token_expanded(option_start):
+            if wrapper == "env" and option == "--":
+                # The split operand ended env's options; the next word is the
+                # command, not another env option or assignment to consume.
+                command_index = index + 1
+                if command_index < len(tokens) and _wrapper_leading_token(tokens[command_index][0]):
+                    command, _start, end = tokens[command_index]
+                    tokens[command_index] = (command, ENV_COMMAND_WORD, end)
+                return command_index
             break
         if _unquoted_command_separator(option, line, option_start):
             break
@@ -533,6 +555,8 @@ def _consume_command_prefix(
         return None
     token, start, _end = tokens[index]
     if _token_expanded(start):
+        if start == ENV_COMMAND_WORD:
+            return None
         # An expanded `env -S` word is an argument vector entry, not shell
         # syntax. `env` still reads its own options and assignments before the
         # utility, so skip those to reach the command word.

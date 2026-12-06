@@ -310,6 +310,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   number (`env -S"$X" ; uvx zizmor==1.2.3` reports again), and the glued
   source must be exactly one quoted expansion, so literal text glued after
   it (`env -S"$X"foo …`) takes no fallback. Confirmed against real Bash.
+- Review follow-up: `--` in an `env -S` argument vector now ends option
+  parsing, so a vanished glued operand followed by `--` exposes the pinned
+  command (`env -S"$X" -- uvx zizmor==1.2.3`). Option-looking words after
+  that marker remain the command rather than being consumed as env options.
+  Confirmed against real Bash. 175 scanner tests.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

@@ -207,6 +207,22 @@ def test_vanished_glued_operand_families_report_the_next_word() -> None:
     assert _guard._inline_ci_tool_uvx_pins("env -\\S\"$X\" 'uvx zizmor==1.2.3'") == ["zizmor"]
 
 
+def test_double_dash_after_a_vanished_glued_operand_ends_env_options() -> None:
+    # A vanished glued operand leaves a bare `-S`, so env takes `--` as its
+    # operand and splits it. That `--` ends env's options and the pinned
+    # command runs, whether `-S` was glued or standalone.
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S"$X" -- uvx zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S$(true) -- uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S -- uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S'-- uvx zizmor==1.2.3'") == ["zizmor"]
+    # After end-of-options, another option-looking word is the command Bash
+    # tries to run; env must not consume it and expose a later pinned word.
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- -- uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S'' -- -u HOME uvx zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S'-- -u HOME uvx zizmor==1.2.3'") == []
+
+
 def test_escaped_dollar_and_dangling_backslash_do_not_vanish() -> None:
     # A backslash before `$` escapes the dollar, and a word cannot end with a
     # single backslash (it would escape the next character), so neither word
