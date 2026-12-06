@@ -255,6 +255,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   round-8 claims that an escaped space before `#` hides a comment and that a
   `{` comment opener is misread were verified INVALID against real Bash.
   160 `test_check_pins` cases.
+- Review follow-up: every expansion in a word may be empty, so a word made
+  only of expansions and the pinned spelling now counts as the pinned
+  command: `$X$Y uvx …`, `$X$Y"uvx" …`, `"uvx"$X …`, `u'v'x$X …`,
+  `$X\uvx …` and `uvx$X$Y …` are reported. The `uvx` spelling allows quotes
+  and escapes between its letters, glue allows an escaped character, and the
+  standalone word allows repeated expansions. 161 `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

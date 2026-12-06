@@ -67,18 +67,21 @@ IO_NUMBER = re.compile(r"\A[0-9]+\Z")
 # a quoted default keeps a word that survives.
 VANISHING_EXPANSION = r"\$[A-Za-z_]\w*|\$[1-9]|\$[@*]|\$\{(?!#)[^}\"']*\}|`[^`]+`"
 VANISHING_WORD = re.compile(rf"\A(?:{VANISHING_EXPANSION})\Z")
-# A word that is exactly one expansion, optionally double-quoted. Double
-# quotes expand, so the word may vanish at run time; a glued suffix
-# (`$X-1`, `$X""`) is a different word that Bash fails to run.
-EXPANSION_WORD = re.compile(rf"\A\"?(?:{VANISHING_EXPANSION})\"?\Z")
+# A word that is expansions and adjacent quotes only: the word may vanish at
+# run time when every expansion is empty. A glued suffix (`$X-1`, `$X""`) is
+# a different word that Bash fails to run.
+EXPANSION_WORD = re.compile(rf"\A\"?(?:{VANISHING_EXPANSION})+\"?\Z")
+# `uvx` spelled with quotes or escapes between the letters: `u'v'x` is one
+# word spelling `uvx`, and `$X\uvx` glues an escaped letter onto it.
+UVX_SPELLING = r"[\"'\\]*u[\"'\\]*v[\"'\\]*x[\"'\\]*"
 # A vanishing expansion glued to a literal `uvx`: `$X"uvx"`, "`true`uvx". The
 # expansion can be empty, so the word itself may run the pinned command.
-GLUED_UVX_WORD = re.compile(rf"\A\"?(?:{VANISHING_EXPANSION})[\"']*uvx[\"']*\Z")
+GLUED_UVX_WORD = re.compile(rf"\A\"?(?:{VANISHING_EXPANSION})+{UVX_SPELLING}\Z")
 # The pinned command itself, optionally quoted, with a vanishing expansion
 # glued after it: `uvx$X` is `uvx` when `X` is unset. The expansion may
-# repeat and quotes may sit between and around the parts.
+# repeat and quotes or escapes may sit between and around the parts.
 SUFFIX_UVX_WORD = re.compile(
-    rf"\A[\"']?uvx[\"']?(?:[\"']?(?:{VANISHING_EXPANSION})[\"']?)*[\"']*\Z"
+    rf"\A{UVX_SPELLING}(?:[\"'\\]?(?:{VANISHING_EXPANSION})[\"'\\]?)*[\"'\\]*\Z"
 )
 # Source offset of a word that came from an expanded `env -S` operand. Such a
 # word is an argument vector entry, not shell syntax.

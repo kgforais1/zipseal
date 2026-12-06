@@ -858,6 +858,17 @@ def test_env_operand_quote_detection_skips_extra_spacing_and_escapes() -> None:
     assert _guard._inline_ci_tool_uvx_pins('env -S "\\$X uvx zizmor==1.2.3"') == []
 
 
+def test_repeated_expansions_and_interleaved_quotes_glue_the_pinned_word() -> None:
+    # Every expansion can be empty, so the whole word vanishes and `uvx` may
+    # be the command; quotes and escapes may sit inside the word.
+    assert _guard._inline_ci_tool_uvx_pins("$X$Y uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('$X$Y"uvx" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('"uvx"$X zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("u'v'x$X zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("$X\\uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("uvx$X$Y zizmor==1.2.3") == ["zizmor"]
+
+
 def test_uvx_glued_to_a_trailing_vanishing_expansion_is_reported() -> None:
     # `uvx$X` with an unset X is the pinned command itself.
     assert _guard._inline_ci_tool_uvx_pins("uvx$X zizmor==1.2.3") == ["zizmor"]
