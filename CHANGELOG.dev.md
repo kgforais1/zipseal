@@ -225,6 +225,17 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   runs the pinned command. The remaining limits need run-time values:
   assigned command words like `X=uvx; $X …` and glued quoted commands other
   than `uvx`. 150 `test_check_pins` cases.
+- Review follow-up: braced expansions with a default (`${X:-} uvx …`) keep
+  the command position open, a `#` after a brace is a word character (Bash
+  only starts a comment at a word that begins with `#`), the glued-uvx rule
+  works after a separator (`echo ok;$X"uvx" …`) because the word source is
+  widened both ways from the located position, `$#` no longer counts as a
+  vanishing expansion, `env -S` quote detection skips extra spacing and an
+  escaped dollar, and `uvx$X` reports the pinned command itself. Two claims
+  were verified INVALID against real Bash and not changed: an escaped space
+  before `#` (`echo \ #realcomment;uvx …` — the `#` is mid-word, Bash runs
+  the pin, the scanner agrees) and `${X:-uvx} zizmor==1.2.3` (a run-time
+  value: the word is the command itself). 156 `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

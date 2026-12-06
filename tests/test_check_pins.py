@@ -817,6 +817,52 @@ def test_double_quoted_variable_keeps_the_next_word_a_command() -> None:
     assert _guard._inline_ci_tool_uvx_pins("\\$X uvx zizmor==1.2.3") == []
 
 
+def test_braced_default_expansions_keep_the_next_word_a_command() -> None:
+    # `${X:-}` and its cousins expand to their default, which is empty when
+    # X is unset, so the next word still runs.
+    assert _guard._inline_ci_tool_uvx_pins("${X:-} uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("${X-} uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("${X[0]} uvx zizmor==1.2.3") == ["zizmor"]
+    # A default that names a command is a run-time value: the word is the
+    # command itself and the pinned word after it is an argument.
+    assert _guard._inline_ci_tool_uvx_pins("${X:-uvx} zizmor==1.2.3") == []
+
+
+def test_hash_after_a_brace_is_a_word_character() -> None:
+    # Bash only starts a comment at a word that begins with `#`: a brace does
+    # not end a word, so the rest of the line still runs.
+    assert _guard._inline_ci_tool_uvx_pins("echo ${#X}; uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("echo x{#; uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("echo }#x; uvx zizmor==1.2.3") == ["zizmor"]
+
+
+def test_glued_vanishing_word_after_a_separator_is_reported() -> None:
+    # The record sits inside the word after a separator, but Bash runs the
+    # pinned command in all three.
+    assert _guard._inline_ci_tool_uvx_pins('echo ok;$X"uvx" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("echo ok ;  ${X}uvx zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('echo ok&&$X"uvx" zizmor==1.2.3') == ["zizmor"]
+    # A single-quoted dollar is literal text: the glued word cannot run.
+    assert _guard._inline_ci_tool_uvx_pins("echo ok;'$X'\"uvx\" zizmor==1.2.3") == []
+
+
+def test_special_parameters_do_not_vanish_into_a_command() -> None:
+    # `$#` expands to the argument count, a number that cannot run.
+    assert _guard._inline_ci_tool_uvx_pins("$# uvx zizmor==1.2.3") == []
+
+
+def test_env_operand_quote_detection_skips_extra_spacing_and_escapes() -> None:
+    # The shell skipped the extra space, and an escaped dollar never expands:
+    # env runs a program named `$X` and nothing is pinned.
+    assert _guard._inline_ci_tool_uvx_pins("env -S  '$X uvx zizmor==1.2.3'") == []
+    assert _guard._inline_ci_tool_uvx_pins('env -S "\\$X uvx zizmor==1.2.3"') == []
+
+
+def test_uvx_glued_to_a_trailing_vanishing_expansion_is_reported() -> None:
+    # `uvx$X` with an unset X is the pinned command itself.
+    assert _guard._inline_ci_tool_uvx_pins("uvx$X zizmor==1.2.3") == ["zizmor"]
+
+
 def test_io_number_never_prefixes_an_ampersand_redirection() -> None:
     # Bash reads `2&>f` as the command word `2` with an `&>` redirect, so
     # nothing after it runs and the guard stays silent.

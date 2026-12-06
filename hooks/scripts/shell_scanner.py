@@ -18,7 +18,7 @@ from typing import NamedTuple
 # A shell comment begins at an unquoted `#` that starts a word: at the start
 # of a command or after whitespace or a command separator. `$#` and a URL
 # fragment inside a word are not comments.
-COMMENT_WORD_END = " \t\r\n;{}()<>|&"
+COMMENT_WORD_END = " \t\r\n;()<>|&"
 
 SHELL_COMMAND_SEPARATORS = frozenset(
     {";", ";;", ";&", ";;&", "&", "|", "||", "|&", "&&", "(", ")", "{", "}"}
@@ -64,10 +64,15 @@ IO_NUMBER = re.compile(r"\A[0-9]+\Z")
 # `"$X"`, a backtick substitution. Double quotes expand, so the word may
 # vanish at run time; a glued suffix (`$X-1`, `$X""`, a backtick word plus
 # `x`) is a different word that Bash fails to run.
-EXPANSION_WORD = re.compile(r"\A\"?(\$\{[A-Za-z0-9_?@*#]*\}|\$[A-Za-z0-9_?@*#]+|`[^`]*`)\"?\Z")
+EXPANSION_WORD = re.compile(
+    r"\A\"?(\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9]|\$[@*]|`[^`]*`)\"?\Z"
+)
 # A vanishing expansion glued to a literal `uvx`: `$X"uvx"`, "`true`uvx". The
 # expansion can be empty, so the word itself may run the pinned command.
 GLUED_UVX_WORD = re.compile(r"\A(\$[A-Za-z0-9_?@*#{}]+|`[^`]+`)[\"']*uvx[\"']*\Z")
+# The pinned command itself with a vanishing expansion glued after it:
+# `uvx$X` is `uvx` when `X` is unset.
+SUFFIX_UVX_WORD = re.compile(r"\Auvx(\$[A-Za-z0-9_?@*#{}]+|`[^`]+`)?[\"']*\Z")
 # Source offset of a word that came from an expanded `env -S` operand. Such a
 # word is an argument vector entry, not shell syntax.
 EXPANDED_WORD = -1
@@ -326,22 +331,36 @@ def _locate_token(line: str, token: str, start: int) -> int:
 
 
 def _word_source(line: str, token: str, start: int) -> str:
-    """Return the word's source text: from its located start to the next
-    whitespace or operator.
+    """Return the word's source text around its located position.
 
-    Braces are word characters here (`${X}` is one variable word). Recorded
-    offsets shift by one when the previous token ended without whitespace,
-    because `shlex` consumed that character as its lookahead.
+    Recorded offsets shift by one when the previous token ended without
+    whitespace, because `shlex` consumed that character as its lookahead, and
+    a leading space is skipped inside the record, so the word is widened
+    both ways from the located position: whitespace is skipped forward, then
+    the walk continues back over word characters to the word's start. Braces
+    are word characters here (`${X}` is one variable word). A synthetic word
+    (an inserted `env -S` word, a negative offset) has no source position.
     """
+    if start < 0:
+        return token
     pos = _locate_token(line, token, start)
-    end = pos
+    while pos < len(line) and line[pos].isspace():
+        pos += 1
+    begin = pos
+    while (
+        begin > 0
+        and not line[begin - 1].isspace()
+        and (line[begin - 1] not in SHELL_OPERATORS or line[begin - 1] in "{}")
+    ):
+        begin -= 1
+    end = begin
     while (
         end < len(line)
         and not line[end].isspace()
         and (line[end] not in SHELL_OPERATORS or line[end] in "{}")
     ):
         end += 1
-    return line[pos:end]
+    return line[begin:end]
 
 
 def _bare_expansion_word(line: str, token: str, start: int) -> bool:
@@ -363,6 +382,14 @@ def _glued_uvx_word(line: str, token: str, start: int) -> bool:
     expansion is empty, so the word itself may be the pinned invocation.
     """
     return GLUED_UVX_WORD.match(_word_source(line, token, start)) is not None
+
+
+def _suffix_uvx_word(line: str, token: str, start: int) -> bool:
+    """True for `uvx` with a vanishing expansion glued after it.
+
+    `uvx$X` is `uvx` when `X` is unset, so the pinned command itself runs.
+    """
+    return SUFFIX_UVX_WORD.match(_word_source(line, token, start)) is not None
 
 
 def _unquoted_redirection(token: str, line: str, start: int) -> bool:
@@ -398,14 +425,21 @@ def _split_shell_words(value: str) -> list[str]:
 
 
 def _env_operand_single_quoted(line: str, option: str, operand_start: int) -> bool:
-    """True when the `env -S` operand was single-quoted in the source.
+    r"""True when the `env -S` operand was never expanded by the shell.
 
-    A single-quoted operand was never expanded by the shell, so its words
-    are literal text (`env -S '$X uvx …'` runs a program named `$X`).
+    A single-quoted operand is literal text (`env -S '$X uvx …'` runs a
+    program named `$X`), and so is an escaped dollar inside double quotes
+    (`"\$X"`). The record can sit one character late and after a space the
+    shell skipped, so whitespace is stepped over first.
     """
-    at = line[operand_start : operand_start + 1]
-    before = line[operand_start - 1 : operand_start]
-    return "'" in (at, before)
+    at = operand_start
+    while at < len(line) and line[at].isspace():
+        at += 1
+    if line[at : at + 1] in ("'", '"'):
+        # Single quotes never expand; an escaped dollar inside double quotes
+        # is literal too.
+        return line[at] == "'" or line[at + 1 : at + 2] == "\\"
+    return False
 
 
 def _env_split_words(
@@ -617,6 +651,12 @@ def _try_inline_uv_invocation(
         # `$X"uvx"`, "`true`uvx": the expansion can be empty, so the word
         # itself may run the pinned command. Treat it as the invocation and
         # collect the words after it.
+        index += 1
+        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
+        return run_args, index
+    if token[:3].lower() == "uvx" and _suffix_uvx_word(line, token, start):
+        # `uvx$X`: the pinned command itself with a vanishing expansion glued
+        # after it. Same conservative treatment.
         index += 1
         run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
         return run_args, index
