@@ -67,12 +67,17 @@ IO_NUMBER = re.compile(r"\A[0-9]+\Z")
 EXPANSION_WORD = re.compile(
     r"\A\"?(\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9]|\$[@*]|`[^`]*`)\"?\Z"
 )
+# An expansion that can vanish: a variable, a positional parameter `$1`-`$9`,
+# `$@` or `$*`, `${X}` with an optional empty default, or a backtick
+# substitution. `$?`, `$#`, `$0`, `$$` and `${#X}` never vanish: they expand
+# to a number or a program name, so a word that glues to them cannot run.
+VANISHING_EXPANSION = r"\$[A-Za-z_]\w*|\$[1-9]|\$[@*]|\$\{[A-Za-z_]\w*:?-?\}|`[^`]+`"
 # A vanishing expansion glued to a literal `uvx`: `$X"uvx"`, "`true`uvx". The
 # expansion can be empty, so the word itself may run the pinned command.
-GLUED_UVX_WORD = re.compile(r"\A(\$[A-Za-z0-9_?@*#{}]+|`[^`]+`)[\"']*uvx[\"']*\Z")
+GLUED_UVX_WORD = re.compile(rf"\A({VANISHING_EXPANSION})[\"']*uvx[\"']*\Z")
 # The pinned command itself with a vanishing expansion glued after it:
 # `uvx$X` is `uvx` when `X` is unset.
-SUFFIX_UVX_WORD = re.compile(r"\Auvx(\$[A-Za-z0-9_?@*#{}]+|`[^`]+`)?[\"']*\Z")
+SUFFIX_UVX_WORD = re.compile(rf"\Auvx({VANISHING_EXPANSION})?[\"']*\Z")
 # Source offset of a word that came from an expanded `env -S` operand. Such a
 # word is an argument vector entry, not shell syntax.
 EXPANDED_WORD = -1

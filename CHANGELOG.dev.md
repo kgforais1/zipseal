@@ -236,6 +236,13 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   before `#` (`echo \ #realcomment;uvx …` — the `#` is mid-word, Bash runs
   the pin, the scanner agrees) and `${X:-uvx} zizmor==1.2.3` (a run-time
   value: the word is the command itself). 156 `test_check_pins` cases.
+- Review follow-up: the glued and suffix expansions are bounded the same way
+  `EXPANSION_WORD` is: `$?`, `$#`, `$0`, `$$` and `${#X}` expand to a number
+  or a program name and never vanish, so `uvx$? zizmor==1.2.3`,
+  `uvx${#X} …` and `$#"uvx" zizmor==1.2.3` are no longer reported. A
+  variable, a positional parameter `$1`-`$9`, `$@`/`$*`, `${X}` with an empty
+  default, or a backtick substitution still vanish, so those glued words are
+  still reported. 157 `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,

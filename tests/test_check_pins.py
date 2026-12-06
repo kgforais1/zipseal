@@ -863,6 +863,21 @@ def test_uvx_glued_to_a_trailing_vanishing_expansion_is_reported() -> None:
     assert _guard._inline_ci_tool_uvx_pins("uvx$X zizmor==1.2.3") == ["zizmor"]
 
 
+def test_non_vanishing_expansions_do_not_glue_into_the_pinned_word() -> None:
+    # `$?`, `$#`, `$0` and `${#X}` expand to a number or a program name: the
+    # glued word names a program that does not exist, so nothing runs.
+    assert _guard._inline_ci_tool_uvx_pins("uvx$? zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("uvx$# zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("uvx$0 zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins("uvx${#X} zizmor==1.2.3") == []
+    assert _guard._inline_ci_tool_uvx_pins('$#"uvx" zizmor==1.2.3') == []
+    # A variable, a positional parameter and `@`/`*` can all be empty, and
+    # a `${X:-}` default is empty too, so those glued words do run.
+    assert _guard._inline_ci_tool_uvx_pins("uvx$1 zizmor==1.2.3") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('$X"uvx" zizmor==1.2.3') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("${X:-}uvx zizmor==1.2.3") == ["zizmor"]
+
+
 def test_io_number_never_prefixes_an_ampersand_redirection() -> None:
     # Bash reads `2&>f` as the command word `2` with an `&>` redirect, so
     # nothing after it runs and the guard stays silent.
