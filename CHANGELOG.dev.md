@@ -299,7 +299,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   in Bash's argv, so the next word is the operand and `env -S"$X" 'uvx
   zizmor==1.2.3'` runs the pinned command — the scanner now reads it that
   way. A trailing `-S`/`--split-string=` option with no operand no longer
-  indexes past the end of the line. 173 `test_check_pins` cases.
+  indexes past the end of the line. 174 `test_check_pins` cases.
+- Review follow-up: a glued operand may hold several expansions separated by
+  empty pairs or quotes (`env -S"$X""$Y" …`, `env -S$X''$1 …`) and the `-S`
+  letters may carry quotes or escapes between them (`env "-S"$X …`,
+  `env -\S"$X" …`); both spellings now take the vanishing-operand fallback,
+  while a literal operand keeps its own quote. Confirmed against real Bash.
 - Review follow-up: the next-word fallback is bounded to a real vanishing
   operand — the next token must not be a separator, redirection or IO
   number (`env -S"$X" ; uvx zizmor==1.2.3` reports again), and the glued

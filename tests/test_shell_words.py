@@ -193,6 +193,20 @@ def test_glued_operand_that_is_not_one_vanishing_word_takes_no_fallback() -> Non
     assert _guard._inline_ci_tool_uvx_pins("env -S'$X' uvx zizmor==1.2.3") == []
 
 
+def test_vanished_glued_operand_families_report_the_next_word() -> None:
+    # The glued operand can hold several quoted or empty expansions in a row;
+    # every one vanishes, so Bash leaves a bare `-S` and the next word is the
+    # operand.
+    assert _guard._inline_ci_tool_uvx_pins("env -S$X''$1 'uvx zizmor==1.2.3'") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S"$X""$Y" \'uvx zizmor==1.2.3\'') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins('env -S"$X"\'\'$X "uvx zizmor==1.2.3"') == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -S$X$Y 'uvx zizmor==1.2.3'") == ["zizmor"]
+    # Quotes or escapes between the `-S` letters do not hide the option.
+    assert _guard._inline_ci_tool_uvx_pins("env \"-S\"$X 'uvx zizmor==1.2.3'") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env \"-S$X\" 'uvx zizmor==1.2.3'") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins("env -\\S\"$X\" 'uvx zizmor==1.2.3'") == ["zizmor"]
+
+
 def test_escaped_dollar_and_dangling_backslash_do_not_vanish() -> None:
     # A backslash before `$` escapes the dollar, and a word cannot end with a
     # single backslash (it would escape the next character), so neither word

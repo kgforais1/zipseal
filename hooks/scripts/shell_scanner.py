@@ -346,7 +346,21 @@ def _env_operand_single_quoted(line: str, option: str, operand_start: int) -> bo
     return False
 
 
-GLUED_ONE_EXPANSION = re.compile(rf"\A(?:\"\"|'')*\"?(?:{STRICT_EXPANSION})+\"?(?:\"\"|'')*\Z")
+# A glued `-S` source made only of expansions, empty pairs and quotes: every
+# expansion can be empty, so the operand vanishes and Bash leaves a bare
+# `-S` whose operand is the next word. Separators between the expansions are
+# zero or more quote characters and empty pairs — `$X$Y`, `"$X""$Y"`,
+# `"$X"''$Y` — because the bare `-S` still holds. Literal text or an escape
+# keeps the word, so those sources take no fallback.
+GLUED_SEGMENT = rf"[\"']*(?:{STRICT_EXPANSION})"
+GLUED_ONE_EXPANSION = re.compile(
+    rf"\A(?:[\"']|'')*{GLUED_SEGMENT}(?:(?:[\"']|'')*{GLUED_SEGMENT})*[\"']*\Z"
+)
+# The `-S` option as its source spellings allow: quotes and escapes may sit
+# between the letters and wrap them (`-S`, `"-S"`, `-\S`). A closing quote is
+# consumed only when an opening one wrapped the option, so the operand's own
+# opening quote stays part of the operand (`-S'$X'` keeps a literal operand).
+OPTION_PREFIX = re.compile(r"(['\"]?)[\\']*--?[\\']*S")
 
 
 def _env_split_words(
@@ -394,10 +408,20 @@ def _env_split_words(
         literal = _env_operand_single_quoted(line, option, operand_start)
         return _split_shell_words(option.split("=", 1)[1]), index + 1, not literal
     if option.startswith("-S") and len(option) > 2:
-        operand_start = _locate_token(line, option, tokens[index][1]) + 2
+        # The option's first two source characters are not always the
+        # literal `-S`: quotes or escapes may sit between the letters
+        # (`"-S"$X`, `-\S"$X"`), so the operand starts after the -S letters
+        # in the source word.
+        raw = _word_source(line, option, tokens[index][1])
+        prefix = OPTION_PREFIX.match(raw)
+        prefix_len = prefix.end()
+        if prefix.group(1) and raw.startswith(prefix.group(1), prefix_len):
+            # A closing quote that wraps the two letters closes the option.
+            prefix_len += 1
+        operand_start = _locate_token(line, option, tokens[index][1]) + prefix_len
         literal = _env_operand_single_quoted(line, option, operand_start)
         words = _split_shell_words(option[2:])
-        raw = _word_source(line, option, tokens[index][1])[2:]
+        raw = raw[len(prefix.group()) :]
         if (
             not literal
             and len(words) == 1
