@@ -333,10 +333,15 @@ def _env_operand_single_quoted(line: str, option: str, operand_start: int) -> bo
     at = operand_start
     while at < len(line) and line[at].isspace():
         at += 1
-    if line[at : at + 1] in ("'", '"'):
-        # Single quotes never expand; an escaped dollar inside double quotes
-        # is literal too.
-        return line[at] == "'" or line[at + 1 : at + 2] == "\\"
+    if line[at] == "'":
+        # Single quotes never expand, but only when the quoted section is a
+        # word of its own: an empty pair followed by more text (`''$X …`)
+        # quotes nothing, and the words after it still expand.
+        close = line.find("'", at + 1)
+        return close != -1 and line[close + 1 : close + 2] in ("", " ", "\t", "\n")
+    if line[at] == '"':
+        # An escaped dollar inside double quotes is literal too.
+        return line[at + 1 : at + 2] == "\\"
     return False
 
 

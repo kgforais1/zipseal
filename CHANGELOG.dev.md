@@ -293,8 +293,8 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   skeleton tries both name lengths per expansion (a name Bash terminated
   at a quote reads short), empty pairs vanish, and a trailing escape is no
   longer accepted in the bare spelling (a trailing backslash can never end
-  a word). Eight of nine fuzz seeds now report every invocation Bash runs.
-  168 `test_check_pins` cases.
+  a word). Every fuzz seed now reports every invocation Bash runs.
+  169 `test_check_pins` cases.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
