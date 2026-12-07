@@ -629,3 +629,15 @@ def test_comment_mention_of_the_uv_config_does_not_select_it(tmp_path: Path) -> 
         _run_block("# version-file: .github/uv.toml"), encoding="utf-8"
     )
     assert _guard.main([], root=tmp_path) == 0
+
+
+def test_hash_inside_a_parameter_expansion_is_not_a_comment() -> None:
+    # `#` inside `${…}` is an operator (`${X#pat}`, `${X##*/}`, `${#X}`), not
+    # the start of a comment, so the pin later on the line still reports.
+    for script in (
+        "uvx --from ${X#a} pre-commit==4.7.0",
+        "uvx --from ${X##*/} pre-commit==4.7.0",
+        "uvx ${#X} pre-commit==4.7.0",
+        "uvx --from ${X:-#} pre-commit==4.7.0",
+    ):
+        assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]

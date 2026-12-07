@@ -453,8 +453,9 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   quoted bodies stay silent. A `timeout` prefix word that contains a runtime
   expansion is now fail-closed: the pin it could run is reported instead of
   assumed away, and the duration that follows accepts every spelling
-  `strtod` parses (`1e1`, `0x10`, `.5e1`, `nan`) while rejecting infinity and
-  digit separators the way `timeout` does. The hook resolves its targets from the checkout that contains
+  `strtod` parses (`1e1`, `0x10`, `.5e1`, `0xd`) and treats infinity, overflow
+  and NaN as durations, so the following command is checked on both GNU and
+  BSD `timeout`; digit separators and unparseable words remain excluded. The hook resolves its targets from the checkout that contains
   it, and a workflow naming a deleted `.github/uv.toml` is reported (from
   parsed YAML, so a comment or script text cannot select the file).
 - `check-pins` now checks every repository file its rules cover on each run

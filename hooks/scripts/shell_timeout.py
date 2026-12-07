@@ -8,8 +8,6 @@ that never runs, so the accepted and rejected forms live in one place.
 
 from __future__ import annotations
 
-import math
-
 from shell_words import (
     _expansion_word,
     _operand_after_redirections,
@@ -45,26 +43,34 @@ def _timeout_option_words(token: str) -> int:
     return 0
 
 
-def _is_timeout_duration(token: str) -> bool:
-    """True for a duration `timeout` accepts.
-
-    GNU and BSD accept a float with an optional unit suffix, including the
-    exponent and hex-float spellings their `strtod` parses (`1e1`, `0x10`,
-    `.5e1`). `inf` passes `strtod` but is rejected by `timeout`, so it stays
-    a duration here and the caller reports conservatively.
-    """
-    value = token[:-1] if token[-1:] in ("s", "m", "h", "d") else token
+def _duration_value(value: str) -> float | None:
+    """Return the number a `timeout` duration word names, or `None`."""
     if not value or "_" in value:
         # Bash's `strtod` rejects digit separators.
-        return False
+        return None
     try:
-        number = (
-            float.fromhex(value) if value.lstrip("+-").lower().startswith("0x") else float(value)
-        )
+        if value.lstrip("+-").lower().startswith("0x"):
+            return float.fromhex(value)
+        return float(value)
+    except OverflowError:
+        # A literal too large for a float is infinity to GNU timeout.
+        return float("inf")
     except ValueError:
-        return False
-    # `timeout nan` runs; `inf`, `Infinity` and overflowing values do not.
-    return not math.isinf(number)
+        return None
+
+
+def _is_timeout_duration(token: str) -> bool:
+    """True for a duration `timeout` accepts on either CI platform.
+
+    The whole token is tried first, so `0xd` is the hex value 13 and not
+    `0x` plus a day suffix; then an `s`/`m`/`h`/`d` unit is stripped. Infinity
+    (and overflow) are GNU durations, NaN is a BSD one, so the fail-closed
+    choice is to treat both as durations and check the following command.
+    """
+    candidates = [token]
+    if token[-1:] in ("s", "m", "h", "d"):
+        candidates.append(token[:-1])
+    return any(_duration_value(candidate) is not None for candidate in candidates)
 
 
 def _timeout_operand_is_missing(
