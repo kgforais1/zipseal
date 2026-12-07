@@ -78,6 +78,8 @@ An item that needs more than a few lines of thought gets a plan in
   because the substitution's value is unknowable statically; `env X=1 -S
   'uvx …'`, `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …` and
   `time -"p" uvx …` over-report; `env -S "--split-string=-- uvx …"` is
-  platform-dependent (macOS `env` rejects the nested form). A `timeout` prefix
-  of thousands of expansions is quadratic (2.3 s at 5,000 words) but does not
-  hang ([plan](dev-docs/plans/archive/2026-12-06-shell-scanner-split-and-gaps.md)).
+  platform-dependent (macOS `env` rejects the nested form). Very long single
+  lines are quadratic (a 5,000-word `timeout` prefix takes 2.3 s; an 8,000-part
+  `uvx` argument takes 1.5 s) but do not hang, and nested command
+  substitutions are followed 100 levels deep
+  ([plan](dev-docs/plans/archive/2026-12-06-shell-scanner-split-and-gaps.md)).
