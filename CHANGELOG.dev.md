@@ -130,6 +130,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- The scanner tests move to `tests/test_shell_scanner.py` (511 lines) and the
+  `timeout` parser to `hooks/scripts/shell_timeout.py`, keeping every module
+  and test file under the soft cap. Both files are listed in the `check-pins`
+  trigger.
 - The shell scanner's three highest-complexity functions are split into
   focused helpers (`_prefix_from_expanded_word`, `_skip_redirection_token`,
   `_redirection_start`, `_heredoc_at`, `_skip_group`,
@@ -437,6 +441,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- `check-pins` sees wrappers whose name is quoted or partly quoted (`"env"
+  uvx …`, `e"nv" …`, `"timeout" 5 …`, `"exec" …`, `"command" …`,
+  `"time" …`): quoting suppresses syntax, not command lookup. `builtin` now
+  resolves only builtin names, so `builtin uvx …` and `"builtin" uvx …` stay
+  silent while `builtin command uvx …`, `builtin exec uvx …` and
+  `builtin builtin …` still report.
 - `check-pins` follows `nohup` and `timeout` inside an `env -S` argument
   vector, including the shell-single-quoted operand that `env` still splits
   (`env -S 'timeout 5 uvx …'`). `exec` and `builtin` stay binary names there,

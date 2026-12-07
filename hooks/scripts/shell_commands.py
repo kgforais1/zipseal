@@ -9,6 +9,7 @@ of a `uvx` or `uv tool run` invocation.
 from __future__ import annotations
 
 from shell_env import _env_split_words
+from shell_timeout import _skip_timeout_options
 from shell_words import (
     ASSIGNMENT,
     EXPANDED_WORD,
@@ -20,7 +21,6 @@ from shell_words import (
     _expanded_word_vanishes,
     _glued_uvx_word,
     _locate_token,
-    _operand_after_redirections,
     _plain_utility_word,
     _suffix_uvx_word,
     _token_backslash_leading,
@@ -67,14 +67,6 @@ ENV_COMMAND_WORD = -3
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 
 HEREDOC_DASH_OPERATOR = "<<"
-
-TIMEOUT_END_OF_OPTIONS = "--"
-
-TIMEOUT_OPTIONS_WITH_OPERAND = frozenset({"-k", "-s", "--kill-after", "--signal"})
-
-TIMEOUT_OPTIONS_WITHOUT_OPERAND = frozenset(
-    {"-v", "--verbose", "-f", "--foreground", "-p", "--preserve-status"}
-)
 
 
 def _wrapper_leading_token(token: str) -> bool:
@@ -194,19 +186,6 @@ def _skip_wrapper_options(
         index += 1
         index += operands
     return index
-
-
-def _quoted_word_is_prefix(line: str, token: str, start: int) -> bool:
-    """True when a quoted word may still act as a shell prefix.
-
-    Quoting blocks syntax interpretation, with one exception: a double-quoted
-    expansion can vanish (`"$X" uvx …`), leaving the next word as the command.
-    """
-    if not _token_quoted(line, _locate_token(line, token, start)):
-        return True
-    return _word_source(line, token, start).startswith('"') and _bare_expansion_word(
-        line, token, start
-    )
 
 
 def _env_option_word_skip(token: str) -> int:
@@ -347,71 +326,79 @@ def _skip_redirection_token(
     return index
 
 
-def _timeout_option_words(token: str) -> int:
-    """Return how many words a `timeout` option consumes (0 for a duration).
+QUOTABLE_WRAPPERS = frozenset({"env", "exec", "command", "nohup", "timeout", "time", "builtin"})
 
-    GNU and BSD `timeout` accept the short operand attached (`-k10`, `-sKILL`)
-    but not with `=` (`-k=10`, `-s=KILL`), and the long operand either as a
-    separate word or after `=`.
-    """
-    if token in TIMEOUT_OPTIONS_WITH_OPERAND:
-        return 2
-    if token in TIMEOUT_OPTIONS_WITHOUT_OPERAND:
-        return 1
-    if token.startswith(("--kill-after=", "--signal=")):
-        return 1
-    if token.startswith(("-k", "-s")) and len(token) > 2 and token[2] != "=":
-        return 1
-    return 0
+# Builtins that can still run an external command by name. `builtin uvx` runs
+# nothing, because `uvx` is not a builtin.
+BUILTIN_COMMANDS = frozenset({"command", "exec", "builtin"})
+
+BUILTIN_END_OF_OPTIONS = "--"
 
 
-def _timeout_operand_is_missing(
+def _skip_builtin(
     tokens: list[tuple[str, int, int]],
     line: str,
     index: int,
-) -> bool:
-    """True when an option's operand slot is absent or a command separator."""
-    operand = index + 1
-    if operand >= len(tokens):
-        return True
-    token, start, _end = tokens[operand]
-    return _unquoted_command_separator(token, line, start)
+) -> int | None:
+    """Return the index after `builtin`'s builtin name, or `None`.
+
+    `index` is the `builtin` word itself. `builtin` resolves builtin names
+    only, so `builtin uvx …` runs nothing while `builtin command uvx …` and
+    `builtin exec uvx …` do run the pin.
+    """
+    index += 1
+    if index < len(tokens) and tokens[index][0] == BUILTIN_END_OF_OPTIONS:
+        index += 1
+    if index >= len(tokens) or tokens[index][0] not in BUILTIN_COMMANDS:
+        return None
+    name = tokens[index][0]
+    if name == "builtin":
+        return _skip_builtin(tokens, line, index)
+    return _wrapper_skip(tokens, line, index, name)
 
 
-def _skip_timeout_options(
+def _wrapper_skip(
     tokens: list[tuple[str, int, int]],
     line: str,
     index: int,
-) -> int:
-    """Return the index after `timeout`'s options and its single duration.
+    name: str,
+) -> int | None:
+    """Return the index after a wrapper's own options and operands."""
+    if name == "time":
+        # A quoted name is `/usr/bin/time`, which takes an optional `-p`.
+        following = tokens[index + 1][0] if index + 1 < len(tokens) else ""
+        return index + 2 if following in ("-p", "--") else index + 1
+    if name == "timeout":
+        return _skip_timeout_options(tokens, line, index + 1)
+    if name == "builtin":
+        return _skip_builtin(tokens, line, index)
+    return _skip_wrapper_options(tokens, line, index + 1, wrapper=name)
 
-    `timeout` reads its own options and one duration before the command word.
-    An unknown option or a missing duration means timeout runs nothing, so the
-    scan stops there instead of reading the next word as a command.
+
+def _quoted_prefix_skip(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    token: str,
+    start: int,
+) -> tuple[bool, int | None]:
+    """Return `(handled, next_index)` for a quoted word at `index`.
+
+    Quoting blocks syntax interpretation, not command lookup: `"env" uvx …`
+    runs `env`, and lookup is case-sensitive, so `"ENV"` is a missing binary.
+    A double-quoted expansion may still vanish and leave the next word as the
+    command, so it is not handled here.
     """
-    while index < len(tokens):
-        token, start, _end = tokens[index]
-        if _unquoted_command_separator(token, line, start):
-            return index
-        after_redirections = _operand_after_redirections(tokens, line, index)
-        if after_redirections != index:
-            # A redirection (with or without an IO number) is shell syntax
-            # around `timeout`, not one of its words.
-            index = after_redirections
-            continue
-        if token == TIMEOUT_END_OF_OPTIONS:
-            index += 1
-            continue
-        words = _timeout_option_words(token)
-        if words:
-            if words == 2 and _timeout_operand_is_missing(tokens, line, index):
-                return index
-            index += words
-            continue
-        if token.startswith("-") and len(token) > 1:
-            return index
-        return index + 1
-    return index
+    if not _token_quoted(line, _locate_token(line, token, start)):
+        return False, None
+    name = token.lower()
+    if name in QUOTABLE_WRAPPERS:
+        return True, _wrapper_skip(tokens, line, index, name)
+    if _word_source(line, token, start).startswith('"') and _bare_expansion_word(
+        line, token, start
+    ):
+        return False, None
+    return True, None
 
 
 def _prefix_word_skip(
@@ -423,10 +410,13 @@ def _prefix_word_skip(
     """Return the next index for a keyword, `timeout` or a wrapper word."""
     if token in SHELL_KEYWORDS:
         return index + 1
-    if token.lower() in ("timeout",):
+    name = token.lower()
+    if name in ("timeout",):
         return _skip_timeout_options(tokens, line, index + 1)
-    if token.lower() in SHELL_COMMAND_WRAPPERS:
-        return _skip_wrapper_options(tokens, line, index + 1, wrapper=token.lower())
+    if name in ("builtin",):
+        return _skip_builtin(tokens, line, index)
+    if name in SHELL_COMMAND_WRAPPERS:
+        return _skip_wrapper_options(tokens, line, index + 1, wrapper=name)
     return None
 
 
@@ -443,8 +433,9 @@ def _consume_command_prefix(
     token, start, _end = tokens[index]
     if _token_expanded(start):
         return _prefix_from_expanded_word(tokens, line, index)
-    if not _quoted_word_is_prefix(line, token, start):
-        return None
+    handled, quoted_next = _quoted_prefix_skip(tokens, line, index, token, start)
+    if handled:
+        return quoted_next
     prefix = _prefix_word_skip(tokens, line, index, token)
     if prefix is not None:
         return prefix
