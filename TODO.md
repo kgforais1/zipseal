@@ -58,8 +58,8 @@ An item that needs more than a few lines of thought gets a plan in
   across lines, so the body is skipped.
 - The `check_pins.py` shell scanner still has documented long-tail
   divergences from Bash, verified against Bash 5.3 and GNU coreutils:
-  an unmatched backtick reports a later pin that never runs (a syntax
-  error, so the report is conservative); `setsid`, `stdbuf` and `flock`
+  an unmatched backtick or unclosed `$(` reports a later pin that never runs
+  (a syntax error, so the report is conservative); `setsid`, `stdbuf` and `flock`
   before `uvx` are not followed;
   `env X=1 -S 'uvx …'`, `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …`
   and `env -S "--split-string=-- uvx …"` (macOS rejects the nested form)

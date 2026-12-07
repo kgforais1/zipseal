@@ -95,7 +95,7 @@ def _mask_escaped_substitutions(line: str) -> str:
     return "".join(chars)
 
 
-def _substitution_segments(line: str) -> list[str]:
+def _substitution_segments(line: str, depth: int = 0) -> list[str]:
     """Return invocations inside substitutions in code.
 
     A `$( … )` or backtick substitution runs whether or not it is quoted, but
@@ -129,14 +129,18 @@ def _substitution_segments(line: str) -> list[str]:
                     continue
                 inner = line[index + 2 : end - 1] if char in ("$",) else line[index + 1 : end - 1]
                 command = _sanitize_shell_comments(inner)
-                segments.extend(_segments_in_tokens(_tokenize_shell(command), command, 1))
+                segments.extend(_segments_in_tokens(_tokenize_shell(command), command, depth + 1))
+                if depth < NESTED_COMMAND_DEPTH:
+                    # A quoted or backtick substitution nested in this one is
+                    # still a command region.
+                    segments.extend(_substitution_segments(command, depth + 1))
                 index = end
                 continue
         index += 1
     return segments
 
 
-def _body_substitutions(line: str) -> list[str]:
+def _body_substitutions(line: str, depth: int = 0) -> list[str]:
     """Return invocations inside substitutions that run in a heredoc body.
 
     An unquoted here-document body still expands `$( … )` and backticks, and
@@ -159,7 +163,9 @@ def _body_substitutions(line: str) -> list[str]:
                 # `#` still starts a comment inside the substitution, so blank
                 # comment text before tokenizing (offsets are preserved).
                 command = _sanitize_shell_comments(inner)
-                segments.extend(_segments_in_tokens(_tokenize_shell(command), command, 1))
+                segments.extend(_segments_in_tokens(_tokenize_shell(command), command, depth + 1))
+                if depth < NESTED_COMMAND_DEPTH:
+                    segments.extend(_body_substitutions(command, depth + 1))
                 index = end
                 continue
         index += 1

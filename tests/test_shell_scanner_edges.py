@@ -360,3 +360,22 @@ def test_literal_substitution_text_is_not_a_command(script: str) -> None:
 )
 def test_privilege_wrappers_are_followed(script: str) -> None:
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        'echo $(echo "$(uvx pre-commit==4.7.0)")',
+        "echo $(echo `uvx pre-commit==4.7.0`)",
+        'echo "$(echo `uvx pre-commit==4.7.0`)"',
+        'cat <<EOF\n$(echo "$(uvx pre-commit==4.7.0)")\nEOF',
+        "cat <<EOF\n$(echo `uvx pre-commit==4.7.0`)\nEOF",
+    ],
+)
+def test_nested_substitutions_are_scanned(script: str) -> None:
+    # A quoted or backtick substitution nested in another still runs.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_nested_substitution_without_a_pin_is_silent() -> None:
+    assert _guard._inline_ci_tool_uvx_pins('echo $(echo "$(echo hi)")') == []
