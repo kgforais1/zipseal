@@ -23,7 +23,6 @@ from shell_timeout import _skip_timeout_options
 from shell_words import (
     ASSIGNMENT,
     IO_NUMBER,
-    LITERAL_EXPANDED_WORD,
     SHELL_KEYWORDS,
     SHELL_OPERATORS,
     _bare_expansion_word,
@@ -76,8 +75,15 @@ def _collect_inline_tool_run_arguments(
     tokens: list[tuple[str, int, int]],
     line: str,
     index: int,
-) -> tuple[list[str], int]:
+) -> tuple[list[str], int, list[tuple[int, int]]]:
+    """Return the invocation's arguments, the next index, and nested regions.
+
+    A `$( … )` inside the argument list is an argument, but its contents are a
+    command region of their own, so the caller scans that span for more
+    invocations.
+    """
     collected: list[str] = []
+    nested: list[tuple[int, int]] = []
     while index < len(tokens):
         argument, argument_start, _argument_end = tokens[index]
         # An unquoted substitution that expands to nothing removes its word,
@@ -85,6 +91,7 @@ def _collect_inline_tool_run_arguments(
         # zizmor==1.2.3` runs the pinned command). A backtick substitution is
         # one token; `$( … )` arrives as the operator tokens.
         if argument == "$" and index + 1 < len(tokens) and tokens[index + 1][0] == "(":
+            inner_start = index + 2
             index += 1  # the dollar
             depth = 0
             while index < len(tokens):
@@ -92,6 +99,7 @@ def _collect_inline_tool_run_arguments(
                 index += 1
                 if depth <= 0:
                     break
+            nested.append((inner_start, index - 1))
             continue
         if argument[:1] == "`" and argument[-1:] == "`" and len(argument) > 1:
             index += 1
@@ -100,12 +108,14 @@ def _collect_inline_tool_run_arguments(
             # A command substitution glued to the previous word: it expands
             # to nothing more often than not, so the words after it are still
             # the arguments.
+            inner_start = index + 1
             depth = 0
             while index < len(tokens):
                 depth += tokens[index][0].count("(") - tokens[index][0].count(")")
                 index += 1
                 if depth <= 0:
                     break
+            nested.append((inner_start, index - 1))
             continue
         # A brace is an ordinary argument word to a running command (`uvx }
         # zizmor==1` still runs the pin); only real separators end it.
@@ -121,7 +131,7 @@ def _collect_inline_tool_run_arguments(
             continue
         collected.append(argument)
         index += 1
-    return collected, index
+    return collected, index, nested
 
 
 def _skip_env_options(
@@ -261,9 +271,6 @@ def _prefix_from_expanded_word(
         # An empty expansion vanishes after shell expansion, leaving the
         # next word as the command. Glued suffixes and pinned spellings
         # are not prefixes; literal single-quoted operands never expand.
-        return index + 1
-    if start == LITERAL_EXPANDED_WORD and token == "":
-        # `env -S` drops empty fields, so the next word is the command.
         return index + 1
     return None
 
@@ -553,11 +560,10 @@ def _try_inline_uv_invocation(
     index: int,
     *,
     expect_command: bool,
-) -> tuple[list[str], int] | None:
+) -> tuple[list[str], int, list[tuple[int, int]]] | None:
     if not expect_command:
         return None
     arguments = _invocation_argument_index(tokens, line, index)
     if arguments is None:
         return None
-    run_args, index = _collect_inline_tool_run_arguments(tokens, line, arguments)
-    return run_args, index
+    return _collect_inline_tool_run_arguments(tokens, line, arguments)

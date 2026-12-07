@@ -23,10 +23,15 @@ from shell_lex import (
 )
 from shell_words import _unquoted_command_separator
 
+NESTED_COMMAND_DEPTH = 20
 
-def _uvx_segments_from_line(line: str) -> list[str]:
-    """Return argument tokens for inline `uvx` / `uv tool run` on one shell line."""
-    tokens = _tokenize_shell(line)
+
+def _segments_in_tokens(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    depth: int = 0,
+) -> list[str]:
+    """Return the argument segments of every invocation in `tokens`."""
     segments: list[str] = []
     expect_command = True
     index = 0
@@ -45,14 +50,23 @@ def _uvx_segments_from_line(line: str) -> list[str]:
             break
         invocation = _try_inline_uv_invocation(tokens, line, index, expect_command=expect_command)
         if invocation is not None:
-            run_args, index = invocation
+            run_args, index, nested = invocation
             segments.extend(run_args)
+            if depth < NESTED_COMMAND_DEPTH:
+                for begin, end in nested:
+                    if begin < end:
+                        segments.extend(_segments_in_tokens(tokens[begin:end], line, depth + 1))
             expect_command = False
             continue
         if expect_command:
             expect_command = False
         index += 1
     return segments
+
+
+def _uvx_segments_from_line(line: str) -> list[str]:
+    """Return argument tokens for inline `uvx` / `uv tool run` on one shell line."""
+    return _segments_in_tokens(_tokenize_shell(line), line)
 
 
 def _uvx_invocation_segments(text: str) -> list[str]:

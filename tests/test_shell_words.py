@@ -170,8 +170,8 @@ def test_vanished_glued_operand_makes_the_next_word_the_operand() -> None:
 
 def test_option_at_end_of_line_does_not_crash() -> None:
     # A trailing option with no operand indexes nothing past the line.
-    assert _guard._inline_ci_tool_uvx_pins("- run: env --split-string=") == []
-    assert _guard._inline_ci_tool_uvx_pins("- run: env -S") == []
+    assert _guard._inline_ci_tool_uvx_pins("env --split-string=") == []
+    assert _guard._inline_ci_tool_uvx_pins("env -S") == []
 
 
 def test_vanished_glued_operand_still_lets_the_command_run() -> None:
@@ -338,8 +338,10 @@ def test_env_split_synthetic_glued_word_is_the_pinned_command() -> None:
     assert _guard._inline_ci_tool_uvx_pins('env -S "$X""uvx" zizmor==1.2.3') == ["zizmor"]
     assert _guard._inline_ci_tool_uvx_pins('env -S ""$X""uvx zizmor==1.2.3') == ["zizmor"]
     assert _guard._inline_ci_tool_uvx_pins('env -S ""uvx${X:-} zizmor==1.2.3"') == ["zizmor"]
-    # `env -S` drops empty fields, so an empty word is a vanishing word.
-    assert _guard._inline_ci_tool_uvx_pins("env -S '\"\" uvx zizmor==1.2.3'") == ["zizmor"]
+    # An explicit quoted empty field is argv[0] for env, so nothing runs.
+    assert _guard._inline_ci_tool_uvx_pins("env -S '\"\" uvx zizmor==1.2.3'") == []
+    # Leading whitespace, with no quoted empty word, still leaves uvx first.
+    assert _guard._inline_ci_tool_uvx_pins("env -S ' uvx zizmor==1.2.3'") == ["zizmor"]
 
 
 def test_vanishing_substitution_words_do_not_end_the_invocation() -> None:

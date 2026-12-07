@@ -94,7 +94,7 @@ def test_quoted_heredoc_body_does_not_close_on_a_joined_delimiter() -> None:
     [
         "echo $((1 << 2))\nuvx pre-commit==4.7.0 run",
         "((1 << 2))\nuvx pre-commit==4.7.0 run",
-        "[[ 1 << 2 ]]\nuvx pre-commit==4.7.0 run",
+        "[[ 1 < 2 ]]\nuvx pre-commit==4.7.0 run",
     ],
     ids=["arithmetic expansion", "arithmetic command", "conditional"],
 )

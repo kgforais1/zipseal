@@ -209,3 +209,44 @@ def test_timeout_prefix_word_of_expansions_only_can_vanish() -> None:
     # `$(true)$X5` is two expansions and no literal, so it may disappear and
     # leave `uvx` as the duration (an invalid one): nothing runs.
     assert _guard._inline_ci_tool_uvx_pins("timeout $(true)$X5 uvx pre-commit==4.7.0 run") == []
+
+
+def test_option_split_treats_backslash_underscore_as_a_separator() -> None:
+    # GNU `env -S` splits on `\_`; shlex would keep `uvx_zizmor==…` as one word.
+    assert _guard._inline_ci_tool_uvx_pins(r"env -S 'uvx\_zizmor==1.2.3'") == ["zizmor"]
+    assert _guard._inline_ci_tool_uvx_pins(r"env -S 'uvx\_--verbose\_zizmor==1.2.3'") == ["zizmor"]
+    # A doubled backslash is a literal backslash, not a separator.
+    assert _guard._inline_ci_tool_uvx_pins(r"env -S 'uvx\\_zizmor==1.2.3'") == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "uvx $(uvx zizmor==1.2.3)",
+        "uvx --from $(uvx zizmor==1.2.3) pre-commit==4.7.0",
+        "uvx $(echo $(uvx zizmor==1.2.3))",
+        "echo $(uvx zizmor==1.2.3)",
+        "FOO=$(uvx zizmor==1.2.3)",
+        "echo hi $(uvx zizmor==1.2.3) && uvx pip-audit==1.2.3",
+    ],
+)
+def test_pins_inside_a_command_substitution_are_reported(script: str) -> None:
+    # The substitution's output is an argument, but the commands inside it
+    # still run, so a pin there must be reported.
+    assert "zizmor" in _guard._inline_ci_tool_uvx_pins(script)
+
+
+def test_substitution_without_a_pin_is_silent() -> None:
+    assert _guard._inline_ci_tool_uvx_pins("uvx $(echo zizmor==1.2.3)") == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "env -Suvx zizmor==1.2.3",
+        'env "-S"uvx zizmor==1.2.3',
+        "env -S'uvx zizmor==1.2.3'",
+    ],
+)
+def test_attached_split_option_spellings_report(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["zizmor"]

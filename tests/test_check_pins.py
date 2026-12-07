@@ -487,11 +487,21 @@ def test_escaped_separators_do_not_start_comments() -> None:
     assert _guard._unquoted_comment_start("echo #x", 0) == 5
 
 
-def test_comment_line_does_not_join_continuation() -> None:
+def test_comment_line_joins_continuation_before_comment_detection() -> None:
+    # Backslash-newline is removed before comments are found, so the joined
+    # line carries the `#` at a word boundary; it still starts a comment.
     joined = _guard._join_shell_continuations("uvx foo \\\n# comment\npre-commit==4.7.0")
-    assert joined.splitlines() == ["uvx foo ", "# comment", "pre-commit==4.7.0"]
-    findings = _guard._inline_ci_tool_uvx_pins(joined)
-    assert findings == []
+    assert joined.splitlines()[0] == "uvx foo # comment"
+    assert _guard._inline_ci_tool_uvx_pins("uvx foo \\\n# comment\nuvx pre-commit==4.7.0") == [
+        "pre-commit"
+    ]
+
+
+def test_hash_after_a_continued_word_stays_in_the_argument() -> None:
+    # `/tmp/cache\` + `#tmp` joins into one word, so the `#` is not a comment
+    # and the pin after it still runs.
+    script = "uvx --from /tmp/cache\\\n#tmp pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
 
 
 def test_leading_redirection_block_reports_inline_uvx_pin(tmp_path: Path) -> None:
@@ -530,3 +540,25 @@ def test_inline_pin_after_shell_construct_is_reported(
         f"{target}: job 'check' step 0 pins pre-commit inline with uvx or uv tool run; "
         "add it to the ci dependency group and use uv run --group ci"
     ]
+
+
+def test_spaced_inline_pin_is_reported() -> None:
+    # A quoted PEP 508 requirement may put spaces around `==`; uvx resolves it
+    # as a pin (`uvx "pre-commit == 4.7.0"`).
+    assert _guard._inline_ci_tool_uvx_pins('uvx "pre-commit == 4.7.0" run') == ["pre-commit"]
+    assert _guard._inline_ci_tool_uvx_pins("uvx 'pip-audit[extra] == 2.10.1'") == ["pip-audit"]
+    # An unquoted `==` is a separate argument, so it is not a pin.
+    assert _guard._inline_ci_tool_uvx_pins("uvx pre-commit == 4.7.0") == []
+
+
+def test_helper_change_scans_every_workflow(tmp_path: Path, monkeypatch) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    target = workflows / "ci.yml"
+    target.write_text(_run_block("uvx pre-commit==4.7.0 run"), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    # The helper file carries no pins itself, so the hook must fall back to
+    # the workflows; otherwise a scanner change would pass silently.
+    assert _guard.main(["hooks/scripts/shell_words.py"]) == 1
+    target.write_text(_run_block("uv run --group ci pre-commit run"), encoding="utf-8")
+    assert _guard.main(["hooks/scripts/shell_words.py"]) == 0

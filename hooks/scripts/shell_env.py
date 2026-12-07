@@ -26,13 +26,20 @@ from shell_words import (
     _word_source,
 )
 
+ENV_SPACE_ESCAPE = re.compile(r"(?<!\\)\\_")
+
 
 def _split_shell_words(value: str) -> list[str]:
-    """Split a shell word list the way `env -S` does."""
+    r"""Split a shell word list the way `env -S` does.
+
+    GNU `env -S` treats an unescaped `\_` as a separator; `shlex` would keep
+    the underscore attached to the word (`uvx\_zizmor==1.2.3`).
+    """
+    prepared = ENV_SPACE_ESCAPE.sub(" ", value)
     try:
-        return shlex.split(value)
+        return shlex.split(prepared)
     except ValueError:
-        return value.split()
+        return prepared.split()
 
 
 def _env_operand_single_quoted(line: str, option: str, operand_start: int) -> bool:

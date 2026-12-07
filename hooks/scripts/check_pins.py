@@ -47,7 +47,7 @@ COMMENT = re.compile(r"#[ \t]*\S")
 USES_SHA = re.compile(r"\A[^@\s]+@[0-9a-f]{40}\Z")
 CI_LOCKED_TOOLS = frozenset({"pip-audit", "pre-commit", "zizmor"})
 PKG_VERSION_PIN = re.compile(
-    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?==(?P<version>[^\s'\"]+)",
+    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*==\s*(?P<version>[^\s'\"]+)",
     re.IGNORECASE,
 )
 
@@ -248,8 +248,28 @@ def scan(path: Path) -> list[str]:
     return []
 
 
+def _is_shell_helper(path: Path) -> bool:
+    """True for a file that only drives or supports the shell scanner."""
+    normalized = path.as_posix()
+    return normalized.startswith("hooks/scripts/shell_") or normalized == (
+        "hooks/scripts/check_pins.py"
+    )
+
+
+def _workflow_paths() -> list[Path]:
+    return sorted(Path(".github/workflows").glob("*.y*ml"))
+
+
 def main(argv: list[str]) -> int:
-    findings = [f for name in argv for f in scan(Path(name))]
+    paths = [Path(name) for name in argv]
+    if any(_is_shell_helper(path) for path in paths):
+        # A scanner change must still exercise the workflow rules: the helper
+        # file itself carries no pins, so checking only it would pass silently.
+        paths += _workflow_paths()
+        config = Path(".pre-commit-config.yaml")
+        if config.exists():
+            paths.append(config)
+    findings = [f for path in paths for f in scan(path)]
     for finding in findings:
         print(f"[pins] {finding}", file=sys.stderr)
     return 1 if findings else 0

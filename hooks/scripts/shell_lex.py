@@ -63,14 +63,6 @@ def _physical_line_continues(line: str) -> bool:
     return True
 
 
-def _line_starts_shell_comment(line: str) -> bool:
-    body = line.rstrip("\r\n")
-    leading = len(body) - len(body.lstrip())
-    if leading >= len(body):
-        return False
-    return _unquoted_comment_start(body, leading) == leading
-
-
 def _join_shell_command(lines: list[str], index: int) -> tuple[str, int]:
     """Join one logical command that starts at `lines[index]`.
 
@@ -80,11 +72,9 @@ def _join_shell_command(lines: list[str], index: int) -> tuple[str, int]:
     consumed = 1
     while index + consumed < len(lines) and _physical_line_continues(merged):
         next_line = lines[index + consumed]
-        if _line_starts_shell_comment(next_line):
-            merged = merged.rstrip("\r\n")
-            if merged.endswith("\\"):
-                merged = merged[:-1]
-            break
+        # Backslash-newline is removed before tokens are formed, so a `#` on
+        # the continued line is a comment only if the joined text puts it at a
+        # word boundary (`/tmp/cache\` + `#tmp` keeps the argument).
         consumed += 1
         merged = merged.rstrip("\r\n")
         if merged.endswith("\\"):
