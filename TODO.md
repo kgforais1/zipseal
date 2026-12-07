@@ -60,3 +60,13 @@ An item that needs more than a few lines of thought gets a plan in
   therefore read as code and can report a pin that never runs. Teach the
   scanner that a `((` group holding a `;` is a subshell, or track the group
   across lines, so the body is skipped.
+- The `check_pins.py` shell scanner's final review round (real Bash 5.3
+  differential, 528 tests, seeds 21/55/99/7/2/3/4 MISS=0) left non-blocking
+  long-tail gaps, each verified against real Bash and each missed by the
+  scanner at every commit: `timeout` skips only a bare duration
+  (`timeout -k 10 5 uvx …`, `timeout -s KILL …`, `timeout --foreground …`,
+  `timeout >/dev/null 5 uvx …`); `timeout`/`nohup` inside an `env -S`
+  operand (`env -S "nohup uvx …"`); quoted wrapper names (`"env" uvx …`,
+  `"nohup" uvx …`); one new conservative false report (`env -S "--" 2>&1 exec
+  uvx …` — the redirection belongs to the `env` command, so Bash runs
+  nothing); and the corpora barely generate `timeout`/`nohup` forms.
