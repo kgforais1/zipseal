@@ -21,7 +21,7 @@ from shell_words import (
     _expanded_word_vanishes,
     _glued_uvx_word,
     _locate_token,
-    _plain_utility_word,
+    _operand_after_redirections,
     _suffix_uvx_word,
     _token_backslash_leading,
     _token_expanded,
@@ -61,12 +61,19 @@ ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C", "-P"})
 
 ENV_WRAPPER_FLAGS_NO_OPERAND = frozenset({"-i", "-0", "-v", "--ignore-environment", "--null"})
 
-# A synthetic option-looking word after `--` is env's command, not an option.
-ENV_COMMAND_WORD = -3
-
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 
 HEREDOC_DASH_OPERATOR = "<<"
+
+ENV_END_OF_OPTIONS = "--"
+
+# A shell-only word in env's argv is not a binary. The marker stops the scan
+# from reading it as a keyword or wrapper and ends the command position.
+ENV_COMMAND_WORD = -3
+
+# After `env`'s options, a word is the binary `env` execs. These names are not
+# binaries (or are the shell forms of one), so they cannot be the command.
+SHELL_ONLY_AFTER_ENV = (SHELL_KEYWORDS - {"command", "env", "time"}) | {"exec", "builtin"}
 
 
 def _wrapper_leading_token(token: str) -> bool:
@@ -147,21 +154,11 @@ def _skip_wrapper_options(
 ) -> int:
     while index < len(tokens):
         option, option_start, _option_end = tokens[index]
+        if wrapper == "env" and option == ENV_END_OF_OPTIONS:
+            # `--` ends env's options whether it was split out of the operand
+            # or written plainly; the next word is the utility.
+            return _env_utility_index(tokens, line, index + 1, options_ended=True)
         if _token_expanded(option_start):
-            if wrapper == "env" and option == "--":
-                # A split -- ends env's options; the next word is the utility.
-                command_index = index + 1
-                while command_index < len(tokens) and ASSIGNMENT.match(tokens[command_index][0]):
-                    command_index += 1
-                if command_index < len(tokens):
-                    command, command_start, end = tokens[command_index]
-                    if _plain_utility_word(line, command, command_start) and command not in (
-                        "command",
-                        "env",
-                        "time",
-                    ):
-                        tokens[command_index] = (command, ENV_COMMAND_WORD, end)
-                return command_index
             if _expanded_word_vanishes(line, option, option_start):
                 index += 1
                 continue
@@ -185,6 +182,40 @@ def _skip_wrapper_options(
         operands = _wrapper_flag_operand_count(wrapper, option)
         index += 1
         index += operands
+    if wrapper == "env":
+        return _env_utility_index(tokens, line, index, options_ended=False)
+    return index
+
+
+def _env_utility_index(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    *,
+    options_ended: bool,
+) -> int:
+    """Return the index of `env`'s utility word.
+
+    After `env`'s own options end, the next word is the `argv[0]` that `env`
+    execs, once assignments and shell redirections are skipped. A shell-only
+    name is not a binary, and after `--` an option-looking word is not an
+    option either, so neither can be the command: the scan tags it so a later
+    pinned word is not read as one.
+    """
+    while index < len(tokens):
+        if ASSIGNMENT.match(tokens[index][0]):
+            index += 1
+            continue
+        skipped = _operand_after_redirections(tokens, line, index)
+        if skipped != index:
+            index = skipped
+            continue
+        break
+    if index >= len(tokens):
+        return index
+    word, _word_start, end = tokens[index]
+    if word in SHELL_ONLY_AFTER_ENV or (options_ended and word.startswith("-")):
+        tokens[index] = (word, ENV_COMMAND_WORD, end)
     return index
 
 

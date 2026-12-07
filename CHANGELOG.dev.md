@@ -441,6 +441,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- `check-pins` reads `env`'s utility as a binary name: after `env`'s options
+  end (including after `--`), a shell-only word (`exec`, `builtin`, a keyword)
+  or an option-looking word is not a command, so `env -- exec uvx …`,
+  `env -S "--" 2>&1 exec uvx …`, `env -S "" exec uvx …` and
+  `env -S '-- -u HOME uvx …'` stay silent, while assignments, redirections,
+  `time`, `command`, `timeout` and `uvx` still report.
 - `check-pins` sees wrappers whose name is quoted or partly quoted (`"env"
   uvx …`, `e"nv" …`, `"timeout" 5 …`, `"exec" …`, `"command" …`,
   `"time" …`): quoting suppresses syntax, not command lookup. `builtin` now

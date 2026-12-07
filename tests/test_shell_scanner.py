@@ -509,3 +509,45 @@ def test_builtin_only_reaches_builtins(script: str) -> None:
 )
 def test_builtin_chains_still_run_the_command(script: str) -> None:
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "env -- exec uvx pre-commit==4.7.0 run",
+        "env -- builtin uvx pre-commit==4.7.0 run",
+        "env -- if uvx pre-commit==4.7.0 run",
+        'env -S "--" exec uvx pre-commit==4.7.0 run',
+        'env -S "--" 2>&1 exec uvx pre-commit==4.7.0 run',
+        'env -S "--" if uvx pre-commit==4.7.0 run',
+        'env -S "--" builtin uvx pre-commit==4.7.0 run',
+        'env -S "" exec uvx pre-commit==4.7.0 run',
+        'env -S "$X" exec uvx pre-commit==4.7.0 run',
+        "env -S '' -- -- uvx pre-commit==4.7.0 run",
+        "env -S'-- -u HOME uvx pre-commit==4.7.0 run'",
+        "env -S '--time uvx pre-commit==4.7.0 run'",
+    ],
+)
+def test_env_utility_is_a_binary_name(script: str) -> None:
+    # After env's options end, the next word is `argv[0]`. A shell-only or
+    # option-looking word is not a binary, so env runs nothing.
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "env uvx pre-commit==4.7.0 run",
+        "env -- uvx pre-commit==4.7.0 run",
+        "env -- FOO=1 uvx pre-commit==4.7.0 run",
+        "env -- 2>&1 FOO=1 uvx pre-commit==4.7.0 run",
+        "env -- time uvx pre-commit==4.7.0 run",
+        'env -S "--" 2>&1 FOO=1 uvx pre-commit==4.7.0 run',
+        'env -S "--" time uvx pre-commit==4.7.0 run',
+        'env -S "--" timeout 5 uvx pre-commit==4.7.0 run',
+        'env -S "--" uvx pre-commit==4.7.0 run',
+        "env -S '-u PYTHONPATH uvx pre-commit==4.7.0 run'",
+    ],
+)
+def test_env_utility_keeps_real_commands(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
