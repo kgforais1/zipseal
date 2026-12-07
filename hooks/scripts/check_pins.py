@@ -248,28 +248,20 @@ def scan(path: Path) -> list[str]:
     return []
 
 
-def _is_shell_helper(path: Path) -> bool:
-    """True for a file that only drives or supports the shell scanner."""
-    if path.parent.parts[-2:] != ("hooks", "scripts"):
-        return False
-    name = path.name
-    return name.startswith("shell_") or name == "check_pins.py"
-
-
-def _workflow_paths() -> list[Path]:
-    return sorted(Path(".github/workflows").glob("*.y*ml"))
+def _repository_targets() -> list[Path]:
+    """Return the repository files the pin rules apply to."""
+    targets = [Path(".pre-commit-config.yaml"), Path(CI_UV_CONFIG)]
+    targets += sorted(Path(".github/workflows").glob("*.y*ml"))
+    return [path for path in targets if path.exists()]
 
 
 def main(argv: list[str]) -> int:
-    paths = [Path(name) for name in argv]
-    if any(_is_shell_helper(path) for path in paths):
-        # A scanner change must still exercise the workflow rules: the helper
-        # file itself carries no pins, so checking only it would pass silently.
-        paths += _workflow_paths()
-        config = Path(".pre-commit-config.yaml")
-        if config.exists():
-            paths.append(config)
-    findings = [f for path in dict.fromkeys(paths) for f in scan(path)]
+    # The rules apply to fixed repository files, so every run checks all of
+    # them. Two consequences: a scanner change can never run a hook that
+    # checks nothing, and the hook never reads a path taken from its
+    # arguments (pre-commit's file list only decides whether the hook runs).
+    del argv
+    findings = [f for path in _repository_targets() for f in scan(path)]
     for finding in findings:
         print(f"[pins] {finding}", file=sys.stderr)
     return 1 if findings else 0

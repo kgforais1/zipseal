@@ -462,13 +462,16 @@ def test_scan_dispatches_on_filename(tmp_path: Path) -> None:
     assert scan(uv_config) == []
 
 
-def test_main_exit_codes(tmp_path: Path, capsys) -> None:
+def test_main_exit_codes(tmp_path: Path, monkeypatch, capsys) -> None:
+    # The hook always runs at the repository root, and checks the repository's
+    # own files; its arguments only decide whether pre-commit runs it.
     target = tmp_path / ".pre-commit-config.yaml"
     target.write_text(_config(REPO, f"{VALID_SHA}  # v6"), encoding="utf-8")
-    assert main([str(target)]) == 0
+    monkeypatch.chdir(tmp_path)
+    assert main([".pre-commit-config.yaml"]) == 0
     assert capsys.readouterr().err == ""
     target.write_text(_config(REPO, "v1.0.0"), encoding="utf-8")
-    assert main([str(target)]) == 1
+    assert main([".pre-commit-config.yaml"]) == 1
     assert capsys.readouterr().err != ""
 
 
@@ -567,25 +570,6 @@ def test_helper_change_scans_every_workflow(tmp_path: Path, monkeypatch) -> None
 def test_spaced_pin_requires_a_version_not_an_operator() -> None:
     # `===` is malformed, not a pin; uv rejects it, so it stays silent.
     assert _guard._inline_ci_tool_uvx_pins('uvx "pre-commit ==="') == []
-
-
-def test_helper_and_workflow_input_reports_once(tmp_path: Path, monkeypatch, capsys) -> None:
-    workflows = tmp_path / ".github" / "workflows"
-    workflows.mkdir(parents=True)
-    (workflows / "ci.yml").write_text(_run_block("uvx pre-commit==4.7.0 run"), encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
-    exit_code = _guard.main(["hooks/scripts/shell_words.py", ".github/workflows/ci.yml"])
-    assert exit_code == 1
-    assert capsys.readouterr().err.count("pins pre-commit inline") == 1
-
-
-def test_absolute_helper_path_still_scans_workflows(tmp_path: Path, monkeypatch) -> None:
-    workflows = tmp_path / ".github" / "workflows"
-    workflows.mkdir(parents=True)
-    (workflows / "ci.yml").write_text(_run_block("uvx pre-commit==4.7.0 run"), encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
-    helper = tmp_path / "hooks" / "scripts" / "shell_words.py"
-    assert _guard.main([str(helper)]) == 1
 
 
 def test_every_scanner_module_triggers_the_hook() -> None:
