@@ -143,7 +143,12 @@ def _locate_token(line: str, token: str, start: int) -> int:
 
     Recorded offsets shift by one when the previous token ended without
     whitespace, because `shlex` consumed that character as its lookahead.
+    A synthetic token (`env -S`, a negative marker) has no source position, so
+    its offset is returned unchanged rather than indexing from the end of the
+    line.
     """
+    if start < 0:
+        return start
     if line.startswith(token, start):
         return start
     if start > 0 and line.startswith(token, start - 1):

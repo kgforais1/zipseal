@@ -437,6 +437,14 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- `check-pins` now sees the pin behind every `timeout` form real Bash
+  accepts: `-k 10`/`-k10`, `-s KILL`/`-sKILL`, `--kill-after=2`/`--kill-after
+  2`, `--signal=KILL`, `--foreground`, `--preserve-status`, `-v`, `-f`, `-p`,
+  `--`, and a redirection before the duration. The rejected forms (`-k=10`,
+  `-s=KILL`, a missing duration) stay silent, and a `;` after `timeout` no
+  longer swallows the next command. `_locate_token` also stops indexing from
+  the end of the line for a synthetic `env -S` token
+  ([plan](dev-docs/plans/2026-12-06-shell-scanner-split-and-gaps.md)).
 - The release pipeline's `setup-uv` pin moves from uv 0.12.24 to 0.13.9.
   0.12.24's embedded Python manifest stops at 3.13.16 while `BUILD_PYTHON`
   is 3.13.17, so the first rehearsal failed `check-hooks` and

@@ -849,3 +849,72 @@ def test_backslash_continuation_rules() -> None:
     spaced = _guard._join_shell_continuations("uvx foo \\ \npre-commit==4.7.0")
     assert spaced.splitlines()[0].endswith("\\ ")
     assert _guard._inline_ci_tool_uvx_pins(spaced) == []
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "-k 10 ",
+        "-k10 ",
+        "-s KILL ",
+        "-sKILL ",
+        "--kill-after=2 ",
+        "--kill-after 2 ",
+        "--signal=KILL ",
+        "--signal KILL ",
+        "--foreground ",
+        "--preserve-status ",
+        "-v ",
+        "-f ",
+        "-p ",
+        "-- ",
+    ],
+)
+def test_timeout_options_still_reach_the_command(option: str) -> None:
+    # Every option form real `timeout` accepts leaves the duration and then
+    # the command in place.
+    script = f"timeout {option}5 uvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_timeout_skips_a_redirection_before_the_duration() -> None:
+    for redirect in (">/dev/null", "2>/dev/null", "2>&1", "< /dev/null"):
+        script = f"timeout {redirect} 5 uvx pre-commit==4.7.0 run"
+        assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "timeout 5 echo uvx pre-commit==4.7.0 run",
+        "timeout 5",
+        "timeout -k",
+        "timeout -k 10",
+        "timeout --",
+        "timeout -k=10 5 uvx pre-commit==4.7.0 run",
+        "timeout -s=KILL 5 uvx pre-commit==4.7.0 run",
+    ],
+    ids=[
+        "not-the-command",
+        "no-command",
+        "missing-operand",
+        "missing-duration",
+        "end-of-options-only",
+        "rejected-k-form",
+        "rejected-s-form",
+    ],
+)
+def test_timeout_without_a_command_is_silent(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "timeout -k; uvx pre-commit==4.7.0 run",
+        "timeout 5; uvx pre-commit==4.7.0 run",
+    ],
+)
+def test_timeout_stops_at_a_separator(script: str) -> None:
+    # `timeout` fails, and the command after `;` still runs.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
