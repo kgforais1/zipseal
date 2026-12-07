@@ -130,6 +130,13 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- The shell scanner's three highest-complexity functions are split into
+  focused helpers (`_prefix_from_expanded_word`, `_skip_redirection_token`,
+  `_redirection_start`, `_heredoc_at`, `_skip_group`,
+  `_invocation_argument_index`, `_index_after_word`) so CodeFactor stops
+  reporting complex methods. No behavior change: 528 tests pass and the fuzz
+  corpora are byte-identical. `mccabe` drops `_consume_command_prefix` from 23
+  to 8 ([plan](dev-docs/plans/2026-12-06-shell-scanner-split-and-gaps.md)).
 - `hooks/scripts/shell_scanner.py` splits into `shell_lex.py` (continuations,
   comments, tokenizing), `shell_heredoc.py` (arithmetic/conditional groups and
   here-documents), `shell_env.py` (`env -S` splitting) and `shell_commands.py`

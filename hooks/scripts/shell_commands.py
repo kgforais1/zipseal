@@ -187,6 +187,151 @@ def _skip_wrapper_options(
     return index
 
 
+def _quoted_word_is_prefix(line: str, token: str, start: int) -> bool:
+    """True when a quoted word may still act as a shell prefix.
+
+    Quoting blocks syntax interpretation, with one exception: a double-quoted
+    expansion can vanish (`"$X" uvx …`), leaving the next word as the command.
+    """
+    if not _token_quoted(line, _locate_token(line, token, start)):
+        return True
+    return _word_source(line, token, start).startswith('"') and _bare_expansion_word(
+        line, token, start
+    )
+
+
+def _env_option_word_skip(token: str) -> int:
+    """Return how many words an `env -S` option word consumes."""
+    if token in ENV_WRAPPER_FLAGS_WITH_OPERAND:
+        return 2
+    if token in ENV_WRAPPER_FLAGS_NO_OPERAND or (token.startswith("-") and "=" in token):
+        return 1
+    return 0
+
+
+def _prefix_from_expanded_word(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> int | None:
+    """Advance past a word that came from an expanded `env -S` operand."""
+    token, start, _end = tokens[index]
+    if start == ENV_COMMAND_WORD:
+        return None
+    if token in ("time",):
+        return index + 1
+    if token in ("command", "env"):
+        return _skip_wrapper_options(tokens, line, index + 1, wrapper=token)
+    # An expanded `env -S` word is an argument vector entry, not shell
+    # syntax. `env` still reads its own options, assignments and flag
+    # operands before the utility, so skip those to reach the command word.
+    if ASSIGNMENT.match(token):
+        return index + 1
+    skip = _env_option_word_skip(token)
+    if skip:
+        return index + skip
+    if _expanded_word_vanishes(line, token, start):
+        # An empty expansion vanishes after shell expansion, leaving the
+        # next word as the command. Glued suffixes and pinned spellings
+        # are not prefixes; literal single-quoted operands never expand.
+        return index + 1
+    if start == LITERAL_EXPANDED_WORD and token == "":
+        # `env -S` drops empty fields, so the next word is the command.
+        return index + 1
+    return None
+
+
+def _redirection_start(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> tuple[int, str, int]:
+    """Return the redirection operator's index, value and source offset.
+
+    An IO number counts only glued to its operator (`2>&1`), so it is folded
+    into the operator here.
+    """
+    token, start, _end = tokens[index]
+    nxt = tokens[index + 1] if index + 1 < len(tokens) else None
+    if nxt is None or not IO_NUMBER.match(token):
+        return index, token, start
+    # Recorded token offsets shift, so locate the digits in the source text:
+    # skip any whitespace the record swallowed, then require the operator's
+    # first character right after the digits. Bash lets a number prefix only
+    # redirections starting with < or >, never `&>`.
+    pos = next((i for i in range(start, len(line)) if not line[i].isspace()), start)
+    glued = not line.startswith(token, pos) or line[pos + len(token) :].startswith(nxt[0])
+    if not glued or _token_backslash_leading(line, pos) or nxt[0][:1] not in ("<", ">"):
+        return index, token, start
+    following = tokens[index + 1]
+    return index + 1, following[0], following[1]
+
+
+def _skip_heredoc_dash(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    token: str,
+    start: int,
+) -> int:
+    """Consume `<<-`'s spaced dash word, then the delimiter after it.
+
+    `<<-` with a spaced delimiter tokenizes as `<<` plus a lone `-`: the dash
+    belongs to the operator, and the word after it is the heredoc delimiter.
+    (`<<-EOF` already merges dash and delimiter into one token, which the plain
+    skip handles.) When the delimiter was quoted empty (`<<-""`), shlex merges
+    it with the dash into one `-` token whose source continues with a quote;
+    consuming a further word would eat the command, so the dash is only
+    consumed when the source after it separates.
+    """
+    dash_pos = _locate_token(line, token, start)
+    after_dash = line[dash_pos + 3 : dash_pos + 4]
+    separates = not after_dash or after_dash.isspace() or after_dash in SHELL_OPERATORS
+    if (
+        token == HEREDOC_DASH_OPERATOR
+        and tokens[index][0] == "-"
+        and line.startswith("<<-", dash_pos)
+        and separates
+    ):
+        index += 1
+    return index + 1
+
+
+def _skip_redirection_token(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> int | None:
+    """Return the index after a leading redirection, or `None` for none.
+
+    `None` lets the caller keep checking the same word for a vanishing
+    expansion.
+    """
+    index, token, start = _redirection_start(tokens, line, index)
+    if not _unquoted_redirection(token, line, start):
+        return None
+    index += 1
+    if index < len(tokens):
+        return _skip_heredoc_dash(tokens, line, index, token, start)
+    return index
+
+
+def _prefix_word_skip(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    token: str,
+) -> int | None:
+    """Return the next index for a keyword, `timeout` or a wrapper word."""
+    if token in SHELL_KEYWORDS:
+        return index + 1
+    if token.lower() in ("timeout",):
+        return index + 2
+    if token.lower() in SHELL_COMMAND_WRAPPERS:
+        return _skip_wrapper_options(tokens, line, index + 1, wrapper=token.lower())
+    return None
+
+
 def _consume_command_prefix(
     tokens: list[tuple[str, int, int]],
     line: str,
@@ -199,81 +344,17 @@ def _consume_command_prefix(
         return None
     token, start, _end = tokens[index]
     if _token_expanded(start):
-        if start == ENV_COMMAND_WORD:
-            return None
-        if token in ("time",):
-            return index + 1
-        if token in ("command", "env"):
-            return _skip_wrapper_options(tokens, line, index + 1, wrapper=token)
-        # An expanded `env -S` word is an argument vector entry, not shell
-        # syntax. `env` still reads its own options and assignments before the
-        # utility, so skip those to reach the command word.
-        if ASSIGNMENT.match(token):
-            return index + 1
-        if token in ENV_WRAPPER_FLAGS_WITH_OPERAND:
-            return index + 2
-        if token in ENV_WRAPPER_FLAGS_NO_OPERAND:
-            return index + 1
-        if token.startswith("-") and "=" in token:
-            return index + 1
-        if _expanded_word_vanishes(line, token, start):
-            # An empty expansion vanishes after shell expansion, leaving the
-            # next word as the command. Glued suffixes and pinned spellings
-            # are not prefixes; literal single-quoted operands never expand.
-            return index + 1
-        if start == LITERAL_EXPANDED_WORD and token == "":
-            # `env -S` drops empty fields, so the next word is the command.
-            return index + 1
+        return _prefix_from_expanded_word(tokens, line, index)
+    if not _quoted_word_is_prefix(line, token, start):
         return None
-    # Quoted words are not shell prefixes, except a double-quoted expansion
-    # that may vanish. Locate the token before checking its source quote.
-    if _token_quoted(line, _locate_token(line, token, start)) and not (
-        _word_source(line, token, start).startswith('"')
-        and _bare_expansion_word(line, token, start)
-    ):
-        return None
-    if token in SHELL_KEYWORDS:
-        return index + 1
-    if token.lower() in ("timeout",):
-        return index + 2
-    if token.lower() in SHELL_COMMAND_WRAPPERS:
-        return _skip_wrapper_options(tokens, line, index + 1, wrapper=token.lower())
+    prefix = _prefix_word_skip(tokens, line, index, token)
+    if prefix is not None:
+        return prefix
     if ASSIGNMENT.match(token):
         return index + 1
-    nxt = tokens[index + 1] if index + 1 < len(tokens) else None
-    if nxt is not None and IO_NUMBER.match(token):
-        # An IO number counts only glued to its operator (`2>&1`); recorded
-        # token offsets shift, so locate the digits in the source text: skip
-        # any whitespace the record swallowed, then require the operator's
-        # first character right after the digits. Bash lets a number prefix
-        # only redirections starting with < or >, never `&>`.
-        pos = next((i for i in range(start, len(line)) if not line[i].isspace()), start)
-        glued = not line.startswith(token, pos) or line[pos + len(token) :].startswith(nxt[0])
-        if glued and not _token_backslash_leading(line, pos) and nxt[0][:1] in ("<", ">"):
-            index += 1
-            token, start, _end = tokens[index]
-    if _unquoted_redirection(token, line, start):
-        index += 1
-        if index < len(tokens):
-            # `<<-` with a spaced delimiter tokenizes as `<<` plus a lone
-            # `-`: the dash belongs to the operator, and the word after it is
-            # the heredoc delimiter. (`<<-EOF` already merges dash and
-            # delimiter into one token, which the plain skip handles.) When
-            # the delimiter was quoted empty (`<<-""`), shlex merges it with
-            # the dash into one `-` token whose source continues with a
-            # quote; consuming a further word would eat the command, so the
-            # dash is only consumed when the source after it separates.
-            dash_pos = _locate_token(line, token, start)
-            after_dash = line[dash_pos + 3 : dash_pos + 4]
-            if (
-                token == HEREDOC_DASH_OPERATOR
-                and tokens[index][0] == "-"
-                and line.startswith("<<-", dash_pos)
-                and (not after_dash or after_dash.isspace() or after_dash in SHELL_OPERATORS)
-            ):
-                index += 1
-            index += 1
-        return index
+    redirection = _skip_redirection_token(tokens, line, index)
+    if redirection is not None:
+        return redirection
     if token.startswith(("$", "`")) and _bare_expansion_word(line, token, start):
         # An unset variable or an empty command substitution vanishes at run
         # time (`$X uvx …`, `&grave;true&grave; uvx …`), so the word after it
@@ -281,6 +362,63 @@ def _consume_command_prefix(
         # backtick word plus `x`) is a different word that Bash fails to
         # run. The report is conservative.
         return index + 1
+    return None
+
+
+def _index_after_word(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> int:
+    """Return the index after the source word that `tokens[index]` starts."""
+    token, start, _end = tokens[index]
+    word, begin = _word_span(line, token, start)
+    if begin < 0:
+        # A synthetic word (an inserted `env -S` word, a negative offset)
+        # has no source position, so it is a single token: the words after
+        # it are the arguments.
+        return index + 1
+    end = begin + len(word)
+    # Token spans carry the same one-character shift, so a token that
+    # straddles the word end is still inside it.
+    while index < len(tokens) and tokens[index][1] <= end:
+        index += 1
+    return index
+
+
+def _invocation_argument_index(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> int | None:
+    """Return where a `uvx` / `uv tool run` invocation's arguments start."""
+    token, start, _end = tokens[index]
+    # A quoted executable name still executes (`"uv" tool run …`), so a
+    # quote never hides this invocation.
+    if (
+        token.lower() == "uv"
+        and index + 2 < len(tokens)
+        and tokens[index + 1][0].lower() == "tool"
+        and tokens[index + 2][0].lower() == "run"
+    ):
+        return index + 3
+    if token.lower() == "uvx":
+        return index + 1
+    if _bare_uvx_source(line, token, start):
+        # A spelling Bash resolves to the pinned command: `uvx`, `$"uvx"`,
+        # `$'uvx'`, `"uvx"$''`.
+        return index + 1
+    if token.startswith(("$", "`")) and _glued_uvx_word(line, token, start):
+        # `$X"uvx"`, "`true`uvx": the expansion can be empty, so the word
+        # itself may run the pinned command. Treat it as the invocation and
+        # collect the words after the whole word.
+        return _index_after_word(tokens, line, index)
+    if _suffix_uvx_word(line, token, start):
+        # `uvx$X`, "uvx$(true)": the pinned command itself with a vanishing
+        # expansion glued after it, so the word is the invocation. A command
+        # substitution inside it splits the token stream, so the tokens that
+        # lie inside the word source are stepped over first.
+        return _index_after_word(tokens, line, index)
     return None
 
 
@@ -293,61 +431,8 @@ def _try_inline_uv_invocation(
 ) -> tuple[list[str], int] | None:
     if not expect_command:
         return None
-    token, start, _end = tokens[index]
-    # A quoted executable name still executes (`"uv" tool run …`), so a
-    # quote never hides this invocation.
-    if (
-        token.lower() == "uv"
-        and index + 2 < len(tokens)
-        and tokens[index + 1][0].lower() == "tool"
-        and tokens[index + 2][0].lower() == "run"
-    ):
-        # A quoted `uv` still executes (`"uv" tool run …`), so quoting does
-        # not hide this invocation.
-        index += 3
-        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
-        return run_args, index
-    if token.lower() == "uvx":
-        index += 1
-        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
-        return run_args, index
-    if _bare_uvx_source(line, token, start):
-        # A spelling Bash resolves to the pinned command: `uvx`, `$"uvx"`,
-        # `$'uvx'`, `"uvx"$''`.
-        index += 1
-        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
-        return run_args, index
-    if token.startswith(("$", "`")) and _glued_uvx_word(line, token, start):
-        # `$X"uvx"`, "`true`uvx": the expansion can be empty, so the word
-        # itself may run the pinned command. Treat it as the invocation and
-        # collect the words after the whole word.
-        word, begin = _word_span(line, token, start)
-        end = begin + len(word)
-        # Token spans carry the same one-character shift, so a token that
-        # straddles the word end is still inside it. A synthetic word (an
-        # inserted `env -S` word, a negative offset) has no source position,
-        # so it is a single token: the words after it are the arguments.
-        if begin < 0:
-            index += 1
-        else:
-            end = begin + len(word)
-            while index < len(tokens) and tokens[index][1] <= end:
-                index += 1
-        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
-        return run_args, index
-    if _suffix_uvx_word(line, token, start):
-        # `uvx$X`, "uvx$(true)": the pinned command itself with a vanishing
-        # expansion glued after it, so the word is the invocation. A command
-        # substitution inside it splits the token stream, so the tokens that
-        # lie inside the word source are stepped over first.
-        word, begin = _word_span(line, token, start)
-        end = begin + len(word)
-        if begin < 0:
-            index += 1
-        else:
-            end = begin + len(word)
-            while index < len(tokens) and tokens[index][1] <= end:
-                index += 1
-        run_args, index = _collect_inline_tool_run_arguments(tokens, line, index)
-        return run_args, index
-    return None
+    arguments = _invocation_argument_index(tokens, line, index)
+    if arguments is None:
+        return None
+    run_args, index = _collect_inline_tool_run_arguments(tokens, line, arguments)
+    return run_args, index

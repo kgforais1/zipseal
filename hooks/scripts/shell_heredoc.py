@@ -116,6 +116,48 @@ def _read_heredoc_delimiter(line: str, start: int) -> tuple[str, bool, int]:
     return "".join(parts), quoted, index
 
 
+def _skip_group(line: str, index: int) -> tuple[int, bool]:
+    """Advance past escapes, quotes and groups that cannot hold a heredoc.
+
+    Returns the next offset and whether the line must be abandoned. An
+    arithmetic group that never closes may continue on the next line, so its
+    `<<` cannot be read as a redirection; abandoning the line fails closed.
+    """
+    char = line[index]
+    if char == "\\":
+        return index + 2, False
+    if char in "'\"":
+        return _skip_quoted_text(line, index + 1, char), False
+    if line.startswith(("$((", "(("), index):
+        # An arithmetic expansion or command holds a shift operator, not a
+        # heredoc; `$((` starts the group one character later than `((`.
+        offset = index + 1 if char == "$" else index
+        closing = _skip_double_paren(line, offset)
+        return (index, True) if closing is None else (closing, False)
+    if char == "[" and line.startswith("[[", index):
+        # The conditional builtin holds comparison operators. An unclosed
+        # `[[` is literal text, so keep scanning for a here-document.
+        closing = _skip_test_bracket(line, index)
+        return (index + 2, False) if closing is None else (closing, False)
+    return index + 1, False
+
+
+def _heredoc_at(line: str, index: int) -> tuple[str, bool, bool, int] | None:
+    """Read a here-document operator at `index`, or `None` for a here-string.
+
+    `<<<` is a here-string, not a heredoc, and has no closing delimiter.
+    """
+    if line.startswith("<<<", index):
+        return None
+    operator_end = index + 2
+    strip_tabs = False
+    if operator_end < len(line) and line[operator_end] == "-":
+        strip_tabs = True
+        operator_end += 1
+    delimiter, quoted, after = _read_heredoc_delimiter(line, operator_end)
+    return delimiter, strip_tabs, quoted, after
+
+
 def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool, bool]]:
     """Return (delimiter, strip_tabs, quoted) for each heredoc opened on a line.
 
@@ -126,57 +168,19 @@ def _heredocs_opened_on_line(line: str) -> list[tuple[str, bool, bool]]:
     """
     opened: list[tuple[str, bool, bool]] = []
     index = 0
-    length = len(line)
-    while index < length:
-        char = line[index]
-        if char == "\\":
-            index += 2
-            continue
-        if char == "'":
-            index = _skip_quoted_text(line, index + 1, "'")
-            continue
-        if char == '"':
-            index = _skip_quoted_text(line, index + 1, '"')
-            continue
-        if char == "$" and line.startswith("$((", index):
-            # An arithmetic expansion holds a shift operator, not a heredoc.
-            closing = _skip_double_paren(line, index + 1)
-            if closing is None:
-                break  # An unclosed expansion is a syntax error.
-            index = closing
-            continue
-        if char == "(" and line.startswith("((", index):
-            # An arithmetic command holds a shift operator, not a heredoc. An
-            # unclosed `((` may continue on the next line, so abandon the line
-            # rather than read its `<<` as a here-document. That fails closed.
-            closing = _skip_double_paren(line, index)
-            if closing is None:
-                break
-            index = closing
-            continue
-        if char == "[" and line.startswith("[[", index):
-            # The conditional builtin holds comparison operators. An unclosed
-            # `[[` is literal text, so keep scanning for a here-document.
-            closing = _skip_test_bracket(line, index)
-            if closing is None:
-                index += 2
+    while index < len(line):
+        if line.startswith("<<", index):
+            heredoc = _heredoc_at(line, index)
+            if heredoc is None:
+                index += 3  # A here-string, not a heredoc.
                 continue
-            index = closing
-            continue
-        if char == "<" and line.startswith("<<", index):
-            if line.startswith("<<<", index):
-                index += 3
-                continue
-            operator_end = index + 2
-            strip_tabs = False
-            if operator_end < length and line[operator_end] == "-":
-                strip_tabs = True
-                operator_end += 1
-            delimiter, quoted, index = _read_heredoc_delimiter(line, operator_end)
+            delimiter, strip_tabs, quoted, index = heredoc
             if delimiter:
                 opened.append((delimiter, strip_tabs, quoted))
             continue
-        index += 1
+        index, abandon = _skip_group(line, index)
+        if abandon:
+            break
     return opened
 
 
