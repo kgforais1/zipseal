@@ -130,6 +130,13 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- `hooks/scripts/shell_scanner.py` splits into `shell_lex.py` (continuations,
+  comments, tokenizing), `shell_heredoc.py` (arithmetic/conditional groups and
+  here-documents), `shell_env.py` (`env -S` splitting) and `shell_commands.py`
+  (command positions and wrappers). The scanner keeps the driver and the names
+  `check_pins.py` imports. No behavior change: all 39 top-level definitions
+  moved verbatim, and the `check-pins` hook now triggers on the new modules
+  ([plan](dev-docs/plans/2026-12-06-shell-scanner-split-and-gaps.md)).
 - CI-only tools (`pip-audit`, `pre-commit`, `zizmor`) move from inline `uvx`
   pins to a locked `ci` dependency group, run with
   `uv run --locked --no-build --group ci`; workflow syncs add
