@@ -30,6 +30,7 @@ from shell_words import (
     _expanded_word_vanishes,
     _glued_uvx_word,
     _locate_token,
+    _operand_after_redirections,
     _suffix_uvx_word,
     _token_backslash_leading,
     _token_expanded,
@@ -516,6 +517,25 @@ def _index_after_word(
     return index
 
 
+def _uv_tool_run_arguments(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> int | None:
+    """Return the index after `uv tool run`, or `None`.
+
+    Redirections may sit between the words (`uv >/dev/null tool run …`); the
+    shell removes them before `uv` sees its argv.
+    """
+    first = _operand_after_redirections(tokens, line, index + 1)
+    if first >= len(tokens) or tokens[first][0].lower() != "tool":
+        return None
+    second = _operand_after_redirections(tokens, line, first + 1)
+    if second >= len(tokens) or tokens[second][0].lower() != "run":
+        return None
+    return second + 1
+
+
 def _invocation_argument_index(
     tokens: list[tuple[str, int, int]],
     line: str,
@@ -527,13 +547,8 @@ def _invocation_argument_index(
     token, start, _end = tokens[index]
     # A quoted executable name still executes (`"uv" tool run …`), so a
     # quote never hides this invocation.
-    if (
-        token.lower() == "uv"
-        and index + 2 < len(tokens)
-        and tokens[index + 1][0].lower() == "tool"
-        and tokens[index + 2][0].lower() == "run"
-    ):
-        return index + 3
+    if token.lower() == ("uv",)[0]:
+        return _uv_tool_run_arguments(tokens, line, index)
     if token.lower() == "uvx":
         return index + 1
     if _bare_uvx_source(line, token, start):

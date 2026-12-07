@@ -85,15 +85,12 @@ def _skip_timeout_options(
         if expansion is not None:
             after, kind = expansion
             index = after
-            if kind == "vanish":
-                # An unquoted expansion that is empty at run time leaves the
-                # next word as the duration (`timeout $(true) 5 uvx …`).
-                continue
             if kind == "value":
-                # An arithmetic expansion is the duration.
+                # An arithmetic expansion is always the duration.
                 return after
-            # A word with a literal glued to an expansion is opaque: it may be
-            # an option, a duration, or nothing (`timeout $(true)-k 1 5 uvx`).
+            # A command substitution or name expansion may be empty or may
+            # supply a value, so the prefix is opaque: skip option-like words
+            # and report the first real command word.
             tainted = True
             continue
         words = _timeout_option_words(token)

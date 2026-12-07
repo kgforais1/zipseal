@@ -60,26 +60,15 @@ An item that needs more than a few lines of thought gets a plan in
   therefore read as code and can report a pin that never runs. Teach the
   scanner that a `((` group holding a `;` is a subshell, or track the group
   across lines, so the body is skipped.
-- The `check_pins.py` shell scanner's final review round (real Bash 5.3
-  differential, 528 tests, seeds 21/55/99/7/2/3/4 MISS=0) left non-blocking
-  long-tail gaps, each verified against real Bash and each missed by the
-  scanner at every commit: `timeout` skips only a bare duration
-  (`timeout -k 10 5 uvx …`, `timeout -s KILL …`, `timeout --foreground …`,
-  `timeout >/dev/null 5 uvx …`); `timeout`/`nohup` inside an `env -S`
-  operand (`env -S "nohup uvx …"`); quoted wrapper names (`"env" uvx …`,
-  `"nohup" uvx …`); one new conservative false report (`env -S "--" 2>&1 exec
-  uvx …` — the redirection belongs to the `env` command, so Bash runs
-  nothing); and the corpora barely generate `timeout`/`nohup` forms.
 - The `check_pins.py` shell scanner still has documented long-tail
-  divergences from Bash, each verified against Bash 5.3 and GNU coreutils:
-  `time -p \`uvx …\` runs the pin but is silent; an unmatched backtick
-  or `$(` reports a later pin that never runs; a `timeout` prefix whose
-  expansion is non-empty (`timeout $(echo 5) uvx …`) is read as vanishing,
-  because the substitution's value is unknowable statically; `env X=1 -S
-  'uvx …'`, `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …` and
-  `time -"p" uvx …` over-report; `env -S "--split-string=-- uvx …"` is
-  platform-dependent (macOS `env` rejects the nested form). Very long single
-  lines are quadratic (a 5,000-word `timeout` prefix takes 2.3 s; an 8,000-part
-  `uvx` argument takes 1.5 s) but do not hang, and nested command
-  substitutions are followed 100 levels deep
+  divergences from Bash, verified against Bash 5.3 and GNU coreutils:
+  `time -p` before a backticked command runs the pin but is silent; an
+  unmatched backtick or `$(` reports a later pin that never runs;
+  `env X=1 -S 'uvx …'`, `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …`
+  and `env -S "--split-string=-- uvx …"` (macOS rejects the nested form)
+  are conservative over-reports. Very long single lines are quadratic (a
+  5,000-word `timeout` prefix takes 2.3 s; an 8,000-part `uvx` argument takes
+  1.5 s) but do not hang, and nested command substitutions are followed 100
+  levels deep. The archived plan's Phase 3 note that `timeout $(true) uvx`
+  stays silent predates the fail-closed change that now reports it
   ([plan](dev-docs/plans/archive/2026-12-06-shell-scanner-split-and-gaps.md)).

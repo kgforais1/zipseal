@@ -47,7 +47,7 @@ COMMENT = re.compile(r"#[ \t]*\S")
 USES_SHA = re.compile(r"\A[^@\s]+@[0-9a-f]{40}\Z")
 CI_LOCKED_TOOLS = frozenset({"pip-audit", "pre-commit", "zizmor"})
 PKG_VERSION_PIN = re.compile(
-    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*==\s*(?P<version>[0-9][^\s'\"]*)",
+    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*==\s*v?(?P<version>[0-9][^\s'\"]*)",
     re.IGNORECASE,
 )
 
@@ -248,20 +248,35 @@ def scan(path: Path) -> list[str]:
     return []
 
 
-def _repository_targets() -> list[Path]:
+def _repository_root() -> Path:
+    """Return the checkout that contains this hook script."""
+    return Path(__file__).resolve().parents[2]
+
+
+def _references_uv_config(path: Path) -> bool:
+    text, errors = _read_text(path)
+    return not errors and text is not None and CI_UV_CONFIG in text
+
+
+def _repository_targets(root: Path) -> list[Path]:
     """Return the repository files the pin rules apply to."""
-    targets = [Path(".pre-commit-config.yaml"), Path(CI_UV_CONFIG)]
-    targets += sorted(Path(".github/workflows").glob("*.y*ml"))
-    return [path for path in targets if path.exists()]
+    workflows = sorted((root / ".github" / "workflows").glob("*.y*ml"))
+    targets = [root / ".pre-commit-config.yaml", *workflows]
+    uv_config = root / CI_UV_CONFIG
+    # A workflow that names the file must still be checked when it is missing.
+    if uv_config.exists() or any(_references_uv_config(path) for path in workflows):
+        targets.append(uv_config)
+    return [path for path in targets if path.exists() or path == uv_config]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], *, root: Path | None = None) -> int:
     # The rules apply to fixed repository files, so every run checks all of
     # them. Two consequences: a scanner change can never run a hook that
     # checks nothing, and the hook never reads a path taken from its
     # arguments (pre-commit's file list only decides whether the hook runs).
     del argv
-    findings = [f for path in _repository_targets() for f in scan(path)]
+    base = _repository_root() if root is None else root
+    findings = [f for path in _repository_targets(base) for f in scan(path)]
     for finding in findings:
         print(f"[pins] {finding}", file=sys.stderr)
     return 1 if findings else 0

@@ -21,7 +21,7 @@ from shell_lex import (
     _tokenize_shell,
     _unquoted_comment_start,  # noqa: F401  re-exported for check_pins
 )
-from shell_words import _unquoted_command_separator
+from shell_words import _arithmetic_expansion, _expansion_end, _unquoted_command_separator
 
 NESTED_COMMAND_DEPTH = 100
 
@@ -69,6 +69,33 @@ def _uvx_segments_from_line(line: str) -> list[str]:
     return _segments_in_tokens(_tokenize_shell(line), line)
 
 
+def _body_substitutions(line: str) -> list[str]:
+    """Return invocations inside substitutions that run in a heredoc body.
+
+    An unquoted here-document body still expands `$( … )` and backticks, and
+    those commands run; the rest of the body is literal text.
+    """
+    segments: list[str] = []
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char in ("$", "`"):
+            end = _expansion_end(line, index)
+            if end is not None:
+                if char in ("$",) and _arithmetic_expansion(line, index, end):
+                    index = end
+                    continue
+                inner = line[index + 2 : end - 1] if char in ("$",) else line[index + 1 : end - 1]
+                segments.extend(_segments_in_tokens(_tokenize_shell(inner), inner, 1))
+                index = end
+                continue
+        index += 1
+    return segments
+
+
 def _uvx_invocation_segments(text: str) -> list[str]:
     """Return argument tokens for real command-position `uvx` invocations.
 
@@ -90,6 +117,8 @@ def _uvx_invocation_segments(text: str) -> list[str]:
             if body == heredoc.delimiter:
                 pending.pop(0)
             else:
+                if not heredoc.quoted:
+                    segments.extend(_body_substitutions(body))
                 pending[0] = heredoc.next_line(body)
             index += 1
             continue

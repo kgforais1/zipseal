@@ -398,6 +398,8 @@ def _skip_vanishing_word(
     if _token_quoted(line, start):
         return None
     at = _locate_token(line, token, start)
+    if at < 0:
+        return None
     expansion_end = _expansion_end(line, at)
     if expansion_end is not None:
         following = line[expansion_end : expansion_end + 1]
@@ -469,45 +471,6 @@ def _word_stop(line: str, start: int) -> int:
     return index
 
 
-def _word_vanishes(line: str, start: int, stop: int) -> bool:
-    """True when `line[start:stop]` holds only expansions and quotes.
-
-    `$(true)5` carries a literal `5`, so it cannot vanish; `$(true)$X5` is two
-    expansions and can.
-    """
-    index = start
-    while index < stop:
-        char = line[index]
-        if char == "\\":
-            return False
-        if char == "'":
-            close = line.find("'", index + 1)
-            if close < 0 or close >= stop or line[index + 1 : close]:
-                return False
-            index = close + 1
-            continue
-        if char == '"':
-            close = line.find('"', index + 1)
-            if close < 0 or close >= stop or not _word_vanishes(line, index + 1, close):
-                return False
-            index = close + 1
-            continue
-        if char in ("$", "`"):
-            end = _expansion_end(line, index)
-            if end is None:
-                match = NAME_EXPANSION.match(line, index)
-                if match is None or match.end() > stop:
-                    return False
-                index = match.end()
-                continue
-            if end > stop:
-                return False
-            index = end
-            continue
-        return False
-    return True
-
-
 def _expansion_word(
     tokens: list[tuple[str, int, int]],
     line: str,
@@ -523,6 +486,9 @@ def _expansion_word(
     if _token_quoted(line, start):
         return None
     at = _locate_token(line, token, start)
+    if at < 0:
+        # A synthetic `env -S` word has no source position.
+        return None
     if not line.startswith(("$", "`"), at):
         return None
     stop = _word_stop(line, at)
@@ -536,8 +502,9 @@ def _expansion_word(
         and _arithmetic_expansion(line, at, expansion_end)
     ):
         return after, "value"
-    if _word_vanishes(line, at, stop):
-        return after, "vanish"
+    # Any other expansion is opaque: it may be empty or may supply a value, so
+    # the caller treats the surrounding prefix as unknown rather than assuming
+    # it vanishes.
     return after, "opaque"
 
 

@@ -170,7 +170,9 @@ def _env_split_words(
     return None
 
 
-ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C", "-P"})
+ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset(
+    {"-u", "-C", "-P", "-a", "--unset", "--chdir", "--argv0"}
+)
 
 ENV_WRAPPER_FLAGS_NO_OPERAND = frozenset({"-i", "-0", "-v", "--ignore-environment", "--null"})
 

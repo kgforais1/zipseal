@@ -443,6 +443,16 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- The pin guard follows the remaining shapes the review found: a `v`-prefixed
+  version (`uvx pre-commit==v4.7.0`, which PEP 440 normalises and uv accepts),
+  `uv >/dev/null tool run …` with redirections between the words, and env's
+  long options that take a separate operand (`env --unset FOO uvx …`,
+  `--chdir`, `--argv0`). A command substitution in an unquoted here-document
+  body is scanned (the body still expands it), while literal body text and
+  quoted bodies stay silent. A `timeout` prefix word that contains a runtime
+  expansion is now fail-closed: the pin it could run is reported instead of
+  assumed away. The hook resolves its targets from the checkout that contains
+  it, and a workflow naming a deleted `.github/uv.toml` is reported.
 - `check-pins` now checks every repository file its rules cover on each run
   (the config, `.github/uv.toml` and every workflow) instead of only the paths
   pre-commit passes. A change to a shell-scanner helper used to run a hook

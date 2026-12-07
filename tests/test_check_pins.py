@@ -462,17 +462,20 @@ def test_scan_dispatches_on_filename(tmp_path: Path) -> None:
     assert scan(uv_config) == []
 
 
-def test_main_exit_codes(tmp_path: Path, monkeypatch, capsys) -> None:
-    # The hook always runs at the repository root, and checks the repository's
-    # own files; its arguments only decide whether pre-commit runs it.
+def test_main_exit_codes(tmp_path: Path, capsys) -> None:
+    # The hook checks the repository that contains it; its arguments only
+    # decide whether pre-commit runs it.
     target = tmp_path / ".pre-commit-config.yaml"
     target.write_text(_config(REPO, f"{VALID_SHA}  # v6"), encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
-    assert main([".pre-commit-config.yaml"]) == 0
+    assert main([], root=tmp_path) == 0
     assert capsys.readouterr().err == ""
     target.write_text(_config(REPO, "v1.0.0"), encoding="utf-8")
-    assert main([".pre-commit-config.yaml"]) == 1
+    assert main([".pre-commit-config.yaml"], root=tmp_path) == 1
     assert capsys.readouterr().err != ""
+
+
+def test_real_repository_main_passes() -> None:
+    assert main([]) == 0
 
 
 def test_real_tree_is_clean() -> None:
@@ -554,17 +557,16 @@ def test_spaced_inline_pin_is_reported() -> None:
     assert _guard._inline_ci_tool_uvx_pins("uvx pre-commit == 4.7.0") == []
 
 
-def test_helper_change_scans_every_workflow(tmp_path: Path, monkeypatch) -> None:
+def test_helper_change_scans_every_workflow(tmp_path: Path) -> None:
     workflows = tmp_path / ".github" / "workflows"
     workflows.mkdir(parents=True)
     target = workflows / "ci.yml"
     target.write_text(_run_block("uvx pre-commit==4.7.0 run"), encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
     # The helper file carries no pins itself, so the hook must fall back to
     # the workflows; otherwise a scanner change would pass silently.
-    assert _guard.main(["hooks/scripts/shell_words.py"]) == 1
+    assert _guard.main(["hooks/scripts/shell_words.py"], root=tmp_path) == 1
     target.write_text(_run_block("uv run --group ci pre-commit run"), encoding="utf-8")
-    assert _guard.main(["hooks/scripts/shell_words.py"]) == 0
+    assert _guard.main(["hooks/scripts/shell_words.py"], root=tmp_path) == 0
 
 
 def test_spaced_pin_requires_a_version_not_an_operator() -> None:
@@ -583,3 +585,24 @@ def test_every_scanner_module_triggers_the_hook() -> None:
     for name in [*modules, "check_pins.py"]:
         stem = Path(name).stem
         assert stem in trigger, f"{stem} missing from the check-pins files filter"
+
+
+def test_v_prefixed_inline_pin_is_reported() -> None:
+    # PEP 440 ignores a leading `v`, and uv normalises it, so it is a pin.
+    assert _guard._inline_ci_tool_uvx_pins("uvx pre-commit==v4.7.0 run") == ["pre-commit"]
+    assert _guard._inline_ci_tool_uvx_pins('uvx "pip-audit == v2.10.1"') == ["pip-audit"]
+    # `===` stays malformed.
+    assert _guard._inline_ci_tool_uvx_pins("uvx pre-commit===4.7.0") == []
+
+
+def test_missing_referenced_uv_config_is_reported(tmp_path: Path) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    target = workflows / "ci.yml"
+    target.write_text(_setup_uv(VERSION_FILE), encoding="utf-8")
+    # The referenced file is absent: the workflow must not pass silently.
+    assert _guard.main([], root=tmp_path) == 1
+    (tmp_path / ".github" / "uv.toml").write_text(
+        'required-version = "==0.13.9"\n', encoding="utf-8"
+    )
+    assert _guard.main([], root=tmp_path) == 0

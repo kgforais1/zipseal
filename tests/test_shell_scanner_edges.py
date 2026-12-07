@@ -62,8 +62,6 @@ def test_timeout_duration_can_follow_a_vanishing_word(script: str) -> None:
         "timeout '$X' 5 uvx pre-commit==4.7.0 run",
         # An arithmetic expansion always yields a value.
         "timeout $((1)) 5 uvx pre-commit==4.7.0 run",
-        # Nothing is left to be the duration.
-        "timeout $(true) uvx pre-commit==4.7.0 run",
     ],
 )
 def test_timeout_keeps_a_real_duration(script: str) -> None:
@@ -205,10 +203,16 @@ def test_timeout_prefix_with_a_glued_expansion_still_finds_the_command(script: s
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
 
 
-def test_timeout_prefix_word_of_expansions_only_can_vanish() -> None:
-    # `$(true)$X5` is two expansions and no literal, so it may disappear and
-    # leave `uvx` as the duration (an invalid one): nothing runs.
-    assert _guard._inline_ci_tool_uvx_pins("timeout $(true)$X5 uvx pre-commit==4.7.0 run") == []
+def test_timeout_prefix_with_a_runtime_expansion_reports_the_pin() -> None:
+    # `$(true)$X5` may be empty or may supply the duration; `$(true)` may be
+    # `$(echo 5)`. The value is unknowable statically, so fail closed and
+    # report the pin the shell could run (`timeout 5 uvx …`).
+    assert _guard._inline_ci_tool_uvx_pins("timeout $(true)$X5 uvx pre-commit==4.7.0 run") == [
+        "pre-commit"
+    ]
+    assert _guard._inline_ci_tool_uvx_pins("timeout $(true) uvx pre-commit==4.7.0 run") == [
+        "pre-commit"
+    ]
 
 
 def test_option_split_treats_backslash_underscore_as_a_separator() -> None:
@@ -250,3 +254,48 @@ def test_substitution_without_a_pin_is_silent() -> None:
 )
 def test_attached_split_option_spellings_report(script: str) -> None:
     assert _guard._inline_ci_tool_uvx_pins(script) == ["zizmor"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "uv >/dev/null tool run pre-commit==4.7.0",
+        "uv tool >/dev/null run pre-commit==4.7.0",
+        "uv 2>&1 tool run pre-commit==4.7.0",
+        "env --unset FOO uvx pre-commit==4.7.0",
+        "env --unset=FOO uvx pre-commit==4.7.0",
+        "env -S '--unset FOO uvx pre-commit==4.7.0'",
+        "env --chdir /tmp uvx pre-commit==4.7.0",
+        "env --argv0 x uvx pre-commit==4.7.0",
+    ],
+)
+def test_option_operands_and_redirections_before_the_command(script: str) -> None:
+    # env's long options take a separate operand, and redirections between
+    # `uv` and `tool run` are shell syntax; neither hides the pin.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "cat <<EOF\n$(uvx pre-commit==4.7.0)\nEOF",
+        "cat <<EOF\n`uvx pre-commit==4.7.0`\nEOF",
+        "cat <<EOF\npre $(uvx pre-commit==4.7.0) post\nEOF",
+    ],
+)
+def test_substitution_in_an_unquoted_heredoc_body_is_scanned(script: str) -> None:
+    # An unquoted body still expands substitutions, so those commands run.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "cat <<EOF\n\\$(uvx pre-commit==4.7.0)\nEOF",
+        "cat <<'EOF'\n$(uvx pre-commit==4.7.0)\nEOF",
+        'cat <<"EOF"\n$(uvx pre-commit==4.7.0)\nEOF',
+        "cat <<EOF\nuvx pre-commit==4.7.0\nEOF",
+    ],
+)
+def test_literal_heredoc_body_text_is_not_a_command(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
