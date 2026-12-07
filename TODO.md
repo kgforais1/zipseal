@@ -45,15 +45,11 @@ An item that needs more than a few lines of thought gets a plan in
   Apple Silicon Mac.
 - Consider `--format 7z`, `--oversize=volumes` and `--tight` (`SPEC.md` §6.2, §6.4, §6.7).
 - Split the files that grew past their caps so the file-size hook stops
-  warning. The word rules now live in `hooks/scripts/shell_words.py` (262
-  lines) and the scanning half in `shell_scanner.py` (924 lines against a
-  600-line soft cap and a 1000-line hard cap); `check_pins.py` is back to
-  259 lines, and the word-rule tests live in `tests/test_shell_words.py`.
-  Then split
-  `packaging/build.py` (692 lines), `tests/test_check_pins.py` (841 lines) and
-  `tests/test_packaging.py` (654 lines) by responsibility, and split
-  `dev-docs/plans/2026-11-02-gui-executables.md` (1149 lines) into phased
-  plans that link to each other, as `dev-docs/README.md` asks.
+  warning: `packaging/build.py` (692 lines), `tests/test_check_pins.py` (644
+  lines) and `tests/test_packaging.py` (654 lines) by responsibility, and
+  split `dev-docs/plans/2026-11-02-gui-executables.md` (1149 lines) into
+  phased plans that link to each other, as `dev-docs/README.md` asks. The
+  shell scanner is already split; every module is under 600 lines.
 - The `check_pins.py` scanner cannot tell an unclosed `((` arithmetic command
   from an unclosed `((` subshell, so it abandons that line instead of reading
   its `<<` as a here-document. A here-document inside such a subshell is
@@ -62,8 +58,9 @@ An item that needs more than a few lines of thought gets a plan in
   across lines, so the body is skipped.
 - The `check_pins.py` shell scanner still has documented long-tail
   divergences from Bash, verified against Bash 5.3 and GNU coreutils:
-  `time -p` before a backticked command runs the pin but is silent; an
-  unmatched backtick or `$(` reports a later pin that never runs;
+  an unmatched backtick reports a later pin that never runs (a syntax
+  error, so the report is conservative); `setsid`, `stdbuf` and `flock`
+  before `uvx` are not followed;
   `env X=1 -S 'uvx …'`, `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …`
   and `env -S "--split-string=-- uvx …"` (macOS rejects the nested form)
   are conservative over-reports. Very long single lines are quadratic (a

@@ -66,7 +66,74 @@ def _segments_in_tokens(
 
 def _uvx_segments_from_line(line: str) -> list[str]:
     """Return argument tokens for inline `uvx` / `uv tool run` on one shell line."""
-    return _segments_in_tokens(_tokenize_shell(line), line)
+    segments = _substitution_segments(line)
+    # An escaped substitution is literal text; blank it so its tokens are not
+    # read as shell syntax.
+    masked = _mask_escaped_substitutions(line)
+    segments.extend(_segments_in_tokens(_tokenize_shell(masked), masked))
+    return segments
+
+
+def _mask_escaped_substitutions(line: str) -> str:
+    """Blank `\\$( … )` and `\\` … ` so neither tokenizes as a command.
+
+    An escaped dollar or backtick never expands, but the tokens inside it
+    would otherwise look like shell syntax.
+    """
+    chars = list(line)
+    index = 0
+    while index < len(line) - 1:
+        if line[index] == "\\" and line[index + 1] in ("$", "`"):
+            end = _expansion_end(line, index + 1)
+            if end is not None:
+                for position in range(index, end):
+                    if chars[position] not in "\r\n":
+                        chars[position] = " "
+                index = end
+                continue
+        index += 1
+    return "".join(chars)
+
+
+def _substitution_segments(line: str) -> list[str]:
+    """Return invocations inside substitutions in code.
+
+    A `$( … )` or backtick substitution runs whether or not it is quoted, but
+    not inside single quotes and not when escaped.
+    """
+    segments: list[str] = []
+    index = 0
+    in_single = False
+    in_double = False
+    while index < len(line):
+        char = line[index]
+        if char == "\\" and not in_single:
+            index += 2
+            continue
+        if char == "'" and not in_double:
+            in_single = not in_single
+            index += 1
+            continue
+        if char == '"' and not in_single:
+            in_double = not in_double
+            index += 1
+            continue
+        if in_single:
+            index += 1
+            continue
+        if char in ("$", "`"):
+            end = _expansion_end(line, index)
+            if end is not None:
+                if char in ("$",) and _arithmetic_expansion(line, index, end):
+                    index = end
+                    continue
+                inner = line[index + 2 : end - 1] if char in ("$",) else line[index + 1 : end - 1]
+                command = _sanitize_shell_comments(inner)
+                segments.extend(_segments_in_tokens(_tokenize_shell(command), command, 1))
+                index = end
+                continue
+        index += 1
+    return segments
 
 
 def _body_substitutions(line: str) -> list[str]:

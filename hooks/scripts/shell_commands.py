@@ -41,10 +41,14 @@ from shell_words import (
     _word_span,
 )
 
-SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin", "nohup"})
+SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin", "nohup", "sudo", "doas"})
 
 
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
+
+SUDO_FLAGS_WITH_OPERAND = frozenset(
+    {"-u", "-g", "-p", "-C", "-h", "-U", "-r", "-t", "-D", "-R", "-T"}
+)
 
 HEREDOC_DASH_OPERATOR = "<<"
 
@@ -68,6 +72,10 @@ def _wrapper_flag_operand_count(wrapper: str, flag: str) -> int:
     if name == "command" and flag in COMMAND_WRAPPER_FLAGS_WITH_OPERAND:
         return 1
     if name == "exec" and flag == "-a":
+        return 1
+    if name == "sudo" and flag in SUDO_FLAGS_WITH_OPERAND:
+        return 1
+    if name == "doas" and flag in ("-u", "-C"):
         return 1
     return 0
 
@@ -206,7 +214,7 @@ def _expanded_wrapper_skip(
     """
     if token in ("time",):
         return _wrapper_skip(tokens, line, index, "time")
-    if token in ("command", "env"):
+    if token in ("command", "env", "sudo", "doas"):
         return _skip_wrapper_options(tokens, line, index + 1, wrapper=token)
     if token.lower() in ("nohup",):
         return index + 1
@@ -351,7 +359,9 @@ def _skip_redirection_token(
     return index
 
 
-QUOTABLE_WRAPPERS = frozenset({"env", "exec", "command", "nohup", "timeout", "time", "builtin"})
+QUOTABLE_WRAPPERS = frozenset(
+    {"env", "exec", "command", "nohup", "timeout", "time", "builtin", "sudo", "doas"}
+)
 
 # Builtins that can still run an external command by name. `builtin uvx` runs
 # nothing, because `uvx` is not a builtin.

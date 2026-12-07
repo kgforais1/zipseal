@@ -443,6 +443,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- The pin guard scans substitutions wherever they run: `$( … )` inside double
+  quotes (`echo "$(uvx …)"`), backticks at a command position or inside an
+  argument (`echo \`uvx …\``), and assignments (`x="$(uvx …)"`), while single
+  quotes and escaped `\$(`/`` \` `` stay literal. `sudo` and `doas` are
+  followed like the other wrappers, including their option operands and
+  quoted names.
 - The pin guard follows the remaining shapes the review found: a `v`-prefixed
   or `===` (PEP 440 arbitrary equality) version (`uvx pre-commit==v4.7.0`,
   `uvx pre-commit===4.7.0`, both normalised by uv),

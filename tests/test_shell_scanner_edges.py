@@ -315,3 +315,48 @@ def test_substitution_in_an_unquoted_heredoc_body_is_scanned(script: str) -> Non
 )
 def test_literal_heredoc_body_text_is_not_a_command(script: str) -> None:
     assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "echo `uvx pre-commit==4.7.0`",
+        "echo hi `uvx pre-commit==4.7.0`",
+        'echo "`uvx pre-commit==4.7.0`"',
+        "x=`uvx pre-commit==4.7.0`",
+        'echo "$(uvx pre-commit==4.7.0)"',
+        'echo "a $(uvx pre-commit==4.7.0) b"',
+        'x="$(uvx pre-commit==4.7.0)"',
+    ],
+)
+def test_substitution_in_code_is_scanned_even_when_quoted(script: str) -> None:
+    # `$( … )` and backticks run whether or not they are quoted.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "echo '$(uvx pre-commit==4.7.0)'",
+        "echo '`uvx pre-commit==4.7.0`'",
+        r"echo \$(uvx pre-commit==4.7.0)",
+        r"echo \`uvx pre-commit==4.7.0\`",
+    ],
+)
+def test_literal_substitution_text_is_not_a_command(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "sudo uvx pre-commit==4.7.0",
+        "sudo -E uvx pre-commit==4.7.0",
+        "sudo -u root uvx pre-commit==4.7.0",
+        "doas uvx pre-commit==4.7.0",
+        '"sudo" uvx pre-commit==4.7.0',
+        "env -S 'sudo uvx pre-commit==4.7.0'",
+    ],
+)
+def test_privilege_wrappers_are_followed(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
