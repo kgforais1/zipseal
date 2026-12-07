@@ -437,6 +437,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- `check-pins` follows `nohup` and `timeout` inside an `env -S` argument
+  vector, including the shell-single-quoted operand that `env` still splits
+  (`env -S 'timeout 5 uvx …'`). `exec` and `builtin` stay binary names there,
+  and `env`'s own quoting still keeps one word.
 - `check-pins` now sees the pin behind every `timeout` form real Bash
   accepts: `-k 10`/`-k10`, `-s KILL`/`-sKILL`, `--kill-after=2`/`--kill-after
   2`, `--signal=KILL`, `--foreground`, `--preserve-status`, `-v`, `-f`, `-p`,

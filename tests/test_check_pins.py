@@ -918,3 +918,36 @@ def test_timeout_without_a_command_is_silent(script: str) -> None:
 def test_timeout_stops_at_a_separator(script: str) -> None:
     # `timeout` fails, and the command after `;` still runs.
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        'env -S "nohup uvx pre-commit==4.7.0 run"',
+        "env -S 'nohup uvx pre-commit==4.7.0 run'",
+        'env -S "timeout 5 uvx pre-commit==4.7.0 run"',
+        # Shell single quotes stop shell expansion, not `env -S` splitting.
+        "env -S 'timeout 5 uvx pre-commit==4.7.0 run'",
+        'env -S "timeout -k10 5 uvx pre-commit==4.7.0 run"',
+        'env -S "timeout -- 5 uvx pre-commit==4.7.0 run"',
+        'env -S"$X" timeout 5 uvx pre-commit==4.7.0 run',
+        'env -S "$X" nohup uvx pre-commit==4.7.0 run',
+    ],
+)
+def test_env_split_operand_follows_nohup_and_timeout(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        'env -S "echo uvx pre-commit==4.7.0 run"',
+        # `env`'s own quoting keeps one word, so nothing named `timeout`
+        # runs.
+        "env -S \"'timeout 5 uvx pre-commit==4.7.0 run'\"",
+        # `env` expands `${VAR}` only; a `$VAR` reaches it literally.
+        "env -S '$X uvx pre-commit==4.7.0 run'",
+    ],
+)
+def test_env_split_operand_keeps_non_commands_silent(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == []

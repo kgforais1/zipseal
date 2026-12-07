@@ -218,6 +218,29 @@ def _env_option_word_skip(token: str) -> int:
     return 0
 
 
+def _expanded_wrapper_skip(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    token: str,
+) -> int | None:
+    """Return the next index for a wrapper inside an `env -S` word vector.
+
+    The split words are an argument vector, so a real binary among them still
+    wraps the command: `env -S "nohup uvx …"` runs the pin. `exec` and
+    `builtin` are binary names here, and no such binary exists.
+    """
+    if token in ("time",):
+        return index + 1
+    if token in ("command", "env"):
+        return _skip_wrapper_options(tokens, line, index + 1, wrapper=token)
+    if token.lower() in ("nohup",):
+        return index + 1
+    if token.lower() in ("timeout",):
+        return _skip_timeout_options(tokens, line, index + 1)
+    return None
+
+
 def _prefix_from_expanded_word(
     tokens: list[tuple[str, int, int]],
     line: str,
@@ -227,10 +250,9 @@ def _prefix_from_expanded_word(
     token, start, _end = tokens[index]
     if start == ENV_COMMAND_WORD:
         return None
-    if token in ("time",):
-        return index + 1
-    if token in ("command", "env"):
-        return _skip_wrapper_options(tokens, line, index + 1, wrapper=token)
+    wrapper = _expanded_wrapper_skip(tokens, line, index, token)
+    if wrapper is not None:
+        return wrapper
     # An expanded `env -S` word is an argument vector entry, not shell
     # syntax. `env` still reads its own options, assignments and flag
     # operands before the utility, so skip those to reach the command word.
