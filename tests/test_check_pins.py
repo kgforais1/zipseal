@@ -562,3 +562,40 @@ def test_helper_change_scans_every_workflow(tmp_path: Path, monkeypatch) -> None
     assert _guard.main(["hooks/scripts/shell_words.py"]) == 1
     target.write_text(_run_block("uv run --group ci pre-commit run"), encoding="utf-8")
     assert _guard.main(["hooks/scripts/shell_words.py"]) == 0
+
+
+def test_spaced_pin_requires_a_version_not_an_operator() -> None:
+    # `===` is malformed, not a pin; uv rejects it, so it stays silent.
+    assert _guard._inline_ci_tool_uvx_pins('uvx "pre-commit ==="') == []
+
+
+def test_helper_and_workflow_input_reports_once(tmp_path: Path, monkeypatch, capsys) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "ci.yml").write_text(_run_block("uvx pre-commit==4.7.0 run"), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    exit_code = _guard.main(["hooks/scripts/shell_words.py", ".github/workflows/ci.yml"])
+    assert exit_code == 1
+    assert capsys.readouterr().err.count("pins pre-commit inline") == 1
+
+
+def test_absolute_helper_path_still_scans_workflows(tmp_path: Path, monkeypatch) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "ci.yml").write_text(_run_block("uvx pre-commit==4.7.0 run"), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    helper = tmp_path / "hooks" / "scripts" / "shell_words.py"
+    assert _guard.main([str(helper)]) == 1
+
+
+def test_every_scanner_module_triggers_the_hook() -> None:
+    # The hook's `files:` filter is an explicit list, so a new scanner module
+    # must be added to it or edits to the module run no check.
+    root = Path(__file__).resolve().parent.parent
+    config = (root / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    trigger = next(line for line in config.splitlines() if "check_pins|shell_" in line)
+    modules = sorted(path.name for path in (root / "hooks" / "scripts").glob("shell_*.py"))
+    assert modules
+    for name in [*modules, "check_pins.py"]:
+        stem = Path(name).stem
+        assert stem in trigger, f"{stem} missing from the check-pins files filter"

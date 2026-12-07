@@ -47,7 +47,7 @@ COMMENT = re.compile(r"#[ \t]*\S")
 USES_SHA = re.compile(r"\A[^@\s]+@[0-9a-f]{40}\Z")
 CI_LOCKED_TOOLS = frozenset({"pip-audit", "pre-commit", "zizmor"})
 PKG_VERSION_PIN = re.compile(
-    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*==\s*(?P<version>[^\s'\"]+)",
+    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*==\s*(?P<version>[0-9][^\s'\"]*)",
     re.IGNORECASE,
 )
 
@@ -250,10 +250,10 @@ def scan(path: Path) -> list[str]:
 
 def _is_shell_helper(path: Path) -> bool:
     """True for a file that only drives or supports the shell scanner."""
-    normalized = path.as_posix()
-    return normalized.startswith("hooks/scripts/shell_") or normalized == (
-        "hooks/scripts/check_pins.py"
-    )
+    if path.parent.parts[-2:] != ("hooks", "scripts"):
+        return False
+    name = path.name
+    return name.startswith("shell_") or name == "check_pins.py"
 
 
 def _workflow_paths() -> list[Path]:
@@ -269,7 +269,7 @@ def main(argv: list[str]) -> int:
         config = Path(".pre-commit-config.yaml")
         if config.exists():
             paths.append(config)
-    findings = [f for path in paths for f in scan(path)]
+    findings = [f for path in dict.fromkeys(paths) for f in scan(path)]
     for finding in findings:
         print(f"[pins] {finding}", file=sys.stderr)
     return 1 if findings else 0

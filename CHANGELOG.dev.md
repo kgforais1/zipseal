@@ -450,6 +450,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   `\_` separator, commands inside a `$( … )` argument are scanned for their
   own pins, and backslash-newline joining now happens before comment
   detection, so `#` inside a continued word stays part of the argument.
+  A helper passed alongside a workflow reports each finding once, an absolute
+  helper path triggers the same rescan, and only a version-like string (a
+  leading digit) counts after `==`, so `uvx "pre-commit ==="` is silent. A
+  test asserts every `hooks/scripts/shell_*.py` is in the hook's `files:`
+  filter, and nested command substitutions are followed 100 levels deep.
 - `check-pins` no longer crashes on a quote-prefixed split option
   (`env ""-Sx …`), and follows a `timeout` prefix whose expansion carries a
   glued literal (`timeout $(true)5 uvx …`, `timeout $(true)-k 1 5 uvx …`,

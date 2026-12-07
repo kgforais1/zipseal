@@ -23,7 +23,7 @@ from shell_lex import (
 )
 from shell_words import _unquoted_command_separator
 
-NESTED_COMMAND_DEPTH = 20
+NESTED_COMMAND_DEPTH = 100
 
 
 def _segments_in_tokens(
