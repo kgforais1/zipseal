@@ -551,3 +551,30 @@ def test_env_utility_is_a_binary_name(script: str) -> None:
 )
 def test_env_utility_keeps_real_commands(script: str) -> None:
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "(( echo hi ); cat <<XX\nuvx pre-commit==4.7.0 run\nXX\n)",
+        "(( echo hi ); cat <<'XX'\nuvx pre-commit==4.7.0 run\nXX\n)",
+        "(( echo hi ); cat <<-XX\n\tuvx pre-commit==4.7.0 run\n\tXX\n)",
+        "( ( echo hi ); cat <<XX\nuvx pre-commit==4.7.0 run\nXX\n)",
+    ],
+)
+def test_nested_subshell_heredoc_body_is_literal(script: str) -> None:
+    # `(( … ); cmd )` is nested subshells, so the `<<` opens a real heredoc
+    # and its body is never executed.
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+def test_nested_subshell_keeps_a_later_pin_reported() -> None:
+    script = "(( echo hi ); cat <<XX\nuvx pre-commit==4.7.0 run\nXX\n)\nuvx pip-audit==2.10.1 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pip-audit"]
+
+
+def test_semicolon_inside_a_command_substitution_is_still_arithmetic() -> None:
+    # A `;` inside `$( … )` is legal in arithmetic, so the group keeps its
+    # `<<` as a shift operator and the next line is still scanned.
+    script = "(( $(echo hi >&2; echo 1) + 1 ))\nuvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]

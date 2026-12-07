@@ -441,6 +441,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- `check-pins` no longer scans a here-document body that follows
+  `(( … ); cmd <<EOF`: an unclosed `((` with a `;` at its own level is nested
+  subshells, not arithmetic, so the `<<` opens a real heredoc. A `;` inside
+  `$( … )` is still legal arithmetic, and an unclosed `((` with no `;` (a
+  multi-line arithmetic command) still abandons the line.
 - `check-pins` reads `env`'s utility as a binary name: after `env`'s options
   end (including after `--`), a shell-only word (`exec`, `builtin`, a keyword)
   or an option-looking word is not a command, so `env -- exec uvx …`,

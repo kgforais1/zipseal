@@ -116,6 +116,34 @@ def _read_heredoc_delimiter(line: str, start: int) -> tuple[str, bool, int]:
     return "".join(parts), quoted, index
 
 
+def _double_paren_has_top_level_semicolon(line: str, start: int) -> bool:
+    """True when a `;` sits at the `((` group's own level.
+
+    A `;` inside a nested `( … )` or `$( … )` belongs to that group, so it does
+    not prove the outer text is subshells.
+    """
+    index = start
+    depth = 0
+    while index < len(line):
+        char = line[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char in "'\"":
+            index = _skip_quoted_text(line, index + 1, char)
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return False
+        elif char == ";" and depth == 1:
+            return True
+        index += 1
+    return False
+
+
 def _skip_group(line: str, index: int) -> tuple[int, bool]:
     """Advance past escapes, quotes and groups that cannot hold a heredoc.
 
@@ -133,7 +161,16 @@ def _skip_group(line: str, index: int) -> tuple[int, bool]:
         # heredoc; `$((` starts the group one character later than `((`.
         offset = index + 1 if char == "$" else index
         closing = _skip_double_paren(line, offset)
-        return (index, True) if closing is None else (closing, False)
+        if closing is not None:
+            return closing, False
+        # An unclosed `((` that holds a `;` at its own level is nested
+        # subshells, not arithmetic (`;` cannot appear in arithmetic), so a
+        # later `<<` still opens a here-document. An unclosed `$((` is a
+        # syntax error, and an unclosed arithmetic command may continue on
+        # the next line: both abandon the line, which fails closed.
+        if char == "(" and _double_paren_has_top_level_semicolon(line, index):
+            return index + 1, False
+        return index, True
     if char == "[" and line.startswith("[[", index):
         # The conditional builtin holds comparison operators. An unclosed
         # `[[` is literal text, so keep scanning for a here-document.
