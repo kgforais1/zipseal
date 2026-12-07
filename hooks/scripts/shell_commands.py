@@ -8,20 +8,29 @@ of a `uvx` or `uv tool run` invocation.
 
 from __future__ import annotations
 
-from shell_env import _env_split_words, _split_shell_words
+from shell_env import (
+    ENV_COMMAND_WORD,
+    ENV_END_OF_OPTIONS,
+    ENV_WRAPPER_FLAGS_WITH_OPERAND,
+    _env_end_of_options,
+    _env_option_word_skip,
+    _env_split_tokens,
+    _env_step_before_options,
+    _env_utility_index,
+    _nested_split_words,
+)
 from shell_timeout import _skip_timeout_options
 from shell_words import (
     ASSIGNMENT,
-    EXPANDED_WORD,
     IO_NUMBER,
     LITERAL_EXPANDED_WORD,
+    SHELL_KEYWORDS,
     SHELL_OPERATORS,
     _bare_expansion_word,
     _bare_uvx_source,
     _expanded_word_vanishes,
     _glued_uvx_word,
     _locate_token,
-    _operand_after_redirections,
     _suffix_uvx_word,
     _token_backslash_leading,
     _token_expanded,
@@ -32,48 +41,18 @@ from shell_words import (
     _word_span,
 )
 
-SHELL_KEYWORDS = frozenset(
-    {
-        "if",
-        "then",
-        "else",
-        "elif",
-        "while",
-        "until",
-        "for",
-        "select",
-        "case",
-        "esac",
-        "do",
-        "done",
-        "function",
-        "coproc",
-        "in",
-        "!",
-        "time",
-        "fi",
-    }
-)
-
 SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin", "nohup"})
 
-ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C", "-P"})
-
-ENV_WRAPPER_FLAGS_NO_OPERAND = frozenset({"-i", "-0", "-v", "--ignore-environment", "--null"})
 
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 
 HEREDOC_DASH_OPERATOR = "<<"
 
-ENV_END_OF_OPTIONS = "--"
+
+TIME_END_OF_OPTIONS = "--"
 
 # A shell-only word in env's argv is not a binary. The marker stops the scan
 # from reading it as a keyword or wrapper and ends the command position.
-ENV_COMMAND_WORD = -3
-
-# After `env`'s options, a word is the binary `env` execs. These names are not
-# binaries (or are the shell forms of one), so they cannot be the command.
-SHELL_ONLY_AFTER_ENV = (SHELL_KEYWORDS - {"command", "env", "time"}) | {"exec", "builtin"}
 
 
 def _wrapper_leading_token(token: str) -> bool:
@@ -145,6 +124,38 @@ def _collect_inline_tool_run_arguments(
     return collected, index
 
 
+def _skip_env_options(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> int:
+    """Return the index after env's options, operands and utility word."""
+    assignment_seen = False
+    while index < len(tokens):
+        option, option_start, _option_end = tokens[index]
+        if option == ENV_END_OF_OPTIONS:
+            return _env_end_of_options(tokens, line, index, assignment_seen)
+        if _token_expanded(option_start):
+            if not _expanded_word_vanishes(line, option, option_start):
+                break
+            index += 1
+            continue
+        skipped = _env_step_before_options(tokens, line, index)
+        if skipped is not None:
+            index = skipped
+            continue
+        if _unquoted_command_separator(option, line, option_start):
+            break
+        if not _wrapper_leading_token(option):
+            break
+        if ASSIGNMENT.match(option):
+            assignment_seen = True
+        if _env_split_tokens(tokens, line, index):
+            continue
+        index += 1 + _wrapper_flag_operand_count("env", option)
+    return _env_utility_index(tokens, line, index, options_ended=False)
+
+
 def _skip_wrapper_options(
     tokens: list[tuple[str, int, int]],
     line: str,
@@ -152,84 +163,22 @@ def _skip_wrapper_options(
     *,
     wrapper: str,
 ) -> int:
+    """Return the index after a wrapper's own options and their operands."""
+    if wrapper == "env":
+        return _skip_env_options(tokens, line, index)
     while index < len(tokens):
         option, option_start, _option_end = tokens[index]
-        if wrapper == "env" and option == ENV_END_OF_OPTIONS:
-            # `--` ends env's options whether it was split out of the operand
-            # or written plainly; the next word is the utility.
-            return _env_utility_index(tokens, line, index + 1, options_ended=True)
         if _token_expanded(option_start):
-            if _expanded_word_vanishes(line, option, option_start):
-                index += 1
-                continue
-            break
+            if not _expanded_word_vanishes(line, option, option_start):
+                break
+            index += 1
+            continue
         if _unquoted_command_separator(option, line, option_start):
             break
         if not _wrapper_leading_token(option):
             break
-        if wrapper == "env":
-            split = _env_split_words(option, tokens, index, line)
-            if split is not None:
-                words, next_index, expandable = split
-                # The split words become the command, so they take the place of
-                # the option and its operand in the token stream. They are an
-                # argument vector: `env` runs them, the shell never parses
-                # them, so they carry no source offset. A single-quoted
-                # operand was never expanded, so its words stay literal.
-                offset = EXPANDED_WORD if expandable else LITERAL_EXPANDED_WORD
-                tokens[index:next_index] = [(word, offset, offset) for word in words]
-                continue
-        operands = _wrapper_flag_operand_count(wrapper, option)
-        index += 1
-        index += operands
-    if wrapper == "env":
-        return _env_utility_index(tokens, line, index, options_ended=False)
+        index += 1 + _wrapper_flag_operand_count(wrapper, option)
     return index
-
-
-def _env_utility_index(
-    tokens: list[tuple[str, int, int]],
-    line: str,
-    index: int,
-    *,
-    options_ended: bool,
-) -> int:
-    """Return the index of `env`'s utility word.
-
-    After `env`'s own options end, the next word is the `argv[0]` that `env`
-    execs, once assignments and shell redirections are skipped. A shell-only
-    name is not a binary, and after `--` an option-looking word is not an
-    option either, so neither can be the command: the scan tags it so a later
-    pinned word is not read as one.
-    """
-    while index < len(tokens):
-        if ASSIGNMENT.match(tokens[index][0]):
-            index += 1
-            continue
-        skipped = _operand_after_redirections(tokens, line, index)
-        if skipped != index:
-            index = skipped
-            continue
-        break
-    if index >= len(tokens):
-        return index
-    word, _word_start, end = tokens[index]
-    if word == ENV_END_OF_OPTIONS and not options_ended:
-        # A redirection can sit between the option that ended the split and
-        # the `--` (`env -S '' 2>/dev/null -- uvx …`).
-        return _env_utility_index(tokens, line, index + 1, options_ended=True)
-    if word in SHELL_ONLY_AFTER_ENV or (options_ended and word.startswith("-")):
-        tokens[index] = (word, ENV_COMMAND_WORD, end)
-    return index
-
-
-def _env_option_word_skip(token: str) -> int:
-    """Return how many words an `env -S` option word consumes."""
-    if token in ENV_WRAPPER_FLAGS_WITH_OPERAND:
-        return 2
-    if token in ENV_WRAPPER_FLAGS_NO_OPERAND or (token.startswith("-") and "=" in token):
-        return 1
-    return 0
 
 
 def _expanded_wrapper_skip(
@@ -245,7 +194,7 @@ def _expanded_wrapper_skip(
     `builtin` are binary names here, and no such binary exists.
     """
     if token in ("time",):
-        return index + 1
+        return _wrapper_skip(tokens, line, index, "time")
     if token in ("command", "env"):
         return _skip_wrapper_options(tokens, line, index + 1, wrapper=token)
     if token.lower() in ("nohup",):
@@ -255,18 +204,30 @@ def _expanded_wrapper_skip(
     return None
 
 
-def _expanded_split_words(token: str) -> list[str] | None:
-    """Return the words a split word that is `env -S` expands to, or `None`.
+def _resolve_nested_splits(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> tuple[int, bool] | None:
+    """Apply nested `env -S` splits.
 
-    `env -S` parses the words it created as its own argv, so a `-S` inside the
-    vector splits its next operand again (`env -S "-S uvx …"`).
+    Returns `(index, stop)`: `stop` means the scan is finished and `index` is
+    the final answer; otherwise prefix parsing resumes at `index`. `None` means
+    the word is a marker that ends the command position.
+
+    A nested `-S` can split again and again; the loop is bounded so a
+    pathological vector cannot exhaust the interpreter stack.
     """
-    if token.startswith("--split-string="):
-        # GNU `env` splits a nested `--split-string=` word again; BSD `env`
-        # does not, so the report is the fail-closed choice.
-        return _split_shell_words(token.split("=", 1)[1])
-    if token.startswith("-S") and len(token) > 2:
-        return _split_shell_words(token[2:])
+    for _step in range(100):
+        if index >= len(tokens):
+            return None
+        token, start, _end = tokens[index]
+        if start == ENV_COMMAND_WORD:
+            return None
+        if token == ENV_END_OF_OPTIONS:
+            return _env_utility_index(tokens, line, index + 1, options_ended=True), True
+        if _nested_split_words(tokens, index) is None:
+            return index, False
     return None
 
 
@@ -276,19 +237,15 @@ def _prefix_from_expanded_word(
     index: int,
 ) -> int | None:
     """Advance past a word that came from an expanded `env -S` operand."""
-    token, start, _end = tokens[index]
-    if start == ENV_COMMAND_WORD:
+    resolved = _resolve_nested_splits(tokens, line, index)
+    if resolved is None:
         return None
-    if token in ("-S", "--split-string"):
-        if index + 1 >= len(tokens):
-            return None
-        words = _split_shell_words(tokens[index + 1][0])
-        tokens[index : index + 2] = [(word, EXPANDED_WORD, EXPANDED_WORD) for word in words]
-        return _prefix_from_expanded_word(tokens, line, index)
-    nested = _expanded_split_words(token)
-    if nested is not None:
-        tokens[index : index + 1] = [(word, EXPANDED_WORD, EXPANDED_WORD) for word in nested]
-        return _prefix_from_expanded_word(tokens, line, index)
+    index, stop = resolved
+    if stop:
+        return index
+    if index >= len(tokens):
+        return None
+    token, start, _end = tokens[index]
     wrapper = _expanded_wrapper_skip(tokens, line, index, token)
     if wrapper is not None:
         return wrapper
@@ -425,9 +382,22 @@ def _wrapper_skip(
 ) -> int | None:
     """Return the index after a wrapper's own options and operands."""
     if name == "time":
-        # A quoted name is `/usr/bin/time`, which takes an optional `-p`.
-        following = tokens[index + 1][0] if index + 1 < len(tokens) else ""
-        return index + 2 if following in ("-p", "--") else index + 1
+        # `time [-p] [--] pipeline`; GNU Bash accepts both flags together,
+        # and a quoted flag is the command word, not an option.
+        index += 1
+        if (
+            index < len(tokens)
+            and tokens[index][0] in ("-p",)
+            and not _token_quoted(line, tokens[index][1])
+        ):
+            index += 1
+        if (
+            index < len(tokens)
+            and tokens[index][0] == TIME_END_OF_OPTIONS
+            and not _token_quoted(line, tokens[index][1])
+        ):
+            index += 1
+        return index
     if name == "timeout":
         return _skip_timeout_options(tokens, line, index + 1)
     if name == "builtin":
@@ -545,6 +515,8 @@ def _invocation_argument_index(
     index: int,
 ) -> int | None:
     """Return where a `uvx` / `uv tool run` invocation's arguments start."""
+    if index >= len(tokens):
+        return None
     token, start, _end = tokens[index]
     # A quoted executable name still executes (`"uv" tool run …`), so a
     # quote never hides this invocation.

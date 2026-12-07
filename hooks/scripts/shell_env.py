@@ -12,12 +12,17 @@ import re
 import shlex
 
 from shell_words import (
+    ASSIGNMENT,
+    EXPANDED_WORD,
     IO_NUMBER,
+    LITERAL_EXPANDED_WORD,
+    SHELL_KEYWORDS,
     SHELL_OPERATORS,
     STRICT_EXPANSION,
     VANISHING_WORD,
     _locate_token,
     _operand_after_redirections,
+    _skip_vanishing_word,
     _word_source,
 )
 
@@ -152,3 +157,139 @@ def _env_split_words(
             return _split_shell_words(tokens[operand_index][0]), operand_index + 1, True
         return _split_shell_words(option[2:]), index + 1, not literal
     return None
+
+
+ENV_WRAPPER_FLAGS_WITH_OPERAND = frozenset({"-u", "-C", "-P"})
+
+ENV_WRAPPER_FLAGS_NO_OPERAND = frozenset({"-i", "-0", "-v", "--ignore-environment", "--null"})
+
+ENV_END_OF_OPTIONS = "--"
+
+# A shell-only word in env's argv is not a binary. The marker stops the scan
+# from reading it as a keyword or wrapper and ends the command position.
+ENV_COMMAND_WORD = -3
+
+# After `env`'s options, a word is the binary `env` execs. These names are not
+# binaries (or are the shell forms of one), so they cannot be the command.
+SHELL_ONLY_AFTER_ENV = (SHELL_KEYWORDS - {"command", "env", "time"}) | {"exec", "builtin"}
+
+
+def _env_step_before_options(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> int | None:
+    """Return the index after a vanished word or a redirection in env's argv."""
+    vanished = _skip_vanishing_word(tokens, line, index)
+    if vanished is not None:
+        return vanished
+    after_redirections = _operand_after_redirections(tokens, line, index)
+    return None if after_redirections == index else after_redirections
+
+
+def _env_split_tokens(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> bool:
+    """Replace an `env -S` option and its operand with the split words."""
+    split = _env_split_words(tokens[index][0], tokens, index, line)
+    if split is None:
+        return False
+    words, next_index, expandable = split
+    # The split words become the command, so they take the place of the option
+    # and its operand in the token stream. They are an argument vector: `env`
+    # runs them, the shell never parses them, so they carry no source offset.
+    # A single-quoted operand was never expanded, so its words stay literal.
+    offset = EXPANDED_WORD if expandable else LITERAL_EXPANDED_WORD
+    tokens[index:next_index] = [(word, offset, offset) for word in words]
+    return True
+
+
+def _env_end_of_options(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    assignment_seen: bool,
+) -> int:
+    """Handle `--` in env's argv.
+
+    `--` ends env's options whether it was split out of the operand or written
+    plainly; the next word is the utility. After an assignment, though, env has
+    already left its options and `--` is the command name it tries to exec.
+    """
+    if assignment_seen:
+        return _env_utility_index(tokens, line, index, options_ended=True)
+    return _env_utility_index(tokens, line, index + 1, options_ended=True)
+
+
+def _env_utility_index(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+    *,
+    options_ended: bool,
+) -> int:
+    """Return the index of `env`'s utility word.
+
+    After `env`'s own options end, the next word is the `argv[0]` that `env`
+    execs, once assignments and shell redirections are skipped. A shell-only
+    name is not a binary, and after `--` an option-looking word is not an
+    option either, so neither can be the command: the scan tags it so a later
+    pinned word is not read as one.
+    """
+    skipped_assignment = False
+    while index < len(tokens):
+        if ASSIGNMENT.match(tokens[index][0]):
+            index += 1
+            skipped_assignment = True
+            continue
+        skipped = _operand_after_redirections(tokens, line, index)
+        if skipped != index:
+            index = skipped
+            continue
+        break
+    if index >= len(tokens):
+        return index
+    word, _word_start, end = tokens[index]
+    if word == ENV_END_OF_OPTIONS and not options_ended and not skipped_assignment:
+        # A redirection can sit between the option that ended the split and
+        # the `--` (`env -S '' 2>/dev/null -- uvx …`).
+        return _env_utility_index(tokens, line, index + 1, options_ended=True)
+    if word in SHELL_ONLY_AFTER_ENV or (options_ended and word.startswith("-")):
+        tokens[index] = (word, ENV_COMMAND_WORD, end)
+    return index
+
+
+def _env_option_word_skip(token: str) -> int:
+    """Return how many words an `env -S` option word consumes."""
+    if token in ENV_WRAPPER_FLAGS_WITH_OPERAND:
+        return 2
+    if token in ENV_WRAPPER_FLAGS_NO_OPERAND or (token.startswith("-") and "=" in token):
+        return 1
+    return 0
+
+
+def _nested_split_words(tokens: list[tuple[str, int, int]], index: int) -> int | None:
+    """Split a split-option word inside an `env -S` vector, in place.
+
+    `env -S` parses the words it created as its own argv, so a `-S` inside the
+    vector splits its next operand again (`env -S "-S uvx …"`). Returns the
+    index to resume at (the replacement may be empty), or `None` when the word
+    is not a split option.
+    """
+    token = tokens[index][0]
+    if token in ("-S", "--split-string"):
+        if index + 1 >= len(tokens):
+            return None
+        words = _split_shell_words(tokens[index + 1][0])
+        tokens[index : index + 2] = [(word, EXPANDED_WORD, EXPANDED_WORD) for word in words]
+        return index
+    if token.startswith("--split-string="):
+        words = _split_shell_words(token.split("=", 1)[1])
+    elif token.startswith("-S") and len(token) > 2:
+        words = _split_shell_words(token[2:])
+    else:
+        return None
+    tokens[index : index + 1] = [(word, EXPANDED_WORD, EXPANDED_WORD) for word in words]
+    return index

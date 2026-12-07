@@ -192,11 +192,13 @@ Tests (`tests/test_check_pins.py`):
 - [x] `test_timeout_stops_at_a_separator` — `timeout -k; uvx …` and
       `timeout 5; uvx …` report the pin after the `;`.
 - [x] A word that vanishes at run time before the duration is skipped:
-      `timeout $(true) 5`, `` timeout `true` 5 ``, `timeout $X 5` report;
-      a quoted `"$X"` (an empty argument, invalid duration), `$((1))`
-      (always a value) and a vanished duration (`timeout $(true) uvx`) stay
-      silent. `$(echo x)` reports conservatively because the substitution's
-      value is unknown.
+      `timeout $(true) 5`, `` timeout `true` 5 ``, `timeout $X 5` report, with
+      the substitution scanned from the source so parens inside quotes or
+      escapes do not move the depth. A quoted `"$X"` (an empty argument,
+      invalid duration), `$((1+1))` (always a value) and a vanished duration
+      (`timeout $(true) uvx`) stay silent. `$((true) )` closes with `) )`, so
+      Bash reads it as a command substitution and it vanishes. `$(echo x)`
+      reports conservatively because the substitution's value is unknown.
 
 ## Phase 4 — wrappers inside an `env -S` argument vector
 
@@ -235,8 +237,9 @@ lowercase names count (`"ENV"` is a missing binary).
       "time", "builtin"}`; route a quoted word whose source has no `$`/backtick
       and whose lowercased value is in the set. `builtin` routes through the
       same restricted router (`builtin command`/`exec` run, `builtin uvx` does
-      not), and the unquoted `time` keyword accepts `-p` and `--` (GNU Bash
-      accepts both; where `--` is the command word, the report is fail-closed).
+      not), and the unquoted `time` keyword accepts `-p`, `--`, and `-p --`
+      (GNU Bash accepts all three; where `--` is the command word, the report
+      is fail-closed). A quoted `-p`/`--` is the command word.
 - [x] Keep the unquoted paths behaving exactly as today (the dispatcher is
       shared, not duplicated).
 
@@ -255,10 +258,12 @@ Two separate fixes:
 - [x] **`env` utility:** after `env`'s options end (plain `--` or first
       non-option), compute `utility = _operand_after_redirections(...)`. If the
       word is shell-only — `(SHELL_KEYWORDS - {"command", "env", "time"}) |
-      {"exec", "builtin"}` — return `utility + 1` so later words are not a
-      command position. `time` is a keyword but also `/usr/bin/time`, and
-      `command`/`env` are real binaries on at least one target; keep all three
-      routed, as today.
+      {"exec", "builtin"}` — tag it so later words are not a command position.
+      `time` is a keyword but also `/usr/bin/time`, and `command`/`env` are
+      real binaries on at least one target; keep all three routed, as today.
+      An assignment before `--` means env has left its options, so `--` is the
+      command name; an option or vanished word after a redirection still
+      parses (`env 2>/dev/null -S 'uvx …'`, `env $X -- uvx …`).
 - [x] In the split-`--` branch, skip redirections before choosing the tag
       (`_operand_after_redirections` instead of `index + 1`).
 - [x] **`builtin`:** do **not** remove it from `SHELL_COMMAND_WRAPPERS` —

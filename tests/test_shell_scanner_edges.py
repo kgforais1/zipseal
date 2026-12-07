@@ -1,0 +1,172 @@
+"""The shell reader's edge cases: nested env splits, vanishing words, time.
+
+Split from `test_shell_scanner.py` to stay under the file-size cap. The same
+`_guard` loader is used so these tests call the scanner directly.
+"""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+
+def _load_guard():
+    path = Path(__file__).resolve().parent.parent / "hooks" / "scripts" / "check_pins.py"
+    spec = importlib.util.spec_from_file_location("check_pins", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_guard = _load_guard()
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        'env -S "-S uvx pre-commit==4.7.0 run"',
+        'env -S "-S" "uvx pre-commit==4.7.0 run"',
+        'env -S "-S -S uvx pre-commit==4.7.0 run"',
+        # `-S` glued to its operand, inside the vector.
+        'env -S "-Suvx pre-commit==4.7.0 run"',
+        'env -S "--split-string=uvx pre-commit==4.7.0 run"',
+        'env -S -S "uvx pre-commit==4.7.0 run"',
+    ],
+)
+def test_nested_split_string_inside_an_env_vector(script: str) -> None:
+    # `env -S` parses the words it created as its own argv, so a `-S` word
+    # splits its next operand again.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "timeout $(true) 5 uvx pre-commit==4.7.0 run",
+        "timeout $( true ) 5 uvx pre-commit==4.7.0 run",
+        "timeout `true` 5 uvx pre-commit==4.7.0 run",
+        "timeout $X 5 uvx pre-commit==4.7.0 run",
+        "timeout 5 $(true) uvx pre-commit==4.7.0 run",
+    ],
+)
+def test_timeout_duration_can_follow_a_vanishing_word(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # A quoted expansion leaves an empty argument: an invalid duration.
+        'timeout "$X" 5 uvx pre-commit==4.7.0 run',
+        "timeout '$X' 5 uvx pre-commit==4.7.0 run",
+        # An arithmetic expansion always yields a value.
+        "timeout $((1)) 5 uvx pre-commit==4.7.0 run",
+        # Nothing is left to be the duration.
+        "timeout $(true) uvx pre-commit==4.7.0 run",
+    ],
+)
+def test_timeout_keeps_a_real_duration(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+def test_time_keyword_accepts_p_and_end_of_options() -> None:
+    # GNU Bash accepts both flags, separately and together; where `--` is the
+    # command word instead, the report is the fail-closed choice.
+    for script in (
+        "time -p uvx pre-commit==4.7.0 run",
+        "time -- uvx pre-commit==4.7.0 run",
+        "time -p -- uvx pre-commit==4.7.0 run",
+    ):
+        assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+    # A quoted flag is the command word, not an option.
+    assert _guard._inline_ci_tool_uvx_pins("time '--' uvx pre-commit==4.7.0 run") == []
+    assert _guard._inline_ci_tool_uvx_pins('time "-p" uvx pre-commit==4.7.0 run') == []
+
+
+def test_env_end_of_options_after_a_redirection() -> None:
+    script = "env -S '' 2>/dev/null -- uvx pre-commit==4.7.0 run"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+    # A second `--` is the command name env tries (and fails) to exec.
+    assert _guard._inline_ci_tool_uvx_pins("env -- -- uvx pre-commit==4.7.0 run") == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        'env -S "--split-string="',
+        'env -S "-S" "--split-string="',
+        'env -S "-S --split-string=-S --split-string="',
+        'env -S "--split-string=--split-string="',
+        'env -S "-S"',
+    ],
+)
+def test_empty_nested_split_does_not_crash(script: str) -> None:
+    # A nested split that expands to nothing used to index past the token
+    # list; an empty command must be silent, not fatal.
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+def test_deep_nested_split_does_not_crash() -> None:
+    script = 'env -S "' + "-S " * 1200 + 'uvx pre-commit==4.7.0 run"'
+    assert isinstance(_guard._inline_ci_tool_uvx_pins(script), list)
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        'env -S "-S --" uvx pre-commit==4.7.0 run',
+        'env -S "-S -- uvx pre-commit==4.7.0 run"',
+    ],
+)
+def test_nested_split_can_produce_end_of_options(script: str) -> None:
+    # The nested `-S` splits a `--`, which still ends env's options.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # `$((true) )` closes with `) )`, so it is a command substitution.
+        "timeout $((true) ) 5 uvx pre-commit==4.7.0 run",
+        'timeout $(echo "(" >/dev/null) 5 uvx pre-commit==4.7.0 run',
+        'timeout $(echo ")" >/dev/null) 5 uvx pre-commit==4.7.0 run',
+        r"timeout $(echo \) >/dev/null) 5 uvx pre-commit==4.7.0 run",
+        "timeout `echo x >/dev/null` 5 uvx pre-commit==4.7.0 run",
+    ],
+)
+def test_timeout_substitution_with_parens_vanishes(script: str) -> None:
+    # Parens inside quotes or escapes do not move the depth, and `$((…))`
+    # that does not close with `))` is a command substitution.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_timeout_arithmetic_duration_is_not_vanishing() -> None:
+    # `$((1+1))` is a duration; the following word is then the command.
+    assert _guard._inline_ci_tool_uvx_pins("timeout $((1+1)) 5 uvx pre-commit==4.7.0 run") == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        'env -S "time -p uvx pre-commit==4.7.0 run"',
+        'env -S "time -- uvx pre-commit==4.7.0 run"',
+        "env 2>/dev/null -S 'uvx pre-commit==4.7.0 run'",
+        "env $X -- uvx pre-commit==4.7.0 run",
+    ],
+)
+def test_env_options_survive_redirections_and_a_vanished_word(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # After an assignment env has left its options; `--` is the command.
+        "env X=1 -- uvx pre-commit==4.7.0 run",
+        "env X=1 2>/dev/null -- uvx pre-commit==4.7.0 run",
+        "env 2>/dev/null X=1 -- uvx pre-commit==4.7.0 run",
+    ],
+)
+def test_env_dash_dash_after_an_assignment_is_the_command(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == []

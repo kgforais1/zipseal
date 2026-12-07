@@ -40,6 +40,9 @@ def _uvx_segments_from_line(line: str) -> list[str]:
         if prefix_next is not None:
             index = prefix_next
             continue
+        if index >= len(tokens):
+            # An `env -S` split can empty the token list under the cursor.
+            break
         invocation = _try_inline_uv_invocation(tokens, line, index, expect_command=expect_command)
         if invocation is not None:
             run_args, index = invocation

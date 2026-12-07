@@ -336,6 +336,53 @@ def _operand_after_redirections(tokens: list[tuple[str, int, int]], line: str, i
     return index
 
 
+def _expansion_end(line: str, start: int) -> int | None:
+    """Return the offset after the expansion that starts at `start`, or `None`.
+
+    Covers `$( … )` and `` ` … ` ``. Quotes and escapes are skipped, so a
+    `(` or `)` inside them does not move the depth.
+    """
+    if line[start : start + 1] == "`":
+        index = start + 1
+        while index < len(line):
+            if line[index] == "\\":
+                index += 2
+                continue
+            if line[index] == "`":
+                return index + 1
+            index += 1
+        return None
+    if line[start : start + 2] != "$(":
+        return None
+    index = start + 2
+    depth = 1
+    while index < len(line):
+        char = line[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char in "'\"":
+            index = _skip_quoted_text(line, index + 1, char)
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return None
+
+
+def _arithmetic_expansion(line: str, start: int, end: int) -> bool:
+    """True when `$(( … ))` at `start` is arithmetic, not `$( ( … ) )`.
+
+    Bash reads `$((` as arithmetic only when the group closes with `))`;
+    otherwise it is a command substitution holding a subshell (`$((true) )`).
+    """
+    return line[start + 1 : start + 3] == "((" and line[end - 2 : end] == "))"
+
+
 def _skip_vanishing_word(
     tokens: list[tuple[str, int, int]],
     line: str,
@@ -343,28 +390,29 @@ def _skip_vanishing_word(
 ) -> int | None:
     """Return the index after a word that expands to nothing, or `None`.
 
-    Only an unquoted expansion vanishes: `$X` and `` `true` `` disappear before
-    the command runs, while `"$X"` leaves an empty argument. A `$( … )` span
-    splits into several tokens.
+    Only an unquoted expansion vanishes: `$X`, `` `true` `` and `$(true)`
+    disappear before the command runs, while `"$X"` leaves an empty argument.
+    An arithmetic expansion always yields a value, so it does not vanish.
     """
     token, start, _end = tokens[index]
     if _token_quoted(line, start):
         return None
-    if token in ("$",) and index + 1 < len(tokens) and tokens[index + 1][0] in ("(",):
-        if line.startswith("$((", _locate_token(line, token, start)):
-            # An arithmetic expansion always yields a value, so it is a
-            # duration, not a vanishing word.
+    at = _locate_token(line, token, start)
+    expansion_end = _expansion_end(line, at)
+    if expansion_end is not None:
+        following = line[expansion_end : expansion_end + 1]
+        if following and following not in " \t\n\r;|&()<>":
+            # A glued suffix (`` `true`uvx ``, `$(true)5`) makes a different
+            # word that does not vanish.
             return None
-        index += 1  # the dollar
-        depth = 0
+        if token in ("$",) and _arithmetic_expansion(line, at, expansion_end):
+            return None
         while index < len(tokens):
-            depth += tokens[index][0].count("(") - tokens[index][0].count(")")
-            index += 1
-            if depth <= 0:
+            # Recorded token offsets shift by one; locate the real start.
+            if _locate_token(line, tokens[index][0], tokens[index][1]) >= expansion_end:
                 break
+            index += 1
         return index
-    if len(token) > 1 and token.startswith("`") and token.endswith("`"):
-        return index + 1
     if token.startswith(("$", "`")) and _bare_expansion_word(line, token, start):
         return index + 1
     return None
@@ -383,3 +431,27 @@ def _skip_quoted_text(line: str, start: int, quote: str) -> int:
             return index + 1
         index += 1
     return length
+
+
+SHELL_KEYWORDS = frozenset(
+    {
+        "if",
+        "then",
+        "else",
+        "elif",
+        "while",
+        "until",
+        "for",
+        "select",
+        "case",
+        "esac",
+        "do",
+        "done",
+        "function",
+        "coproc",
+        "in",
+        "!",
+        "time",
+        "fi",
+    }
+)

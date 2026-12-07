@@ -130,10 +130,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
-- The scanner tests move to `tests/test_shell_scanner.py` (511 lines) and the
-  `timeout` parser to `hooks/scripts/shell_timeout.py`, keeping every module
-  and test file under the soft cap. Both files are listed in the `check-pins`
-  trigger.
+- The scanner tests split into `tests/test_shell_scanner.py` and
+  `tests/test_shell_scanner_edges.py`, the `timeout` parser moves to
+  `hooks/scripts/shell_timeout.py`, and the `env` option/utility handling
+  moves to `hooks/scripts/shell_env.py` (with `SHELL_KEYWORDS` in
+  `shell_words.py`), keeping every module and test file under the soft cap.
+  The new modules are listed in the `check-pins` trigger.
 - The shell scanner's three highest-complexity functions are split into
   focused helpers (`_prefix_from_expanded_word`, `_skip_redirection_token`,
   `_redirection_start`, `_heredoc_at`, `_skip_group`,
@@ -452,26 +454,34 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   `env -S "--" 2>&1 exec uvx …`, `env -S "" exec uvx …` and
   `env -S '-- -u HOME uvx …'` stay silent, while assignments, redirections,
   `time`, `command`, `timeout` and `uvx` still report, including when a
-  redirection sits between the option and the `--`
-  (`env -S '' 2>/dev/null -- uvx …`).
+  redirection or a vanished word sits between env's options and the utility
+  (`env -S '' 2>/dev/null -- uvx …`, `env 2>/dev/null -S 'uvx …'`,
+  `env $X -- uvx …`). An assignment before `--` makes `--` the command name
+  env tries to exec (`env X=1 -- uvx …` stays silent).
 - `check-pins` sees wrappers whose name is quoted or partly quoted (`"env"
   uvx …`, `e"nv" …`, `"timeout" 5 …`, `"exec" …`, `"command" …`,
   `"time" …`): quoting suppresses syntax, not command lookup. `builtin` now
   resolves only builtin names, so `builtin uvx …` and `"builtin" uvx …` stay
   silent while `builtin command uvx …`, `builtin exec uvx …` and
-  `builtin builtin …` still report. The `time` keyword accepts `-p` and `--`.
+  `builtin builtin …` still report. The `time` keyword accepts `-p` and `--`
+  (also together, and including inside an `env -S` vector); a quoted flag is
+  the command word, not an option.
 - `check-pins` follows `nohup` and `timeout` inside an `env -S` argument
   vector, including the shell-single-quoted operand that `env` still splits
   (`env -S 'timeout 5 uvx …'`) and a nested split option
-  (`env -S "-S uvx …"`, `env -S "-S -S uvx …"`). `exec` and `builtin` stay
-  binary names there, and `env`'s own quoting still keeps one word.
+  (`env -S "-S uvx …"`, `env -S "-S -S uvx …"`, `-S --` and
+  `--split-string=…`), including a split that expands to nothing (which used
+  to raise `IndexError`). `exec` and `builtin` stay binary names there, and
+  `env`'s own quoting still keeps one word.
 - `check-pins` now sees the pin behind the `timeout` forms real Bash
   accepts: `-k 10`/`-k10`, `-s KILL`/`-sKILL`, `--kill-after=2`/`--kill-after
   2`, `--signal=KILL`, `--foreground`, `--preserve-status`, `-v`, `-f`, `-p`,
   `--`, a redirection before the duration, and a word that vanishes at run
-  time before it (`timeout $(true) 5`, `timeout $X 5`). The rejected forms
-  (`-k=10`, `-s=KILL`, a missing duration, a quoted empty argument) stay
-  silent, and a `;` after `timeout` no longer swallows the next command.
+  time before it (`timeout $(true) 5`, `timeout $X 5`, `` timeout `true` 5 ``,
+  with quotes and escapes respected inside the substitution). A quoted empty
+  argument, an arithmetic expansion (`$((1+1))`, including the `$((true) )`
+  spelling that Bash reads as a command substitution) and a missing duration
+  stay silent, and a `;` after `timeout` no longer swallows the next command.
   `_locate_token` also stops indexing from the end of the line for a synthetic
   `env -S` token
   ([plan](dev-docs/plans/2026-12-06-shell-scanner-split-and-gaps.md)).
