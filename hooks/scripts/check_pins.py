@@ -253,15 +253,26 @@ def _repository_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-VERSION_FILE_REFERENCE = re.compile(
-    rf"(?:^|\s)version-file:\s*['\"]?\.?/?{re.escape(CI_UV_CONFIG)}['\"]?"
-)
-
-
 def _references_uv_config(path: Path) -> bool:
-    """True when a workflow names the shared uv config as its version file."""
+    """True when a workflow names the shared uv config as its version file.
+
+    The check reads parsed YAML values, so a mention in a comment or in a
+    block-scalar script does not select the file.
+    """
     text, errors = _read_text(path)
-    return not errors and text is not None and VERSION_FILE_REFERENCE.search(text) is not None
+    if errors or text is None:
+        return False
+    data, errors = _parse(path, text)
+    if errors or not isinstance(data, dict):
+        return False
+    for node, _where in _iter_steps(data):
+        with_block = node.get("with")
+        if not isinstance(with_block, dict):
+            continue
+        value = with_block.get("version-file")
+        if isinstance(value, str) and value.removeprefix("./") == CI_UV_CONFIG:
+            return True
+    return False
 
 
 def _repository_targets(root: Path) -> list[Path]:

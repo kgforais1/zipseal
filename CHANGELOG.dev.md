@@ -453,7 +453,8 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   quoted bodies stay silent. A `timeout` prefix word that contains a runtime
   expansion is now fail-closed: the pin it could run is reported instead of
   assumed away. The hook resolves its targets from the checkout that contains
-  it, and a workflow naming a deleted `.github/uv.toml` is reported.
+  it, and a workflow naming a deleted `.github/uv.toml` is reported (from
+  parsed YAML, so a comment or script text cannot select the file).
 - `check-pins` now checks every repository file its rules cover on each run
   (the config, `.github/uv.toml` and every workflow) instead of only the paths
   pre-commit passes. A change to a shell-scanner helper used to run a hook

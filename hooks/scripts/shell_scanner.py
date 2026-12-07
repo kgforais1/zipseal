@@ -89,7 +89,10 @@ def _body_substitutions(line: str) -> list[str]:
                     index = end
                     continue
                 inner = line[index + 2 : end - 1] if char in ("$",) else line[index + 1 : end - 1]
-                segments.extend(_segments_in_tokens(_tokenize_shell(inner), inner, 1))
+                # `#` still starts a comment inside the substitution, so blank
+                # comment text before tokenizing (offsets are preserved).
+                command = _sanitize_shell_comments(inner)
+                segments.extend(_segments_in_tokens(_tokenize_shell(command), command, 1))
                 index = end
                 continue
         index += 1

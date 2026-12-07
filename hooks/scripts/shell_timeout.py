@@ -8,6 +8,8 @@ that never runs, so the accepted and rejected forms live in one place.
 
 from __future__ import annotations
 
+import re
+
 from shell_words import (
     _expansion_word,
     _operand_after_redirections,
@@ -16,6 +18,10 @@ from shell_words import (
 )
 
 TIMEOUT_END_OF_OPTIONS = "--"
+
+# GNU and BSD timeout accept fractional seconds, with an optional sign and
+# unit (`5`, `.5`, `+0.5`, `1.5s`). A leading `-` is an option, not a value.
+TIMEOUT_DURATION = re.compile(r"\A[+]?(?:\d+(?:\.\d*)?|\.\d+)[smhd]?\Z")
 
 TIMEOUT_OPTIONS_WITH_OPERAND = frozenset({"-k", "-s", "--kill-after", "--signal"})
 
@@ -105,9 +111,9 @@ def _skip_timeout_options(
         if token.startswith("-") and len(token) > 1:
             return index
         if tainted:
-            # The opaque word may have been the duration; a bare number is
+            # The opaque word may have been the duration; a duration word is
             # still part of the prefix, anything else is the command.
-            if token[:1].isdigit():
+            if TIMEOUT_DURATION.match(token):
                 index += 1
                 continue
             return index

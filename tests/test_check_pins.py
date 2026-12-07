@@ -610,3 +610,22 @@ def test_missing_referenced_uv_config_is_reported(tmp_path: Path) -> None:
         'required-version = "==0.13.9"\n', encoding="utf-8"
     )
     assert _guard.main([], root=tmp_path) == 0
+
+
+def test_quoted_version_file_key_selects_the_uv_config(tmp_path: Path) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "ci.yml").write_text(
+        _setup_uv('        with:\n          "version-file": .github/uv.toml\n'), encoding="utf-8"
+    )
+    # The quoted key is a real reference to a missing file.
+    assert _guard.main([], root=tmp_path) == 1
+
+
+def test_comment_mention_of_the_uv_config_does_not_select_it(tmp_path: Path) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "ci.yml").write_text(
+        _run_block("# version-file: .github/uv.toml"), encoding="utf-8"
+    )
+    assert _guard.main([], root=tmp_path) == 0

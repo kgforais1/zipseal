@@ -213,6 +213,10 @@ def test_timeout_prefix_with_a_runtime_expansion_reports_the_pin() -> None:
     assert _guard._inline_ci_tool_uvx_pins("timeout $(true) uvx pre-commit==4.7.0 run") == [
         "pre-commit"
     ]
+    # Fractional durations are valid (`timeout .5`, `+0.5`, `1.5s`).
+    for duration in (".5", "+0.5", "1.5s"):
+        script = f"timeout $(true) {duration} uvx pre-commit==4.7.0 run"
+        assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
 
 
 def test_option_split_treats_backslash_underscore_as_a_separator() -> None:
@@ -295,6 +299,8 @@ def test_substitution_in_an_unquoted_heredoc_body_is_scanned(script: str) -> Non
         "cat <<'EOF'\n$(uvx pre-commit==4.7.0)\nEOF",
         'cat <<"EOF"\n$(uvx pre-commit==4.7.0)\nEOF',
         "cat <<EOF\nuvx pre-commit==4.7.0\nEOF",
+        # A `#` inside the substitution starts a comment there too.
+        "cat <<EOF\n$(echo hi # uvx pre-commit==4.7.0)\nEOF",
     ],
 )
 def test_literal_heredoc_body_text_is_not_a_command(script: str) -> None:
