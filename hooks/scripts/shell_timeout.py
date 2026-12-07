@@ -48,6 +48,10 @@ def _duration_value(value: str) -> float | None:
     if not value or "_" in value:
         # Bash's `strtod` rejects digit separators.
         return None
+    lowered = value.lstrip("+-").lower()
+    if lowered.startswith("nan(") and lowered.endswith(")"):
+        # C99 `nan(n-char-sequence)`, which BSD `strtod` accepts.
+        return float("nan")
     try:
         if value.lstrip("+-").lower().startswith("0x"):
             return float.fromhex(value)

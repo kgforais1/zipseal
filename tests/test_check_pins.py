@@ -639,5 +639,6 @@ def test_hash_inside_a_parameter_expansion_is_not_a_comment() -> None:
         "uvx --from ${X##*/} pre-commit==4.7.0",
         "uvx ${#X} pre-commit==4.7.0",
         "uvx --from ${X:-#} pre-commit==4.7.0",
+        "uvx --from ${X:- #} pre-commit==4.7.0",
     ):
         assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]

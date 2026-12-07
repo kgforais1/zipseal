@@ -105,6 +105,36 @@ def _join_shell_continuations(text: str) -> str:
     return "\n".join(built)
 
 
+def _in_parameter_expansion(text: str, position: int) -> bool:
+    """True when `position` sits inside a `${ … }` parameter expansion.
+
+    A `#` there is an operator or word text (`${X#pat}`, `${X:- #}`), never the
+    start of a comment.
+    """
+    depth = 0
+    in_single = False
+    in_double = False
+    escaped = False
+    index = 0
+    while index < position:
+        char = text[index]
+        if escaped:
+            escaped = False
+        elif char == "\\" and not in_single:
+            escaped = True
+        elif char == "'" and not in_double:
+            in_single = not in_single
+        elif char == '"' and not in_single:
+            in_double = not in_double
+        elif not in_single and char == "$" and text[index + 1 : index + 2] == "{":
+            depth += 1
+            index += 1
+        elif depth and char == "}":
+            depth -= 1
+        index += 1
+    return depth > 0
+
+
 def _unquoted_comment_start(text: str, start: int) -> int | None:
     in_single = False
     in_double = False
@@ -133,6 +163,7 @@ def _unquoted_comment_start(text: str, start: int) -> int | None:
             and not in_single
             and not in_double
             and (index == start or (not previous_escaped and previous_char in COMMENT_WORD_END))
+            and not _in_parameter_expansion(text, index)
         ):
             return index
         previous_char = char

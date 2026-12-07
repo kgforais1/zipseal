@@ -71,6 +71,8 @@ An item that needs more than a few lines of thought gets a plan in
   1.5 s) but do not hang, nested command substitutions are followed 100
   levels deep, and a substitution that spans several lines inside a heredoc
   body is not scanned (`cat <<EOF` / `$(echo a` / `uvx …` / `echo b)` / `EOF`
-  runs the pin). The archived plan's Phase 3 note that `timeout $(true) uvx`
+  runs the pin). A `;` (or another operator character) inside `${…}` splits
+  the word during tokenizing, so `uvx --from ${X:-a;#b} pre-commit==4.7.0`
+  (which Bash runs) is silent; `${X#a}` and `${X:- #}` are handled. The archived plan's Phase 3 note that `timeout $(true) uvx`
   stays silent predates the fail-closed change that now reports it
   ([plan](dev-docs/plans/archive/2026-12-06-shell-scanner-split-and-gaps.md)).

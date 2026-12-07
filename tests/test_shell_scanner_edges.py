@@ -220,7 +220,7 @@ def test_timeout_prefix_with_a_runtime_expansion_reports_the_pin() -> None:
         assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
     # Infinity and overflow are GNU durations; NaN is a BSD one. Fail closed:
     # check the following command for each.
-    for accepted in ("inf", "infs", "Infinity", "1e400", "nan", "nans"):
+    for accepted in ("inf", "infs", "Infinity", "1e400", "nan", "nans", "nan(1)", "NAN()"):
         script = f"timeout $(true) {accepted} uvx pre-commit==4.7.0"
         assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
     # Not a duration on either platform: the prefix ends, nothing is reported.
