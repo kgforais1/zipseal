@@ -134,6 +134,10 @@ def _env_split_words(
         # in the source word.
         raw = _word_source(line, option, tokens[index][1])
         prefix = OPTION_PREFIX.match(raw)
+        if prefix is None:
+            # Quote characters can precede the option without changing its
+            # value (`""-Sx`); split the value after the option instead.
+            return _split_shell_words(option[2:]), index + 1, True
         prefix_len = prefix.end()
         if prefix.group(1) and raw.startswith(prefix.group(1), prefix_len):
             # A closing quote that wraps the two letters closes the option.

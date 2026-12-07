@@ -13,9 +13,7 @@ An item that needs more than a few lines of thought gets a plan in
 
 ## Next
 
-- Split `hooks/scripts/shell_scanner.py` and close the shell scanner's
-  remaining complexity and Bash gaps
-  ([plan](dev-docs/plans/2026-12-06-shell-scanner-split-and-gaps.md)).
+- Nothing scheduled. Pick from Later.
 
 ## Later
 
@@ -72,3 +70,14 @@ An item that needs more than a few lines of thought gets a plan in
   `"nohup" uvx …`); one new conservative false report (`env -S "--" 2>&1 exec
   uvx …` — the redirection belongs to the `env` command, so Bash runs
   nothing); and the corpora barely generate `timeout`/`nohup` forms.
+- The `check_pins.py` shell scanner still has documented long-tail
+  divergences from Bash, each verified against Bash 5.3 and GNU coreutils:
+  `time -p \`uvx …\` runs the pin but is silent; an unmatched backtick
+  or `$(` reports a later pin that never runs; a `timeout` prefix whose
+  expansion is non-empty (`timeout $(echo 5) uvx …`) is read as vanishing,
+  because the substitution's value is unknowable statically; `env X=1 -S
+  'uvx …'`, `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …` and
+  `time -"p" uvx …` over-report; `env -S "--split-string=-- uvx …"` is
+  platform-dependent (macOS `env` rejects the nested form). A `timeout` prefix
+  of thousands of expansions is quadratic (2.3 s at 5,000 words) but does not
+  hang ([plan](dev-docs/plans/archive/2026-12-06-shell-scanner-split-and-gaps.md)).

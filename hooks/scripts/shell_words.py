@@ -354,8 +354,8 @@ def _expansion_end(line: str, start: int) -> int | None:
         return None
     if line[start : start + 2] != "$(":
         return None
-    index = start + 2
-    depth = 1
+    index = start + 1
+    depth = 0
     while index < len(line):
         char = line[index]
         if char == "\\":
@@ -416,6 +416,129 @@ def _skip_vanishing_word(
     if token.startswith(("$", "`")) and _bare_expansion_word(line, token, start):
         return index + 1
     return None
+
+
+NAME_EXPANSION = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[^}]*\}|[0-9@*#?$!_-])")
+
+
+def _word_end_index(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> int:
+    """Return the token index after the shell word that starts at `index`.
+
+    Tokens glued to the previous one (no whitespace in the source) are part of
+    the same word, so `$(true)5` is one word built from five tokens.
+    """
+    last = index
+    while last + 1 < len(tokens):
+        begin = _locate_token(line, tokens[last + 1][0], tokens[last + 1][1])
+        if begin <= 0 or line[begin - 1].isspace():
+            break
+        last += 1
+    return last + 1
+
+
+def _word_stop(line: str, start: int) -> int:
+    """Return the source offset just after the shell word at `start`."""
+    index = start
+    while index < len(line):
+        char = line[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char in "'\"":
+            close = line.find(char, index + 1)
+            if close < 0:
+                return len(line)
+            index = close + 1
+            continue
+        if char in ("$", "`"):
+            end = _expansion_end(line, index)
+            if end is not None:
+                index = end
+                continue
+            match = NAME_EXPANSION.match(line, index)
+            if match is not None:
+                index = match.end()
+                continue
+        if char in " \t\r\n;|&()<>":
+            break
+        index += 1
+    return index
+
+
+def _word_vanishes(line: str, start: int, stop: int) -> bool:
+    """True when `line[start:stop]` holds only expansions and quotes.
+
+    `$(true)5` carries a literal `5`, so it cannot vanish; `$(true)$X5` is two
+    expansions and can.
+    """
+    index = start
+    while index < stop:
+        char = line[index]
+        if char == "\\":
+            return False
+        if char == "'":
+            close = line.find("'", index + 1)
+            if close < 0 or close >= stop or line[index + 1 : close]:
+                return False
+            index = close + 1
+            continue
+        if char == '"':
+            close = line.find('"', index + 1)
+            if close < 0 or close >= stop or not _word_vanishes(line, index + 1, close):
+                return False
+            index = close + 1
+            continue
+        if char in ("$", "`"):
+            end = _expansion_end(line, index)
+            if end is None:
+                match = NAME_EXPANSION.match(line, index)
+                if match is None or match.end() > stop:
+                    return False
+                index = match.end()
+                continue
+            if end > stop:
+                return False
+            index = end
+            continue
+        return False
+    return True
+
+
+def _expansion_word(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> tuple[int, str] | None:
+    """Return `(index after the word, kind)` for an unquoted expansion.
+
+    `kind` is `"vanish"` when the word is only expansions (it may disappear),
+    `"value"` when it is an arithmetic expansion (always a value), and
+    `"opaque"` when a literal is glued to an expansion.
+    """
+    token, start, _end = tokens[index]
+    if _token_quoted(line, start):
+        return None
+    at = _locate_token(line, token, start)
+    if not line.startswith(("$", "`"), at):
+        return None
+    stop = _word_stop(line, at)
+    after = index
+    while after < len(tokens) and _locate_token(line, tokens[after][0], tokens[after][1]) < stop:
+        after += 1
+    expansion_end = _expansion_end(line, at)
+    if (
+        expansion_end is not None
+        and expansion_end == stop
+        and _arithmetic_expansion(line, at, expansion_end)
+    ):
+        return after, "value"
+    if _word_vanishes(line, at, stop):
+        return after, "vanish"
+    return after, "opaque"
 
 
 def _skip_quoted_text(line: str, start: int, quote: str) -> int:

@@ -1,7 +1,7 @@
 # Plan: shell scanner — module split, complexity, and remaining Bash gaps
 
 Date: 2026-12-06
-Status: in-progress
+Status: complete
 Linked: `TODO.md` (split `shell_scanner.py`, scanner long-tail), PR #43
 Reviewed: seaglass-alpha-free, 2026-12-06 — verdict SOUND WITH CHANGES; all
 corrections below are incorporated (see "Review changes").

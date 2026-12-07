@@ -443,6 +443,13 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- `check-pins` no longer crashes on a quote-prefixed split option
+  (`env ""-Sx …`), and follows a `timeout` prefix whose expansion carries a
+  glued literal (`timeout $(true)5 uvx …`, `timeout $(true)-k 1 5 uvx …`,
+  `timeout -k $(true)1 5 uvx …`): the word is opaque, so numeric prefix words
+  are skipped and the first real command word is reported. A word made only of
+  expansions (`$(true)$X5`) can vanish, and an arithmetic expansion
+  (`$((1))`) is the duration.
 - `check-pins` no longer scans a here-document body that follows
   `(( … ); cmd <<EOF`: an unclosed `((` with a `;` at its own level is nested
   subshells, not arithmetic, so the `<<` opens a real heredoc. A `;` inside

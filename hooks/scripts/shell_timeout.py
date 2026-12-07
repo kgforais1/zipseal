@@ -9,9 +9,10 @@ that never runs, so the accepted and rejected forms live in one place.
 from __future__ import annotations
 
 from shell_words import (
+    _expansion_word,
     _operand_after_redirections,
-    _skip_vanishing_word,
     _unquoted_command_separator,
+    _word_end_index,
 )
 
 TIMEOUT_END_OF_OPTIONS = "--"
@@ -66,6 +67,7 @@ def _skip_timeout_options(
     An unknown option or a missing duration means timeout runs nothing, so the
     scan stops there instead of reading the next word as a command.
     """
+    tainted = False
     while index < len(tokens):
         token, start, _end = tokens[index]
         if _unquoted_command_separator(token, line, start):
@@ -79,19 +81,38 @@ def _skip_timeout_options(
         if token == TIMEOUT_END_OF_OPTIONS:
             index += 1
             continue
-        vanished = _skip_vanishing_word(tokens, line, index)
-        if vanished is not None:
-            # An unquoted expansion that is empty at run time leaves the next
-            # word as the duration (`timeout $(true) 5 uvx …`).
-            index = vanished
+        expansion = _expansion_word(tokens, line, index)
+        if expansion is not None:
+            after, kind = expansion
+            index = after
+            if kind == "vanish":
+                # An unquoted expansion that is empty at run time leaves the
+                # next word as the duration (`timeout $(true) 5 uvx …`).
+                continue
+            if kind == "value":
+                # An arithmetic expansion is the duration.
+                return after
+            # A word with a literal glued to an expansion is opaque: it may be
+            # an option, a duration, or nothing (`timeout $(true)-k 1 5 uvx`).
+            tainted = True
             continue
         words = _timeout_option_words(token)
         if words:
-            if words == 2 and _timeout_operand_is_missing(tokens, line, index):
-                return index
-            index += words
+            if words == 2:
+                if _timeout_operand_is_missing(tokens, line, index):
+                    return index
+                index = _word_end_index(tokens, line, index + 1)
+            else:
+                index += 1
             continue
         if token.startswith("-") and len(token) > 1:
+            return index
+        if tainted:
+            # The opaque word may have been the duration; a bare number is
+            # still part of the prefix, anything else is the command.
+            if token[:1].isdigit():
+                index += 1
+                continue
             return index
         return index + 1
     return index

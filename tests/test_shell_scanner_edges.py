@@ -170,3 +170,42 @@ def test_env_options_survive_redirections_and_a_vanished_word(script: str) -> No
 )
 def test_env_dash_dash_after_an_assignment_is_the_command(script: str) -> None:
     assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # Quote characters before the option do not change its value.
+        'env ""-Sx uvx pre-commit==4.7.0 run',
+        'env ""-S--',
+    ],
+)
+def test_quote_prefixed_split_option_does_not_crash(script: str) -> None:
+    # `""-Sx` used to raise AttributeError from the option regex.
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "timeout $(true)5 uvx pre-commit==4.7.0 run",
+        "timeout $(true)-k 1 5 uvx pre-commit==4.7.0 run",
+        'timeout $(true)"5" uvx pre-commit==4.7.0 run',
+        "timeout -k $(true)1 5 uvx pre-commit==4.7.0 run",
+        'timeout $(printf "")5 uvx pre-commit==4.7.0 run',
+        "timeout -s KILL $(true)5 5 uvx pre-commit==4.7.0 run",
+        "timeout -- $(true)5 uvx pre-commit==4.7.0 run",
+        "timeout -k5 $(true)2 uvx pre-commit==4.7.0 run",
+        "timeout $(true)10m uvx pre-commit==4.7.0 run",
+    ],
+)
+def test_timeout_prefix_with_a_glued_expansion_still_finds_the_command(script: str) -> None:
+    # A word the expansion only partly covers may be an option or a duration,
+    # so the scan continues past the prefix words (`$(true)-k 1 5 uvx …`).
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_timeout_prefix_word_of_expansions_only_can_vanish() -> None:
+    # `$(true)$X5` is two expansions and no literal, so it may disappear and
+    # leave `uvx` as the duration (an invalid one): nothing runs.
+    assert _guard._inline_ci_tool_uvx_pins("timeout $(true)$X5 uvx pre-commit==4.7.0 run") == []
