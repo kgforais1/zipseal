@@ -336,6 +336,40 @@ def _operand_after_redirections(tokens: list[tuple[str, int, int]], line: str, i
     return index
 
 
+def _skip_vanishing_word(
+    tokens: list[tuple[str, int, int]],
+    line: str,
+    index: int,
+) -> int | None:
+    """Return the index after a word that expands to nothing, or `None`.
+
+    Only an unquoted expansion vanishes: `$X` and `` `true` `` disappear before
+    the command runs, while `"$X"` leaves an empty argument. A `$( … )` span
+    splits into several tokens.
+    """
+    token, start, _end = tokens[index]
+    if _token_quoted(line, start):
+        return None
+    if token in ("$",) and index + 1 < len(tokens) and tokens[index + 1][0] in ("(",):
+        if line.startswith("$((", _locate_token(line, token, start)):
+            # An arithmetic expansion always yields a value, so it is a
+            # duration, not a vanishing word.
+            return None
+        index += 1  # the dollar
+        depth = 0
+        while index < len(tokens):
+            depth += tokens[index][0].count("(") - tokens[index][0].count(")")
+            index += 1
+            if depth <= 0:
+                break
+        return index
+    if len(token) > 1 and token.startswith("`") and token.endswith("`"):
+        return index + 1
+    if token.startswith(("$", "`")) and _bare_expansion_word(line, token, start):
+        return index + 1
+    return None
+
+
 def _skip_quoted_text(line: str, start: int, quote: str) -> int:
     """Return the offset after the closing quote of a quoted run."""
     index = start

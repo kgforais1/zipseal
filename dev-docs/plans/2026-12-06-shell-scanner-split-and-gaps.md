@@ -191,6 +191,12 @@ Tests (`tests/test_check_pins.py`):
       `timeout 5`, `timeout -k`, `timeout -k 10`, `timeout --`.
 - [x] `test_timeout_stops_at_a_separator` — `timeout -k; uvx …` and
       `timeout 5; uvx …` report the pin after the `;`.
+- [x] A word that vanishes at run time before the duration is skipped:
+      `timeout $(true) 5`, `` timeout `true` 5 ``, `timeout $X 5` report;
+      a quoted `"$X"` (an empty argument, invalid duration), `$((1))`
+      (always a value) and a vanished duration (`timeout $(true) uvx`) stay
+      silent. `$(echo x)` reports conservatively because the substitution's
+      value is unknown.
 
 ## Phase 4 — wrappers inside an `env -S` argument vector
 
@@ -226,8 +232,11 @@ lowercase names count (`"ENV"` is a missing binary).
       optional `-p`/`--` for the external binary); `command`/`env`/`exec`/
       `nohup` → `_skip_wrapper_options`.
 - [x] Add `QUOTABLE_WRAPPERS = {"env", "exec", "command", "nohup", "timeout",
-      "time"}`; route a quoted word whose source has no `$`/backtick and whose
-      lowercased value is in the set. `builtin` is excluded.
+      "time", "builtin"}`; route a quoted word whose source has no `$`/backtick
+      and whose lowercased value is in the set. `builtin` routes through the
+      same restricted router (`builtin command`/`exec` run, `builtin uvx` does
+      not), and the unquoted `time` keyword accepts `-p` and `--` (GNU Bash
+      accepts both; where `--` is the command word, the report is fail-closed).
 - [x] Keep the unquoted paths behaving exactly as today (the dispatcher is
       shared, not duplicated).
 
@@ -306,13 +315,17 @@ Tests:
       every changed function, including new helpers.
 - [x] Seeds 21/55/99/7/2/3/4: `uv run python tmp/fuzz_r10/fuzz10.py 4000
       <seed>` → MISS=0, CRASHES=0, and an EXTRA diff against the pre-phase
-      output. The seven documented conservative deltas are:
-      `2> $X uvx`, `2>*(glob) uvx`, `1<2 uvx`, `echo { uvx`, the `"uv uv"`
-      family, `X=uvx; $X`, `"$X" uvx`.
+      output. Six conservative over-reports remain by design: `2> $X uvx`,
+      `2>*(glob) uvx`, `1<2 uvx`, `echo { uvx`, the `"uv uv"` family and
+      `"$X" uvx`. One documented false negative remains: `X=uvx; $X` (the
+      command is a run-time value, which no static scan can resolve).
 - [x] `tmp/probe_r18.py`, `tmp/probe_r19.py` and the ten
       `tmp/probe_redir{,2..10}.sh` batteries agree with Bash.
 - [x] macOS BSD and GNU coreutils both exercised for `timeout`, `time`,
-      `command`, `env -S` (the forms differ).
+      `command`, `env -S`: `tmp/gnu_battery.sh` runs 60 cases in a
+      `debian:stable-slim` container (GNU coreutils), `tmp/probe_crossplant.py`
+      compares them with macOS Bash and fails if the scanner is silent where
+      either platform runs the pin (0 misses).
 - [x] `wc -l hooks/scripts/*.py` — no module over 600.
 - [x] Aikido scan of the changed files is clean.
 - [x] `git status` clean; one Conventional Commit per phase (`refactor:` for

@@ -451,24 +451,29 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   or an option-looking word is not a command, so `env -- exec uvx …`,
   `env -S "--" 2>&1 exec uvx …`, `env -S "" exec uvx …` and
   `env -S '-- -u HOME uvx …'` stay silent, while assignments, redirections,
-  `time`, `command`, `timeout` and `uvx` still report.
+  `time`, `command`, `timeout` and `uvx` still report, including when a
+  redirection sits between the option and the `--`
+  (`env -S '' 2>/dev/null -- uvx …`).
 - `check-pins` sees wrappers whose name is quoted or partly quoted (`"env"
   uvx …`, `e"nv" …`, `"timeout" 5 …`, `"exec" …`, `"command" …`,
   `"time" …`): quoting suppresses syntax, not command lookup. `builtin` now
   resolves only builtin names, so `builtin uvx …` and `"builtin" uvx …` stay
   silent while `builtin command uvx …`, `builtin exec uvx …` and
-  `builtin builtin …` still report.
+  `builtin builtin …` still report. The `time` keyword accepts `-p` and `--`.
 - `check-pins` follows `nohup` and `timeout` inside an `env -S` argument
   vector, including the shell-single-quoted operand that `env` still splits
-  (`env -S 'timeout 5 uvx …'`). `exec` and `builtin` stay binary names there,
-  and `env`'s own quoting still keeps one word.
-- `check-pins` now sees the pin behind every `timeout` form real Bash
+  (`env -S 'timeout 5 uvx …'`) and a nested split option
+  (`env -S "-S uvx …"`, `env -S "-S -S uvx …"`). `exec` and `builtin` stay
+  binary names there, and `env`'s own quoting still keeps one word.
+- `check-pins` now sees the pin behind the `timeout` forms real Bash
   accepts: `-k 10`/`-k10`, `-s KILL`/`-sKILL`, `--kill-after=2`/`--kill-after
   2`, `--signal=KILL`, `--foreground`, `--preserve-status`, `-v`, `-f`, `-p`,
-  `--`, and a redirection before the duration. The rejected forms (`-k=10`,
-  `-s=KILL`, a missing duration) stay silent, and a `;` after `timeout` no
-  longer swallows the next command. `_locate_token` also stops indexing from
-  the end of the line for a synthetic `env -S` token
+  `--`, a redirection before the duration, and a word that vanishes at run
+  time before it (`timeout $(true) 5`, `timeout $X 5`). The rejected forms
+  (`-k=10`, `-s=KILL`, a missing duration, a quoted empty argument) stay
+  silent, and a `;` after `timeout` no longer swallows the next command.
+  `_locate_token` also stops indexing from the end of the line for a synthetic
+  `env -S` token
   ([plan](dev-docs/plans/2026-12-06-shell-scanner-split-and-gaps.md)).
 - The release pipeline's `setup-uv` pin moves from uv 0.12.24 to 0.13.9.
   0.12.24's embedded Python manifest stops at 3.13.16 while `BUILD_PYTHON`

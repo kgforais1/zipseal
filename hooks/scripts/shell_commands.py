@@ -8,7 +8,7 @@ of a `uvx` or `uv tool run` invocation.
 
 from __future__ import annotations
 
-from shell_env import _env_split_words
+from shell_env import _env_split_words, _split_shell_words
 from shell_timeout import _skip_timeout_options
 from shell_words import (
     ASSIGNMENT,
@@ -214,6 +214,10 @@ def _env_utility_index(
     if index >= len(tokens):
         return index
     word, _word_start, end = tokens[index]
+    if word == ENV_END_OF_OPTIONS and not options_ended:
+        # A redirection can sit between the option that ended the split and
+        # the `--` (`env -S '' 2>/dev/null -- uvx …`).
+        return _env_utility_index(tokens, line, index + 1, options_ended=True)
     if word in SHELL_ONLY_AFTER_ENV or (options_ended and word.startswith("-")):
         tokens[index] = (word, ENV_COMMAND_WORD, end)
     return index
@@ -251,6 +255,21 @@ def _expanded_wrapper_skip(
     return None
 
 
+def _expanded_split_words(token: str) -> list[str] | None:
+    """Return the words a split word that is `env -S` expands to, or `None`.
+
+    `env -S` parses the words it created as its own argv, so a `-S` inside the
+    vector splits its next operand again (`env -S "-S uvx …"`).
+    """
+    if token.startswith("--split-string="):
+        # GNU `env` splits a nested `--split-string=` word again; BSD `env`
+        # does not, so the report is the fail-closed choice.
+        return _split_shell_words(token.split("=", 1)[1])
+    if token.startswith("-S") and len(token) > 2:
+        return _split_shell_words(token[2:])
+    return None
+
+
 def _prefix_from_expanded_word(
     tokens: list[tuple[str, int, int]],
     line: str,
@@ -260,6 +279,16 @@ def _prefix_from_expanded_word(
     token, start, _end = tokens[index]
     if start == ENV_COMMAND_WORD:
         return None
+    if token in ("-S", "--split-string"):
+        if index + 1 >= len(tokens):
+            return None
+        words = _split_shell_words(tokens[index + 1][0])
+        tokens[index : index + 2] = [(word, EXPANDED_WORD, EXPANDED_WORD) for word in words]
+        return _prefix_from_expanded_word(tokens, line, index)
+    nested = _expanded_split_words(token)
+    if nested is not None:
+        tokens[index : index + 1] = [(word, EXPANDED_WORD, EXPANDED_WORD) for word in nested]
+        return _prefix_from_expanded_word(tokens, line, index)
     wrapper = _expanded_wrapper_skip(tokens, line, index, token)
     if wrapper is not None:
         return wrapper
@@ -439,6 +468,10 @@ def _prefix_word_skip(
     token: str,
 ) -> int | None:
     """Return the next index for a keyword, `timeout` or a wrapper word."""
+    if token in ("time",):
+        # GNU Bash accepts `time -- cmd` and `time -p cmd`; reporting both is
+        # the fail-closed choice where a platform treats `--` as the command.
+        return _wrapper_skip(tokens, line, index, "time")
     if token in SHELL_KEYWORDS:
         return index + 1
     name = token.lower()

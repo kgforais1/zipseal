@@ -8,7 +8,11 @@ that never runs, so the accepted and rejected forms live in one place.
 
 from __future__ import annotations
 
-from shell_words import _operand_after_redirections, _unquoted_command_separator
+from shell_words import (
+    _operand_after_redirections,
+    _skip_vanishing_word,
+    _unquoted_command_separator,
+)
 
 TIMEOUT_END_OF_OPTIONS = "--"
 
@@ -74,6 +78,12 @@ def _skip_timeout_options(
             continue
         if token == TIMEOUT_END_OF_OPTIONS:
             index += 1
+            continue
+        vanished = _skip_vanishing_word(tokens, line, index)
+        if vanished is not None:
+            # An unquoted expansion that is empty at run time leaves the next
+            # word as the duration (`timeout $(true) 5 uvx …`).
+            index = vanished
             continue
         words = _timeout_option_words(token)
         if words:
