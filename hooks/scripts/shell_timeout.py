@@ -8,6 +8,8 @@ that never runs, so the accepted and rejected forms live in one place.
 
 from __future__ import annotations
 
+import math
+
 from shell_words import (
     _expansion_word,
     _operand_after_redirections,
@@ -52,16 +54,17 @@ def _is_timeout_duration(token: str) -> bool:
     a duration here and the caller reports conservatively.
     """
     value = token[:-1] if token[-1:] in ("s", "m", "h", "d") else token
-    if not value:
+    if not value or "_" in value:
+        # Bash's `strtod` rejects digit separators.
         return False
     try:
-        if value.lstrip("+-").lower().startswith("0x"):
-            float.fromhex(value)
-        else:
-            float(value)
+        number = (
+            float.fromhex(value) if value.lstrip("+-").lower().startswith("0x") else float(value)
+        )
     except ValueError:
         return False
-    return True
+    # `timeout nan` runs; `inf`, `Infinity` and overflowing values do not.
+    return not math.isinf(number)
 
 
 def _timeout_operand_is_missing(
