@@ -13,7 +13,9 @@ An item that needs more than a few lines of thought gets a plan in
 
 ## Next
 
-- Nothing scheduled. Pick from Later.
+- Split `hooks/scripts/shell_scanner.py` and close the shell scanner's
+  remaining complexity and Bash gaps
+  ([plan](dev-docs/plans/2026-12-06-shell-scanner-split-and-gaps.md)).
 
 ## Later
 
