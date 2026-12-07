@@ -96,18 +96,18 @@ Dependency direction: `shell_words` ← `shell_lex` ← {`shell_heredoc`,
 `shell_commands`}; `shell_env` ← `shell_commands`; `shell_scanner` ← all. One
 edge only between the new modules (`_skip_wrapper_options` → `_env_split_words`).
 
-- [ ] Create the four modules and move the code verbatim.
-- [ ] Keep the five-name facade in `shell_scanner.py`
+- [x] Create the four modules and move the code verbatim.
+- [x] Keep the five-name facade in `shell_scanner.py`
       (`_heredocs_opened_on_line`, `_join_shell_continuations`,
       `_physical_line_continues`, `_unquoted_comment_start`,
       `_uvx_invocation_segments`), re-exported with `# noqa: F401`;
       `check_pins.py` unchanged.
-- [ ] Add `shell_lex|shell_heredoc|shell_env|shell_commands` to the
+- [x] Add `shell_lex|shell_heredoc|shell_env|shell_commands` to the
       `check-pins` `files:` regex in `.pre-commit-config.yaml`, or edits to
       them stop triggering the hook.
-- [ ] Update the module docstrings. `AGENTS.md` has only a directory-level
+- [x] Update the module docstrings. `AGENTS.md` has only a directory-level
       `hooks/scripts/` line, so no layout edit is needed.
-- [ ] Verify: `uv run pytest` (528), 21 hooks, seeds 21/55/99/7/2/3/4 MISS=0,
+- [x] Verify: `uv run pytest` (528), 21 hooks, seeds 21/55/99/7/2/3/4 MISS=0,
       `tmp/probe_r18.py`, `tmp/probe_r19.py` unchanged; `uvx ruff check
       --select C901` before/after shows the same six functions.
 
@@ -121,58 +121,58 @@ shape is `_consume_command_prefix` under 10 and `_try_inline_uv_invocation` /
 
 ### `_consume_command_prefix` (23 → target ≤ 10)
 
-- [ ] Extract `_prefix_from_expanded_word(tokens, line, index) -> int | None`
+- [x] Extract `_prefix_from_expanded_word(tokens, line, index) -> int | None`
       with the **entire** `_token_expanded` block: `ENV_COMMAND_WORD`, `time`,
       `command`/`env`, `ASSIGNMENT`, both env flag sets, `-x=y`,
       `_expanded_word_vanishes`, and empty `LITERAL_EXPANDED_WORD`.
-- [ ] Extract `_skip_redirection_token(tokens, line, index) -> int | None`
+- [x] Extract `_skip_redirection_token(tokens, line, index) -> int | None`
       covering the IO-number shift (`nxt`, `pos`, `glued`,
       `_token_backslash_leading`, `<`/`>`) **and** `_unquoted_redirection`
       **and** the `<<-` spaced-dash rule. `None` means "not a redirection", so
       the caller keeps its final `$`/backtick `_bare_expansion_word` check.
       Returning `int` alone cannot express the fallthrough, and leaving the
       IO-number arm behind keeps complexity at 12.
-- [ ] Main keeps: quoted-source gate (with the double-quoted vanishing
+- [x] Main keeps: quoted-source gate (with the double-quoted vanishing
       expansion), keyword, timeout, wrappers, assignment, the two helpers, and
       the final `$`/backtick check.
 
 ### `_try_inline_uv_invocation` (11 → target ≤ 10)
 
-- [ ] Extract `_invocation_argument_index(tokens, line, index) -> int | None`
+- [x] Extract `_invocation_argument_index(tokens, line, index) -> int | None`
       returning the index where arguments start for the five spellings
       (`uv tool run`, `uvx`, bare source, glued word, suffix word).
-- [ ] Extract `_index_after_word(tokens, line, index) -> int` for the two
+- [x] Extract `_index_after_word(tokens, line, index) -> int` for the two
       source-span walks; read `start = tokens[index][1]`, keep
       `word, begin = _word_span(...)` and test `begin < 0` (synthetic offsets
       are `-1`/`-2`/`-3`), then return `index + 1`.
-- [ ] Main: one call, one `_collect_inline_tool_run_arguments`.
-- [ ] Note: `_collect_inline_tool_run_arguments` (12) and
+- [x] Main: one call, one `_collect_inline_tool_run_arguments`.
+- [x] Note: `_collect_inline_tool_run_arguments` (12) and
       `_skip_wrapper_options` (12) are above the local proxy but are *not*
       CodeFactor findings; leave them unless CodeFactor flags them after the
       push.
 
 ### `_heredocs_opened_on_line` (15 → target ≤ 10)
 
-- [ ] Extract `_skip_group(line, index) -> tuple[int, bool]` covering
+- [x] Extract `_skip_group(line, index) -> tuple[int, bool]` covering
       backslash, quotes, `$((`, `((`, `[[`: returns the next offset and an
       `abandon` flag. The `((` arm stays inside this helper so Phase 7 changes
       one function, not the caller (the review's ordering objection).
-- [ ] Extract `_heredoc_at(line, index) -> tuple[str, bool, bool, int] | None`:
+- [x] Extract `_heredoc_at(line, index) -> tuple[str, bool, bool, int] | None`:
       `<<<` rejection, `-` strip, delimiter read.
-- [ ] Main loop: `while index < length`, one `_skip_group`, one `_heredoc_at`.
+- [x] Main loop: `while index < length`, one `_skip_group`, one `_heredoc_at`.
 
-- [ ] CodeFactor: the three notices gone on the next push (verify after upload).
+- [x] CodeFactor: the three notices gone on the next push (verify after upload).
 
 ## Phase 3 — `timeout` option forms
 
 `_consume_command_prefix` skips `timeout` with `index + 2` (one bare duration).
 Real `timeout` parses its own options first.
 
-- [ ] Harden `_locate_token` in `shell_words.py`: `if start < 0: return start`.
+- [x] Harden `_locate_token` in `shell_words.py`: `if start < 0: return start`.
       `_env_split_words` can hand a synthetic `"2"` to
       `_operand_after_redirections`, which calls `_locate_token` with a
       negative start; today that reads `line[-1]`.
-- [ ] Add `_skip_timeout_options(tokens, line, index) -> int`: at each slot
+- [x] Add `_skip_timeout_options(tokens, line, index) -> int`: at each slot
       stop on a command separator; skip redirections only when
       `_token_expanded(start)` is false; accept `-k`/`-s`/`--kill-after`/
       `--signal` with a separate operand, and `-k10`, `-sKILL`,
@@ -180,16 +180,16 @@ Real `timeout` parses its own options first.
       `--verbose`, `-f`, `--foreground`, `-p`, `--preserve-status`; accept
       `--`; then consume exactly one duration word. Reject `-k=10`, `-s=KILL`
       and unknown options (stop, conservative-silent).
-- [ ] Call it from the unquoted `timeout` branch.
+- [x] Call it from the unquoted `timeout` branch.
 
 Tests (`tests/test_check_pins.py`):
 
-- [ ] `test_timeout_options_still_reach_the_command` — `-k 10 5`, `-k10 5`,
+- [x] `test_timeout_options_still_reach_the_command` — `-k 10 5`, `-k10 5`,
       `-s KILL 5`, `-sKILL 5`, `--kill-after=2 5`, `--signal=KILL 5`,
       `--foreground 5`, `-f 5`, `-p 5`, `-- 5`, redirect before the duration.
-- [ ] `test_timeout_without_a_command_is_silent` — `timeout 5 echo uvx …`,
+- [x] `test_timeout_without_a_command_is_silent` — `timeout 5 echo uvx …`,
       `timeout 5`, `timeout -k`, `timeout -k 10`, `timeout --`.
-- [ ] `test_timeout_stops_at_a_separator` — `timeout -k; uvx …` and
+- [x] `test_timeout_stops_at_a_separator` — `timeout -k; uvx …` and
       `timeout 5; uvx …` report the pin after the `;`.
 
 ## Phase 4 — wrappers inside an `env -S` argument vector
@@ -198,20 +198,20 @@ Split words enter the token stream with synthetic offsets (`EXPANDED_WORD`,
 `LITERAL_EXPANDED_WORD`) and reach the expanded branch, which handles `time`,
 `command` and `env` but not `nohup`/`timeout`.
 
-- [ ] In `_prefix_from_expanded_word`, add `nohup` (skip one word) and
+- [x] In `_prefix_from_expanded_word`, add `nohup` (skip one word) and
       `timeout` (the Phase 3 skipper). Do **not** add `exec`/`builtin`: inside
       `env -S` they are binary names and no such binary exists.
-- [ ] Remember the quoting levels: a shell-single-quoted operand is still
+- [x] Remember the quoting levels: a shell-single-quoted operand is still
       split by `env` (`env -S 'timeout 5 uvx …'` runs it), while `env`'s own
       quoting keeps one word (`env -S "'timeout 5 uvx …'"` runs nothing).
 
 Tests:
 
-- [ ] `test_env_split_operand_follows_nohup_and_timeout` — `env -S "nohup uvx
+- [x] `test_env_split_operand_follows_nohup_and_timeout` — `env -S "nohup uvx
       …"`, `env -S "timeout 5 uvx …"`, `env -S 'timeout 5 uvx …'`,
       `env -S "timeout -k10 5 uvx …"`, `env -S "$X" timeout 5 uvx …` all
       report.
-- [ ] Negatives: `env -S "echo uvx …"`, `env -S "'timeout 5 uvx …'"`,
+- [x] Negatives: `env -S "echo uvx …"`, `env -S "'timeout 5 uvx …'"`,
       `env -S '$X uvx …'` stay silent.
 
 ## Phase 5 — quoted wrapper names
@@ -220,39 +220,39 @@ A quoted literal still executes (`"env" uvx …` runs `uvx`); quoting suppresses
 syntax interpretation, not command lookup. Lookup is case-sensitive: only the
 lowercase names count (`"ENV"` is a missing binary).
 
-- [ ] Add one shared dispatcher `_wrapper_prefix(tokens, line, index, name)`
+- [x] Add one shared dispatcher `_wrapper_prefix(tokens, line, index, name)`
       used by both the quoted and unquoted branches: `timeout` →
       `_skip_timeout_options`; `time` → the existing keyword routing (plus one
       optional `-p`/`--` for the external binary); `command`/`env`/`exec`/
       `nohup` → `_skip_wrapper_options`.
-- [ ] Add `QUOTABLE_WRAPPERS = {"env", "exec", "command", "nohup", "timeout",
+- [x] Add `QUOTABLE_WRAPPERS = {"env", "exec", "command", "nohup", "timeout",
       "time"}`; route a quoted word whose source has no `$`/backtick and whose
       lowercased value is in the set. `builtin` is excluded.
-- [ ] Keep the unquoted paths behaving exactly as today (the dispatcher is
+- [x] Keep the unquoted paths behaving exactly as today (the dispatcher is
       shared, not duplicated).
 
 Tests:
 
-- [ ] `test_quoted_wrapper_name_still_runs_the_command` — `"env" uvx …`,
+- [x] `test_quoted_wrapper_name_still_runs_the_command` — `"env" uvx …`,
       `'nohup' uvx …`, `"timeout" 5 uvx …`, `"exec" uvx …`, `"command" uvx
       …`, `"time" uvx …`, `e"nv" uvx …`.
-- [ ] `test_quoted_non_wrapper_does_not_start_a_command` — `"echo" uvx …`,
+- [x] `test_quoted_non_wrapper_does_not_start_a_command` — `"echo" uvx …`,
       `"if" uvx …`, `"FOO=1" uvx …`, `"ENV" uvx …`, `"builtin" uvx …`.
 
 ## Phase 6 — `env`'s utility is a binary name; `builtin` is a restricted router
 
 Two separate fixes:
 
-- [ ] **`env` utility:** after `env`'s options end (plain `--` or first
+- [x] **`env` utility:** after `env`'s options end (plain `--` or first
       non-option), compute `utility = _operand_after_redirections(...)`. If the
       word is shell-only — `(SHELL_KEYWORDS - {"command", "env", "time"}) |
       {"exec", "builtin"}` — return `utility + 1` so later words are not a
       command position. `time` is a keyword but also `/usr/bin/time`, and
       `command`/`env` are real binaries on at least one target; keep all three
       routed, as today.
-- [ ] In the split-`--` branch, skip redirections before choosing the tag
+- [x] In the split-`--` branch, skip redirections before choosing the tag
       (`_operand_after_redirections` instead of `index + 1`).
-- [ ] **`builtin`:** do **not** remove it from `SHELL_COMMAND_WRAPPERS` —
+- [x] **`builtin`:** do **not** remove it from `SHELL_COMMAND_WRAPPERS` —
       `builtin command uvx …` and `builtin exec uvx …` really run `uvx`. Add
       `_skip_builtin(tokens, line, index) -> int`: skip `builtin`, an optional
       `--`, then require the next word to be `command`, `exec`, or `builtin`
@@ -261,12 +261,12 @@ Two separate fixes:
 
 Tests:
 
-- [ ] `test_env_utility_is_a_binary_name` — `env -- exec uvx …`,
+- [x] `test_env_utility_is_a_binary_name` — `env -- exec uvx …`,
       `env -S "--" 2>&1 exec uvx …`, `env -- builtin uvx …`,
       `env -S "--" if uvx …` silent.
-- [ ] `test_env_utility_keeps_real_wrappers` — `env -- time uvx …`,
+- [x] `test_env_utility_keeps_real_wrappers` — `env -- time uvx …`,
       `env -S "--" timeout 5 uvx …`, `env uvx …` report.
-- [ ] `test_builtin_only_reaches_builtins` — `builtin uvx …`,
+- [x] `test_builtin_only_reaches_builtins` — `builtin uvx …`,
       `builtin -- uvx …`, `builtin echo uvx …`, `"builtin" uvx …` silent;
       `builtin command uvx …`, `builtin exec uvx …`,
       `builtin -- command uvx …` report.
@@ -279,43 +279,43 @@ abandoned and its `<<XX` never opens a heredoc; the body is scanned as code.
 test must be a `;` at the group's own level, outside quotes, escapes, `$()` and
 nested `$((…))`.
 
-- [ ] Extend the `((` arm of `_skip_group`: while scanning for the closing
+- [x] Extend the `((` arm of `_skip_group`: while scanning for the closing
       `))`, record a top-level `;`. If the group balances, it is arithmetic.
       If it does not balance and a top-level `;` was seen, return
       `(index + 1, abandon=False)` so the scan continues and can open the
       heredoc; otherwise return abandon.
-- [ ] Keep `$((…))` and `[[…]]` unchanged.
+- [x] Keep `$((…))` and `[[…]]` unchanged.
 
 Tests:
 
-- [ ] `test_nested_subshell_heredoc_body_is_literal` — the confirmed case
+- [x] `test_nested_subshell_heredoc_body_is_literal` — the confirmed case
       reports nothing, and a real pin after the subshell reports.
-- [ ] `test_semicolon_inside_a_command_substitution_is_still_arithmetic` —
+- [x] `test_semicolon_inside_a_command_substitution_is_still_arithmetic` —
       `(( $(echo hi >&2; echo 1) + 1 ))` followed by a pin still reports.
-- [ ] `test_unclosed_arithmetic_still_abandons_the_line` — the existing
+- [x] `test_unclosed_arithmetic_still_abandons_the_line` — the existing
       multiline case stays green.
-- [ ] `test_semicolon_after_double_paren_still_reports` — `((echo hi); uvx …)`.
+- [x] `test_semicolon_after_double_paren_still_reports` — `((echo hi); uvx …)`.
 
 ## Verification (every phase, then once at the end)
 
-- [ ] `uv run pytest` — 528 + new; `uv run pytest tests/test_check_pins.py
+- [x] `uv run pytest` — 528 + new; `uv run pytest tests/test_check_pins.py
       tests/test_shell_words.py -q`. No scanner test is marked slow/gui, so the
       default deselection costs no coverage.
-- [ ] `uv run --group ci pre-commit run --all-files` — 21 hooks.
-- [ ] `uvx ruff check --select C901 hooks/scripts/` — before/after numbers for
+- [x] `uv run --group ci pre-commit run --all-files` — 21 hooks.
+- [x] `uvx ruff check --select C901 hooks/scripts/` — before/after numbers for
       every changed function, including new helpers.
-- [ ] Seeds 21/55/99/7/2/3/4: `uv run python tmp/fuzz_r10/fuzz10.py 4000
+- [x] Seeds 21/55/99/7/2/3/4: `uv run python tmp/fuzz_r10/fuzz10.py 4000
       <seed>` → MISS=0, CRASHES=0, and an EXTRA diff against the pre-phase
       output. The seven documented conservative deltas are:
       `2> $X uvx`, `2>*(glob) uvx`, `1<2 uvx`, `echo { uvx`, the `"uv uv"`
       family, `X=uvx; $X`, `"$X" uvx`.
-- [ ] `tmp/probe_r18.py`, `tmp/probe_r19.py` and the ten
+- [x] `tmp/probe_r18.py`, `tmp/probe_r19.py` and the ten
       `tmp/probe_redir{,2..10}.sh` batteries agree with Bash.
-- [ ] macOS BSD and GNU coreutils both exercised for `timeout`, `time`,
+- [x] macOS BSD and GNU coreutils both exercised for `timeout`, `time`,
       `command`, `env -S` (the forms differ).
-- [ ] `wc -l hooks/scripts/*.py` — no module over 600.
-- [ ] Aikido scan of the changed files is clean.
-- [ ] `git status` clean; one Conventional Commit per phase (`refactor:` for
+- [x] `wc -l hooks/scripts/*.py` — no module over 600.
+- [x] Aikido scan of the changed files is clean.
+- [x] `git status` clean; one Conventional Commit per phase (`refactor:` for
       1–2, `fix:` for 3–7) with a `CHANGELOG.dev.md` entry.
 
 ## Review and push
