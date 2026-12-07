@@ -591,8 +591,12 @@ def test_v_prefixed_inline_pin_is_reported() -> None:
     # PEP 440 ignores a leading `v`, and uv normalises it, so it is a pin.
     assert _guard._inline_ci_tool_uvx_pins("uvx pre-commit==v4.7.0 run") == ["pre-commit"]
     assert _guard._inline_ci_tool_uvx_pins('uvx "pip-audit == v2.10.1"') == ["pip-audit"]
-    # `===` stays malformed.
-    assert _guard._inline_ci_tool_uvx_pins("uvx pre-commit===4.7.0") == []
+    # `===` is PEP 440 arbitrary equality: uv accepts it and normalises the
+    # version, so it is still a pin.
+    assert _guard._inline_ci_tool_uvx_pins("uvx pre-commit===4.7.0") == ["pre-commit"]
+    assert _guard._inline_ci_tool_uvx_pins('uvx "pip-audit === 2.10.1"') == ["pip-audit"]
+    # A `===` with no version is malformed and stays silent.
+    assert _guard._inline_ci_tool_uvx_pins("uvx pre-commit===") == []
 
 
 def test_missing_referenced_uv_config_is_reported(tmp_path: Path) -> None:

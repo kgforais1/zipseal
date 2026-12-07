@@ -444,7 +444,8 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 ### Fixed
 
 - The pin guard follows the remaining shapes the review found: a `v`-prefixed
-  version (`uvx pre-commit==v4.7.0`, which PEP 440 normalises and uv accepts),
+  or `===` (PEP 440 arbitrary equality) version (`uvx pre-commit==v4.7.0`,
+  `uvx pre-commit===4.7.0`, both normalised by uv),
   `uv >/dev/null tool run …` with redirections between the words, and env's
   long options that take a separate operand (`env --unset FOO uvx …`,
   `--chdir`, `--argv0`). A command substitution in an unquoted here-document

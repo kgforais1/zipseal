@@ -47,7 +47,7 @@ COMMENT = re.compile(r"#[ \t]*\S")
 USES_SHA = re.compile(r"\A[^@\s]+@[0-9a-f]{40}\Z")
 CI_LOCKED_TOOLS = frozenset({"pip-audit", "pre-commit", "zizmor"})
 PKG_VERSION_PIN = re.compile(
-    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*==\s*v?(?P<version>[0-9][^\s'\"]*)",
+    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*(?:===|==)\s*v?(?P<version>[0-9][^\s'\"]*)",
     re.IGNORECASE,
 )
 
