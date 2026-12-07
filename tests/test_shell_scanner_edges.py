@@ -213,10 +213,14 @@ def test_timeout_prefix_with_a_runtime_expansion_reports_the_pin() -> None:
     assert _guard._inline_ci_tool_uvx_pins("timeout $(true) uvx pre-commit==4.7.0 run") == [
         "pre-commit"
     ]
-    # Fractional durations are valid (`timeout .5`, `+0.5`, `1.5s`).
-    for duration in (".5", "+0.5", "1.5s"):
+    # Fractional, exponent and hex-float durations are valid (`timeout .5`,
+    # `1e1`, `0x10`, `.5e1`, `1.5s`).
+    for duration in (".5", "+0.5", "1.5s", "1e1", "1E0", "0x10", "0x1p3", ".5e1"):
         script = f"timeout $(true) {duration} uvx pre-commit==4.7.0 run"
         assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+    # Not a duration: an invalid value ends the prefix, so nothing is reported.
+    assert _guard._inline_ci_tool_uvx_pins("timeout $(true) 5abc uvx pre-commit==4.7.0") == []
+    assert _guard._inline_ci_tool_uvx_pins("timeout $(true) -0.5 uvx pre-commit==4.7.0") == []
 
 
 def test_option_split_treats_backslash_underscore_as_a_separator() -> None:

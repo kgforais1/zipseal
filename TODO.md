@@ -68,7 +68,9 @@ An item that needs more than a few lines of thought gets a plan in
   and `env -S "--split-string=-- uvx …"` (macOS rejects the nested form)
   are conservative over-reports. Very long single lines are quadratic (a
   5,000-word `timeout` prefix takes 2.3 s; an 8,000-part `uvx` argument takes
-  1.5 s) but do not hang, and nested command substitutions are followed 100
-  levels deep. The archived plan's Phase 3 note that `timeout $(true) uvx`
+  1.5 s) but do not hang, nested command substitutions are followed 100
+  levels deep, and a substitution that spans several lines inside a heredoc
+  body is not scanned (`cat <<EOF` / `$(echo a` / `uvx …` / `echo b)` / `EOF`
+  runs the pin). The archived plan's Phase 3 note that `timeout $(true) uvx`
   stays silent predates the fail-closed change that now reports it
   ([plan](dev-docs/plans/archive/2026-12-06-shell-scanner-split-and-gaps.md)).

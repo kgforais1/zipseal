@@ -8,8 +8,6 @@ that never runs, so the accepted and rejected forms live in one place.
 
 from __future__ import annotations
 
-import re
-
 from shell_words import (
     _expansion_word,
     _operand_after_redirections,
@@ -18,10 +16,6 @@ from shell_words import (
 )
 
 TIMEOUT_END_OF_OPTIONS = "--"
-
-# GNU and BSD timeout accept fractional seconds, with an optional sign and
-# unit (`5`, `.5`, `+0.5`, `1.5s`). A leading `-` is an option, not a value.
-TIMEOUT_DURATION = re.compile(r"\A[+]?(?:\d+(?:\.\d*)?|\.\d+)[smhd]?\Z")
 
 TIMEOUT_OPTIONS_WITH_OPERAND = frozenset({"-k", "-s", "--kill-after", "--signal"})
 
@@ -47,6 +41,27 @@ def _timeout_option_words(token: str) -> int:
     if token.startswith(("-k", "-s")) and len(token) > 2 and token[2] != "=":
         return 1
     return 0
+
+
+def _is_timeout_duration(token: str) -> bool:
+    """True for a duration `timeout` accepts.
+
+    GNU and BSD accept a float with an optional unit suffix, including the
+    exponent and hex-float spellings their `strtod` parses (`1e1`, `0x10`,
+    `.5e1`). `inf` passes `strtod` but is rejected by `timeout`, so it stays
+    a duration here and the caller reports conservatively.
+    """
+    value = token[:-1] if token[-1:] in ("s", "m", "h", "d") else token
+    if not value:
+        return False
+    try:
+        if value.lstrip("+-").lower().startswith("0x"):
+            float.fromhex(value)
+        else:
+            float(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _timeout_operand_is_missing(
@@ -113,7 +128,7 @@ def _skip_timeout_options(
         if tainted:
             # The opaque word may have been the duration; a duration word is
             # still part of the prefix, anything else is the command.
-            if TIMEOUT_DURATION.match(token):
+            if _is_timeout_duration(token):
                 index += 1
                 continue
             return index
