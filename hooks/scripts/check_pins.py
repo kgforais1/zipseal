@@ -253,9 +253,15 @@ def _repository_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+VERSION_FILE_REFERENCE = re.compile(
+    rf"(?:^|\s)version-file:\s*['\"]?\.?/?{re.escape(CI_UV_CONFIG)}['\"]?"
+)
+
+
 def _references_uv_config(path: Path) -> bool:
+    """True when a workflow names the shared uv config as its version file."""
     text, errors = _read_text(path)
-    return not errors and text is not None and CI_UV_CONFIG in text
+    return not errors and text is not None and VERSION_FILE_REFERENCE.search(text) is not None
 
 
 def _repository_targets(root: Path) -> list[Path]:
