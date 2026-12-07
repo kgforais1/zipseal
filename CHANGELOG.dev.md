@@ -443,6 +443,13 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- `check-pins` re-checks every workflow when a shell-scanner helper changes:
+  the helper itself carries no pins, so a change to the scanner used to run a
+  hook that checked nothing. A quoted PEP 508 pin with spaces around `==`
+  (`uvx "pre-commit == 4.7.0"`) is now reported. `env -S` splits on GNU's
+  `\_` separator, commands inside a `$( … )` argument are scanned for their
+  own pins, and backslash-newline joining now happens before comment
+  detection, so `#` inside a continued word stays part of the argument.
 - `check-pins` no longer crashes on a quote-prefixed split option
   (`env ""-Sx …`), and follows a `timeout` prefix whose expansion carries a
   glued literal (`timeout $(true)5 uvx …`, `timeout $(true)-k 1 5 uvx …`,
