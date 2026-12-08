@@ -446,8 +446,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 - The pin guard scans substitutions wherever they run: `$( … )` inside double
   quotes (`echo "$(uvx …)"`), backticks at a command position or inside an
   argument (`echo \`uvx …\``), and assignments (`x="$(uvx …)"`), while single
-  quotes and escaped `\$(`/`` \` `` stay literal; a nested quoted or backtick
-  substitution is followed too. `sudo` and `doas` are
+  quotes and escaped `\$(`/`` \` `` stay literal (masked only within one
+  word, so a separator inside the literal keeps its command visible); a nested
+  quoted or backtick substitution is followed too, including one inside
+  arithmetic (`$(( $(uvx …) + 1 ))`) in code and in a heredoc body, where the
+  substitution's own quoting still applies. `sudo` and `doas` are
   followed like the other wrappers, including their option operands and
   quoted names.
 - The pin guard follows the remaining shapes the review found: a `v`-prefixed

@@ -74,18 +74,38 @@ def _uvx_segments_from_line(line: str) -> list[str]:
     return segments
 
 
+def _has_command_separator(line: str, start: int, end: int) -> bool:
+    """True when a command separator sits between `start` and `end`."""
+    index = start
+    while index < end:
+        char = line[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char in "'\"":
+            close = line.find(char, index + 1)
+            index = end if close < 0 else close + 1
+            continue
+        if char in ";|&\n\r":
+            return True
+        index += 1
+    return False
+
+
 def _mask_escaped_substitutions(line: str) -> str:
     """Blank `\\$( … )` and `\\` … ` so neither tokenizes as a command.
 
     An escaped dollar or backtick never expands, but the tokens inside it
-    would otherwise look like shell syntax.
+    would otherwise look like shell syntax. A span that crosses a command
+    separator is left alone: it is not one word, and a command inside it must
+    stay visible.
     """
     chars = list(line)
     index = 0
     while index < len(line) - 1:
         if line[index] == "\\" and line[index + 1] in ("$", "`"):
             end = _expansion_end(line, index + 1)
-            if end is not None:
+            if end is not None and not _has_command_separator(line, index, end):
                 for position in range(index, end):
                     if chars[position] not in "\r\n":
                         chars[position] = " "
@@ -125,6 +145,11 @@ def _substitution_segments(line: str, depth: int = 0) -> list[str]:
             end = _expansion_end(line, index)
             if end is not None:
                 if char in ("$",) and _arithmetic_expansion(line, index, end):
+                    if depth < NESTED_COMMAND_DEPTH:
+                        # Arithmetic text is not a command, but a `$( … )`
+                        # nested inside it is.
+                        inner = line[index + 3 : end - 2]
+                        segments.extend(_substitution_segments(inner, depth + 1))
                     index = end
                     continue
                 inner = line[index + 2 : end - 1] if char in ("$",) else line[index + 1 : end - 1]
@@ -157,6 +182,11 @@ def _body_substitutions(line: str, depth: int = 0) -> list[str]:
             end = _expansion_end(line, index)
             if end is not None:
                 if char in ("$",) and _arithmetic_expansion(line, index, end):
+                    if depth < NESTED_COMMAND_DEPTH:
+                        # Arithmetic text is not a command, but a `$( … )`
+                        # nested inside it is.
+                        inner = line[index + 3 : end - 2]
+                        segments.extend(_substitution_segments(inner, depth + 1))
                     index = end
                     continue
                 inner = line[index + 2 : end - 1] if char in ("$",) else line[index + 1 : end - 1]
@@ -165,7 +195,8 @@ def _body_substitutions(line: str, depth: int = 0) -> list[str]:
                 command = _sanitize_shell_comments(inner)
                 segments.extend(_segments_in_tokens(_tokenize_shell(command), command, depth + 1))
                 if depth < NESTED_COMMAND_DEPTH:
-                    segments.extend(_body_substitutions(command, depth + 1))
+                    # Inside the substitution normal shell quoting applies.
+                    segments.extend(_substitution_segments(command, depth + 1))
                 index = end
                 continue
         index += 1

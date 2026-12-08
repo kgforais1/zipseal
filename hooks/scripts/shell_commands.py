@@ -47,7 +47,29 @@ SHELL_COMMAND_WRAPPERS = frozenset({"command", "env", "exec", "builtin", "nohup"
 COMMAND_WRAPPER_FLAGS_WITH_OPERAND: frozenset[str] = frozenset()
 
 SUDO_FLAGS_WITH_OPERAND = frozenset(
-    {"-u", "-g", "-p", "-C", "-h", "-U", "-r", "-t", "-D", "-R", "-T"}
+    {
+        "-u",
+        "-g",
+        "-p",
+        "-C",
+        "-h",
+        "-U",
+        "-r",
+        "-t",
+        "-D",
+        "-R",
+        "-T",
+        "--user",
+        "--group",
+        "--prompt",
+        "--close-from",
+        "--host",
+        "--other-user",
+        "--role",
+        "--type",
+        "--chdir",
+        "--chroot",
+    }
 )
 
 HEREDOC_DASH_OPERATOR = "<<"

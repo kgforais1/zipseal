@@ -353,6 +353,9 @@ def test_literal_substitution_text_is_not_a_command(script: str) -> None:
         "sudo uvx pre-commit==4.7.0",
         "sudo -E uvx pre-commit==4.7.0",
         "sudo -u root uvx pre-commit==4.7.0",
+        "sudo --user root uvx pre-commit==4.7.0",
+        "sudo --user=root uvx pre-commit==4.7.0",
+        "sudo --group staff uvx pre-commit==4.7.0",
         "doas uvx pre-commit==4.7.0",
         '"sudo" uvx pre-commit==4.7.0',
         "env -S 'sudo uvx pre-commit==4.7.0'",
@@ -379,3 +382,9 @@ def test_nested_substitutions_are_scanned(script: str) -> None:
 
 def test_nested_substitution_without_a_pin_is_silent() -> None:
     assert _guard._inline_ci_tool_uvx_pins('echo $(echo "$(echo hi)")') == []
+
+
+def test_single_quotes_inside_a_body_substitution_stay_literal() -> None:
+    # The body expands, but the substitution's own single quotes protect it.
+    script = "cat <<EOF\n$(echo '$(uvx pre-commit==4.7.0)')\nEOF"
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
