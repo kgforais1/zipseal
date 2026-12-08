@@ -73,14 +73,17 @@ def _uvx_segments_from_line(line: str) -> list[str]:
         # Bash rejects any line with `\$(` outside quotes: nothing runs.
         return []
     segments: list[str] = []
-    if _parens_are_balanced(line):
+    if not _has_stray_closing_paren(line):
         segments.extend(_substitution_segments(line))
     segments.extend(_segments_in_tokens(_tokenize_shell(masked), masked))
     return segments
 
 
 def _scan_outside_quotes(line: str):
-    """Yield `(index, char)` for characters outside quotes and escapes."""
+    """Yield `(index, char)` for characters outside quotes and escapes.
+
+    A substitution is opaque: its own quotes must not move the outer state.
+    """
     in_single = False
     in_double = False
     index = 0
@@ -89,6 +92,11 @@ def _scan_outside_quotes(line: str):
         if char == "\\" and not in_single:
             index += 2
             continue
+        if char in ("$", "`") and not in_single:
+            end = _expansion_end(line, index)
+            if end is not None:
+                index = end
+                continue
         if char == "'" and not in_double:
             in_single = not in_single
             index += 1
@@ -119,6 +127,12 @@ def _has_unquoted_escaped_dollar_paren(line: str) -> bool:
                 return True
             index += 2
             continue
+        if char in ("$", "`") and not in_single:
+            end = _expansion_end(line, index)
+            if end is not None:
+                # The substitution's own quotes are independent.
+                index = end
+                continue
         if char == "'" and not in_double:
             in_single = not in_single
         elif char == '"' and not in_single:
@@ -127,17 +141,25 @@ def _has_unquoted_escaped_dollar_paren(line: str) -> bool:
     return False
 
 
-def _parens_are_balanced(line: str) -> bool:
-    """True when parentheses outside quotes balance on the line."""
+def _has_stray_closing_paren(line: str) -> bool:
+    """True when a `)` closes no group and is a standalone shell token.
+
+    A case pattern's `)` is glued to its word (`x)`) and is not a stray.
+    Bash rejects a standalone unmatched `)`.
+    """
     depth = 0
+    previous = " "
     for _index, char in _scan_outside_quotes(line):
         if char == "(":
             depth += 1
         elif char == ")":
-            depth -= 1
-            if depth < 0:
-                return False
-    return depth == 0
+            if depth == 0:
+                if previous.isspace() or previous in ";|&({":
+                    return True
+            else:
+                depth -= 1
+        previous = char
+    return False
 
 
 def _mask_escaped_substitutions(line: str) -> str:

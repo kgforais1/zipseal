@@ -447,7 +447,9 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   quotes (`echo "$(uvx …)"`), backticks at a command position or inside an
   argument (`echo \`uvx …\``), and assignments (`x="$(uvx …)"`), while single
   quotes and escaped `\$(`/`` \` `` stay literal (a line with an unquoted
-  `\$(` or an unbalanced paren is a Bash syntax error, so it stays silent); a nested quoted or backtick
+  `\$(` or a standalone stray `)` is a Bash syntax error, so it stays
+  silent); a case pattern's `)` no longer hides the arm's substitutions, and a
+  substitution's own quotes are tracked separately from the outer line; a nested quoted or backtick
   substitution is followed too, including one inside arithmetic
   (`$(( $(uvx …) + 1 ))`, and `$(( '$(uvx …)' ))`, where arithmetic treats the
   quotes as ordinary characters) in code and in a heredoc body, where the

@@ -418,9 +418,17 @@ def test_unparseable_escaped_or_unbalanced_lines_are_silent(script: str) -> None
     assert _guard._inline_ci_tool_uvx_pins(script) == []
 
 
-def test_case_arm_substitution_is_still_reported() -> None:
+@pytest.mark.parametrize(
+    "script",
+    [
+        "case x in x) $(uvx pre-commit==4.7.0);; esac",
+        'case x in x) "$(uvx pre-commit==4.7.0)";; esac',
+        "case x in x) `uvx pre-commit==4.7.0`;; esac",
+        'case x in (x) "$(uvx pre-commit==4.7.0)";; esac',
+    ],
+)
+def test_case_arm_substitution_is_still_reported(script: str) -> None:
     # A `)` from a case pattern must not suppress the arm's own substitution.
-    script = "case x in x) $(uvx pre-commit==4.7.0);; esac"
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
 
 
@@ -431,6 +439,7 @@ def test_case_arm_substitution_is_still_reported() -> None:
         "echo '\\$(foo)' ; uvx pre-commit==4.7.0",
         'echo "\\$(foo)" $(uvx pre-commit==4.7.0)',
         'echo "\\$(foo)"; $(uvx pre-commit==4.7.0)',
+        'echo "$(echo "x")" "\\$(foo)" ; uvx pre-commit==4.7.0',
     ],
 )
 def test_quoted_escaped_dollar_paren_does_not_silence_the_line(script: str) -> None:
