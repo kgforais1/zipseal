@@ -103,15 +103,26 @@ def _scan_outside_quotes(line: str):
 
 
 def _has_unquoted_escaped_dollar_paren(line: str) -> bool:
-    """True when the line holds an unquoted `\\$(`.
+    """True when the line holds a `\\$(` outside quotes.
 
     The `(` is then a shell operator where a subshell cannot start, so Bash
-    rejects the whole line and nothing in it runs.
+    rejects the whole line and nothing in it runs. Inside quotes the escape
+    is literal text and the line is still valid.
     """
+    in_single = False
+    in_double = False
     index = 0
     while index < len(line) - 2:
-        if line[index] == "\\" and line[index + 1] == "$" and line[index + 2] == "(":
-            return True
+        char = line[index]
+        if char == "\\" and not in_single:
+            if not in_double and line[index + 1] == "$" and line[index + 2] == "(":
+                return True
+            index += 2
+            continue
+        if char == "'" and not in_double:
+            in_single = not in_single
+        elif char == '"' and not in_single:
+            in_double = not in_double
         index += 1
     return False
 
