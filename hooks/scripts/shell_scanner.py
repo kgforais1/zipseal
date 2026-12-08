@@ -74,38 +74,19 @@ def _uvx_segments_from_line(line: str) -> list[str]:
     return segments
 
 
-def _has_command_separator(line: str, start: int, end: int) -> bool:
-    """True when a command separator sits between `start` and `end`."""
-    index = start
-    while index < end:
-        char = line[index]
-        if char == "\\":
-            index += 2
-            continue
-        if char in "'\"":
-            close = line.find(char, index + 1)
-            index = end if close < 0 else close + 1
-            continue
-        if char in ";|&\n\r":
-            return True
-        index += 1
-    return False
-
-
 def _mask_escaped_substitutions(line: str) -> str:
     """Blank `\\$( … )` and `\\` … ` so neither tokenizes as a command.
 
     An escaped dollar or backtick never expands, but the tokens inside it
-    would otherwise look like shell syntax. A span that crosses a command
-    separator is left alone: it is not one word, and a command inside it must
-    stay visible.
+    would otherwise look like shell syntax. Bash rejects a line whose escaped
+    span crosses a command separator, so nothing is lost by masking it.
     """
     chars = list(line)
     index = 0
     while index < len(line) - 1:
         if line[index] == "\\" and line[index + 1] in ("$", "`"):
             end = _expansion_end(line, index + 1)
-            if end is not None and not _has_command_separator(line, index, end):
+            if end is not None:
                 for position in range(index, end):
                     if chars[position] not in "\r\n":
                         chars[position] = " "
@@ -115,7 +96,12 @@ def _mask_escaped_substitutions(line: str) -> str:
     return "".join(chars)
 
 
-def _substitution_segments(line: str, depth: int = 0) -> list[str]:
+def _substitution_segments(
+    line: str,
+    depth: int = 0,
+    *,
+    single_quotes: bool = True,
+) -> list[str]:
     """Return invocations inside substitutions in code.
 
     A `$( … )` or backtick substitution runs whether or not it is quoted, but
@@ -131,7 +117,8 @@ def _substitution_segments(line: str, depth: int = 0) -> list[str]:
             index += 2
             continue
         if char == "'" and not in_double:
-            in_single = not in_single
+            if single_quotes:
+                in_single = not in_single
             index += 1
             continue
         if char == '"' and not in_single:
@@ -149,7 +136,11 @@ def _substitution_segments(line: str, depth: int = 0) -> list[str]:
                         # Arithmetic text is not a command, but a `$( … )`
                         # nested inside it is.
                         inner = line[index + 3 : end - 2]
-                        segments.extend(_substitution_segments(inner, depth + 1))
+                        # Arithmetic text treats quotes as ordinary
+                        # characters, so `$(( '$(uvx …)' ))` still runs.
+                        segments.extend(
+                            _substitution_segments(inner, depth + 1, single_quotes=False)
+                        )
                     index = end
                     continue
                 inner = line[index + 2 : end - 1] if char in ("$",) else line[index + 1 : end - 1]
@@ -186,7 +177,11 @@ def _body_substitutions(line: str, depth: int = 0) -> list[str]:
                         # Arithmetic text is not a command, but a `$( … )`
                         # nested inside it is.
                         inner = line[index + 3 : end - 2]
-                        segments.extend(_substitution_segments(inner, depth + 1))
+                        # Arithmetic text treats quotes as ordinary
+                        # characters, so `$(( '$(uvx …)' ))` still runs.
+                        segments.extend(
+                            _substitution_segments(inner, depth + 1, single_quotes=False)
+                        )
                     index = end
                     continue
                 inner = line[index + 2 : end - 1] if char in ("$",) else line[index + 1 : end - 1]

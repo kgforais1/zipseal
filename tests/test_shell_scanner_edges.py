@@ -388,3 +388,17 @@ def test_single_quotes_inside_a_body_substitution_stay_literal() -> None:
     # The body expands, but the substitution's own single quotes protect it.
     script = "cat <<EOF\n$(echo '$(uvx pre-commit==4.7.0)')\nEOF"
     assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        r"echo \$(foo; uvx pre-commit==4.7.0)",
+        r"echo \$(a && uvx pre-commit==4.7.0)",
+        r"echo \$(a | uvx pre-commit==4.7.0)",
+    ],
+)
+def test_escaped_expansion_across_a_separator_is_literal(script: str) -> None:
+    # Bash rejects these lines (the literal `(` meets an operator), so the
+    # masked span hides no runnable command.
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
