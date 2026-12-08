@@ -61,7 +61,9 @@ An item that needs more than a few lines of thought gets a plan in
   an unmatched backtick or unclosed `$(` reports a later pin that never runs
   (a syntax error, so the report is conservative); `setsid`, `stdbuf` and `flock`
   before `uvx` are not followed;
-  `env X=1 -S 'uvx …'`, `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …`
+  the arithmetic-command form `(( '$(uvx …)' ))`, which Bash runs, is not
+  scanned (the `$(( … ))` form is); `env X=1 -S 'uvx …'`,
+  `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …`
   and `env -S "--split-string=-- uvx …"` (macOS rejects the nested form)
   are conservative over-reports. Very long single lines are quadratic (a
   5,000-word `timeout` prefix takes 2.3 s; an 8,000-part `uvx` argument takes

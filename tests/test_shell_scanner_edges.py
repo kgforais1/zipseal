@@ -402,3 +402,23 @@ def test_escaped_expansion_across_a_separator_is_literal(script: str) -> None:
     # Bash rejects these lines (the literal `(` meets an operator), so the
     # masked span hides no runnable command.
     assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # Bash rejects any line with an unquoted `\$(`, so nothing runs.
+        r"echo \$(foo) ; uvx pre-commit==4.7.0",
+        r"echo \$(foo) $(( '$(uvx pre-commit==4.7.0)' ))",
+        # A stray closing paren is also a syntax error.
+        "echo $(( '$(uvx pre-commit==4.7.0)' )) )",
+    ],
+)
+def test_unparseable_escaped_or_unbalanced_lines_are_silent(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+def test_case_arm_substitution_is_still_reported() -> None:
+    # A `)` from a case pattern must not suppress the arm's own substitution.
+    script = "case x in x) $(uvx pre-commit==4.7.0);; esac"
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]

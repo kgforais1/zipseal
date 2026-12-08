@@ -446,7 +446,8 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 - The pin guard scans substitutions wherever they run: `$( … )` inside double
   quotes (`echo "$(uvx …)"`), backticks at a command position or inside an
   argument (`echo \`uvx …\``), and assignments (`x="$(uvx …)"`), while single
-  quotes and escaped `\$(`/`` \` `` stay literal; a nested quoted or backtick
+  quotes and escaped `\$(`/`` \` `` stay literal (a line with an unquoted
+  `\$(` or an unbalanced paren is a Bash syntax error, so it stays silent); a nested quoted or backtick
   substitution is followed too, including one inside arithmetic
   (`$(( $(uvx …) + 1 ))`, and `$(( '$(uvx …)' ))`, where arithmetic treats the
   quotes as ordinary characters) in code and in a heredoc body, where the

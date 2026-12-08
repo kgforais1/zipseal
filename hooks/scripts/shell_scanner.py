@@ -66,12 +66,67 @@ def _segments_in_tokens(
 
 def _uvx_segments_from_line(line: str) -> list[str]:
     """Return argument tokens for inline `uvx` / `uv tool run` on one shell line."""
-    segments = _substitution_segments(line)
     # An escaped substitution is literal text; blank it so its tokens are not
     # read as shell syntax.
     masked = _mask_escaped_substitutions(line)
+    if _has_unquoted_escaped_dollar_paren(line):
+        # Bash rejects any line with `\$(` outside quotes: nothing runs.
+        return []
+    segments: list[str] = []
+    if _parens_are_balanced(line):
+        segments.extend(_substitution_segments(line))
     segments.extend(_segments_in_tokens(_tokenize_shell(masked), masked))
     return segments
+
+
+def _scan_outside_quotes(line: str):
+    """Yield `(index, char)` for characters outside quotes and escapes."""
+    in_single = False
+    in_double = False
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if char == "\\" and not in_single:
+            index += 2
+            continue
+        if char == "'" and not in_double:
+            in_single = not in_single
+            index += 1
+            continue
+        if char == '"' and not in_single:
+            in_double = not in_double
+            index += 1
+            continue
+        if not in_single and not in_double:
+            yield index, char
+        index += 1
+
+
+def _has_unquoted_escaped_dollar_paren(line: str) -> bool:
+    """True when the line holds an unquoted `\\$(`.
+
+    The `(` is then a shell operator where a subshell cannot start, so Bash
+    rejects the whole line and nothing in it runs.
+    """
+    index = 0
+    while index < len(line) - 2:
+        if line[index] == "\\" and line[index + 1] == "$" and line[index + 2] == "(":
+            return True
+        index += 1
+    return False
+
+
+def _parens_are_balanced(line: str) -> bool:
+    """True when parentheses outside quotes balance on the line."""
+    depth = 0
+    for _index, char in _scan_outside_quotes(line):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
 
 
 def _mask_escaped_substitutions(line: str) -> str:
