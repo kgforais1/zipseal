@@ -58,8 +58,10 @@ An item that needs more than a few lines of thought gets a plan in
   across lines, so the body is skipped.
 - The `check_pins.py` shell scanner still has documented long-tail
   divergences from Bash, verified against Bash 5.3 and GNU coreutils:
-  an unmatched backtick or unclosed `$(` reports a later pin that never runs
-  (a syntax error, so the report is conservative); `setsid`, `stdbuf` and `flock`
+  an unmatched backtick, an unclosed `$(` or another unparseable
+  parenthesised line (for example `case x in (x $(uvx …);; esac`) reports a
+  later pin that never runs, because the report is conservative on a line
+  Bash rejects; `setsid`, `stdbuf` and `flock`
   before `uvx` are not followed;
   the arithmetic-command form `(( '$(uvx …)' ))`, which Bash runs, is not
   scanned (the `$(( … ))` form is); `env X=1 -S 'uvx …'`,
