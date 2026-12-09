@@ -449,3 +449,16 @@ def test_case_arm_substitution_is_still_reported(script: str) -> None:
 def test_quoted_escaped_dollar_paren_does_not_silence_the_line(script: str) -> None:
     # Inside quotes `\$(` is literal text; the rest of the line still runs.
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # A glued `)` is only a case pattern inside `case … esac`.
+        'echo "x") "$(uvx pre-commit==4.7.0)"',
+        'echo x) "$(uvx pre-commit==4.7.0)"',
+        'echo "x") `uvx pre-commit==4.7.0`',
+    ],
+)
+def test_glued_closing_paren_outside_a_case_is_a_syntax_error(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == []

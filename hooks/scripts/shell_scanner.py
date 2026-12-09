@@ -11,6 +11,8 @@ here-document, `env -S` and command-prefix halves live in `shell_lex.py`,
 
 from __future__ import annotations
 
+import re
+
 from shell_commands import _consume_command_prefix, _try_inline_uv_invocation
 from shell_heredoc import _Heredoc, _heredocs_opened_on_line
 from shell_lex import (
@@ -144,20 +146,35 @@ def _has_unquoted_escaped_dollar_paren(line: str) -> bool:
     return False
 
 
-def _has_stray_closing_paren(line: str) -> bool:
-    """True when a `)` closes no group and is a standalone shell token.
+CASE_KEYWORD = re.compile(r"\bcase\b")
 
-    A case pattern's `)` is glued to its word (`x)`) and is not a stray.
-    Bash rejects a standalone unmatched `)`.
+ESAC_KEYWORD = re.compile(r"\besac\b")
+
+
+def _closes_a_case_pattern(line: str, index: int) -> bool:
+    """True when the `)` at `index` terminates a `case` pattern."""
+    return (
+        CASE_KEYWORD.search(line, 0, index) is not None
+        and ESAC_KEYWORD.search(line, index) is not None
+    )
+
+
+def _has_stray_closing_paren(line: str) -> bool:
+    """True when a `)` closes no group and is not a case-pattern terminator.
+
+    A `)` glued to a word is a case pattern only inside a `case … esac`; any
+    other unmatched `)` makes the line a Bash syntax error, where nothing runs.
     """
     depth = 0
     previous = " "
-    for _index, char in _scan_outside_quotes(line):
+    for index, char in _scan_outside_quotes(line):
         if char == "(":
             depth += 1
         elif char == ")":
             if depth == 0:
                 if previous.isspace() or previous in ";|&({":
+                    return True
+                if not _closes_a_case_pattern(line, index):
                     return True
             else:
                 depth -= 1
