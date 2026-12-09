@@ -443,6 +443,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- `check-pins` scans the substitution in a case arm whose pattern is quoted
+  (`case x in "x") "$(uvx …)";; esac`). The quote delimiters are now part of
+  the token walk, so the pattern's `)` is not mistaken for a stray shell
+  token that marks the line unparseable.
+
 - The pin guard scans substitutions wherever they run: `$( … )` inside double
   quotes (`echo "$(uvx …)"`), backticks at a command position or inside an
   argument (`echo \`uvx …\``), and assignments (`x="$(uvx …)"`), while single

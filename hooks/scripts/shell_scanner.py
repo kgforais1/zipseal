@@ -99,10 +99,13 @@ def _scan_outside_quotes(line: str):
                 continue
         if char == "'" and not in_double:
             in_single = not in_single
+            # Yield the delimiter: a quoted word before `)` is not a stray.
+            yield index, char
             index += 1
             continue
         if char == '"' and not in_single:
             in_double = not in_double
+            yield index, char
             index += 1
             continue
         if not in_single and not in_double:

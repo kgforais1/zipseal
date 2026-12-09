@@ -425,6 +425,10 @@ def test_unparseable_escaped_or_unbalanced_lines_are_silent(script: str) -> None
         'case x in x) "$(uvx pre-commit==4.7.0)";; esac',
         "case x in x) `uvx pre-commit==4.7.0`;; esac",
         'case x in (x) "$(uvx pre-commit==4.7.0)";; esac',
+        # A quoted pattern's `)` is glued to a word, not a stray token.
+        'case x in "x") "$(uvx pre-commit==4.7.0)";; esac',
+        "case x in 'x') \"$(uvx pre-commit==4.7.0)\";; esac",
+        'case "x" in "x") `uvx pre-commit==4.7.0`;; esac',
     ],
 )
 def test_case_arm_substitution_is_still_reported(script: str) -> None:
