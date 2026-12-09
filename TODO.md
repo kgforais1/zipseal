@@ -66,7 +66,13 @@ An item that needs more than a few lines of thought gets a plan in
   the arithmetic-command form `(( '$(uvx …)' ))`, which Bash runs, is not
   scanned (the `$(( … ))` form is), and a case pattern written with a space
   before its `)` (`case x in "x" ) "$(uvx …)";; esac`) hides the arm's
-  substitution because the `)` looks like a stray token; `env X=1 -S 'uvx …'`,
+  substitution because the `)` looks like a stray token. The case-context
+  tracking is textual: the word `esac` inside an arm (or an assignment, a
+  path, or an `echo` argument) clears it, and a nested case's closing `esac`
+  clears the outer context, so a later arm can be missed; conversely a bare
+  `case` that is not a real case statement (missing `in`/`esac`, `case` as an
+  argument, a reserved word as a pattern) makes an unparseable line report
+  conservatively; `env X=1 -S 'uvx …'`,
   `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …`
   and `env -S "--split-string=-- uvx …"` (macOS rejects the nested form)
   are conservative over-reports. Very long single lines are quadratic (a

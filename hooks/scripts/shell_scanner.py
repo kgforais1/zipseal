@@ -159,15 +159,16 @@ def _masked_outside_quotes(line: str) -> str:
     return "".join(masked)
 
 
-def _closes_a_case_pattern(line: str, index: int, in_case: bool) -> bool:
+def _closes_a_case_pattern(masked: str, index: int, in_case: bool) -> bool:
     """True when the `)` at `index` terminates a `case` pattern.
 
-    `in_case` carries the context from earlier lines, so a pattern on its own
-    line is recognised.
+    `masked` is the line with quoted and substituted text blanked. `in_case`
+    carries the context from earlier lines, so a pattern on its own line is
+    recognised.
     """
     if in_case:
         return True
-    return CASE_KEYWORD.search(_masked_outside_quotes(line), 0, index) is not None
+    return CASE_KEYWORD.search(masked, 0, index) is not None
 
 
 def _case_state_after(line: str, in_case: bool) -> bool:
@@ -184,6 +185,7 @@ def _has_stray_closing_paren(line: str, in_case: bool) -> bool:
     A `)` glued to a word is a case pattern only inside a `case … esac`; any
     other unmatched `)` makes the line a Bash syntax error, where nothing runs.
     """
+    masked = _masked_outside_quotes(line)
     depth = 0
     previous = " "
     for index, char in _scan_outside_quotes(line):
@@ -193,7 +195,7 @@ def _has_stray_closing_paren(line: str, in_case: bool) -> bool:
             if depth == 0:
                 if previous.isspace() or previous in ";|&({":
                     return True
-                if not _closes_a_case_pattern(line, index, in_case):
+                if not _closes_a_case_pattern(masked, index, in_case):
                     return True
             else:
                 depth -= 1
