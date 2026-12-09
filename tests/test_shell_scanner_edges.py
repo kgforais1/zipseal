@@ -492,3 +492,17 @@ def test_quoted_case_text_does_not_create_a_case_context() -> None:
 )
 def test_case_depth_survives_nested_and_arm_word_esac(script: str) -> None:
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # `case` after a conditional keyword is still a command.
+        'if case x in\nx) echo "$(uvx pre-commit==4.7.0)" ;;\nesac\nthen :; fi',
+        'while case x in\nx) echo "$(uvx pre-commit==4.7.0)" ;;\nesac\ndo :; done',
+        # A reserved word used as an argument is not a command boundary.
+        'case z in\nx) echo then esac ;;\nz) echo "$(uvx pre-commit==4.7.0)" ;;\nesac',
+    ],
+)
+def test_case_keywords_are_position_sensitive(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]

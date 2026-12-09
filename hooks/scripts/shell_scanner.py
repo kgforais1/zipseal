@@ -149,27 +149,11 @@ def _has_unquoted_escaped_dollar_paren(line: str) -> bool:
 CASE_KEYWORD = re.compile(r"\bcase\b")
 
 # Tokens after which a command may start.
-CASE_COMMAND_BOUNDARIES = frozenset(
-    {
-        ";",
-        ";;",
-        ";&",
-        ";;&",
-        "&",
-        "&&",
-        "|",
-        "||",
-        "(",
-        ")",
-        "{",
-        "}",
-        "then",
-        "do",
-        "else",
-        "elif",
-        "!",
-    }
-)
+# Shell operators after which a command may start.
+CASE_OPERATORS = frozenset({";", ";;", ";&", ";;&", "&", "&&", "|", "||", "(", ")", "{", "}"})
+
+# Reserved words that introduce a command, when they sit at a command position.
+CASE_COMMAND_KEYWORDS = frozenset({"if", "then", "else", "elif", "while", "until", "do", "!"})
 
 
 def _masked_outside_quotes(line: str) -> str:
@@ -201,10 +185,13 @@ def _case_depth_after(line: str, depth: int) -> int:
     """
     expect_command = True
     for word, _start, _end in _tokenize_shell(_masked_outside_quotes(line)):
-        if word in CASE_COMMAND_BOUNDARIES:
+        if word in CASE_OPERATORS:
             expect_command = True
             continue
         if expect_command:
+            if word in CASE_COMMAND_KEYWORDS:
+                # `then case …`, `if case …`: still a command position.
+                continue
             if word == "case":
                 depth += 1
             elif word == "esac":

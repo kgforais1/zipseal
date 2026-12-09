@@ -451,8 +451,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   carries across physical lines, and a quoted `"case"` does not create it; the
   nesting is a depth counted only at command positions, so a nested case's
   `esac` or an arm word/assignment named `esac` does not close the outer
-  statement; the line is masked once per line, so a long case-heavy line stays
-  linear.
+  statement. Reserved words open a command only at a command position, so
+  `if case …` and `while case …` are recognised while `echo then esac` does
+  not move the depth; the line is masked once per line, so a long case-heavy
+  line stays linear.
 
 - The pin guard scans substitutions wherever they run: `$( … )` inside double
   quotes (`echo "$(uvx …)"`), backticks at a command position or inside an
