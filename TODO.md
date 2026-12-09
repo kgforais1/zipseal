@@ -64,7 +64,9 @@ An item that needs more than a few lines of thought gets a plan in
   Bash rejects; `setsid`, `stdbuf` and `flock`
   before `uvx` are not followed;
   the arithmetic-command form `(( '$(uvx …)' ))`, which Bash runs, is not
-  scanned (the `$(( … ))` form is); `env X=1 -S 'uvx …'`,
+  scanned (the `$(( … ))` form is), and a case pattern written with a space
+  before its `)` (`case x in "x" ) "$(uvx …)";; esac`) hides the arm's
+  substitution because the `)` looks like a stray token; `env X=1 -S 'uvx …'`,
   `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …`
   and `env -S "--split-string=-- uvx …"` (macOS rejects the nested form)
   are conservative over-reports. Very long single lines are quadratic (a
