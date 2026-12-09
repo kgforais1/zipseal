@@ -148,7 +148,28 @@ def _has_unquoted_escaped_dollar_paren(line: str) -> bool:
 
 CASE_KEYWORD = re.compile(r"\bcase\b")
 
-CASE_OR_ESAC = re.compile(r"\b(case|esac)\b")
+# Tokens after which a command may start.
+CASE_COMMAND_BOUNDARIES = frozenset(
+    {
+        ";",
+        ";;",
+        ";&",
+        ";;&",
+        "&",
+        "&&",
+        "|",
+        "||",
+        "(",
+        ")",
+        "{",
+        "}",
+        "then",
+        "do",
+        "else",
+        "elif",
+        "!",
+    }
+)
 
 
 def _masked_outside_quotes(line: str) -> str:
@@ -171,12 +192,25 @@ def _closes_a_case_pattern(masked: str, index: int, in_case: bool) -> bool:
     return CASE_KEYWORD.search(masked, 0, index) is not None
 
 
-def _case_state_after(line: str, in_case: bool) -> bool:
-    """Return the case context after `line`; the last keyword wins."""
-    state = in_case
-    for match in CASE_OR_ESAC.finditer(_masked_outside_quotes(line)):
-        state = match.group(1) == "case"
-    return state
+def _case_depth_after(line: str, depth: int) -> int:
+    """Return the case nesting depth after `line`.
+
+    `case`/`esac` count only at a command position, so an arm's `echo esac`
+    or `y=esac` does not close the statement, and a nested case's `esac`
+    closes only the inner one.
+    """
+    expect_command = True
+    for word, _start, _end in _tokenize_shell(_masked_outside_quotes(line)):
+        if word in CASE_COMMAND_BOUNDARIES:
+            expect_command = True
+            continue
+        if expect_command:
+            if word == "case":
+                depth += 1
+            elif word == "esac":
+                depth = max(0, depth - 1)
+        expect_command = False
+    return depth
 
 
 def _has_stray_closing_paren(line: str, in_case: bool) -> bool:
@@ -339,7 +373,7 @@ def _uvx_invocation_segments(text: str) -> list[str]:
     # Open heredocs, in the order Bash reads their bodies.
     pending: list[_Heredoc] = []
     lines = text.splitlines()
-    in_case = False
+    case_depth = 0
     index = 0
     while index < len(lines):
         line = lines[index]
@@ -358,9 +392,9 @@ def _uvx_invocation_segments(text: str) -> list[str]:
         # starts after the last of them.
         merged, consumed = _join_shell_command(lines, index)
         command = _sanitize_shell_comments(merged)
-        segments.extend(_uvx_segments_from_line(command, in_case=in_case))
+        segments.extend(_uvx_segments_from_line(command, in_case=case_depth > 0))
         # A case statement can span physical lines.
-        in_case = _case_state_after(command, in_case)
+        case_depth = _case_depth_after(command, case_depth)
         for delimiter, strip_tabs, quoted in _heredocs_opened_on_line(command):
             pending.append(_Heredoc(delimiter, strip_tabs, quoted))
         index += consumed

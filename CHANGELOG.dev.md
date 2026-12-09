@@ -449,7 +449,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   inside `case … esac`, so the pattern is not mistaken for a stray shell token
   while `echo "x") …` (a syntax error) still stays silent. The case context
   carries across physical lines, and a quoted `"case"` does not create it; the
-  line is masked once per line, so a long case-heavy line stays linear.
+  nesting is a depth counted only at command positions, so a nested case's
+  `esac` or an arm word/assignment named `esac` does not close the outer
+  statement; the line is masked once per line, so a long case-heavy line stays
+  linear.
 
 - The pin guard scans substitutions wherever they run: `$( … )` inside double
   quotes (`echo "$(uvx …)"`), backticks at a command position or inside an

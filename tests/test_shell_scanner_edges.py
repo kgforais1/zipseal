@@ -478,3 +478,17 @@ def test_case_context_carries_across_lines(script: str) -> None:
 
 def test_quoted_case_text_does_not_create_a_case_context() -> None:
     assert _guard._inline_ci_tool_uvx_pins('echo "case" x) "$(uvx pre-commit==4.7.0)"') == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # A nested case's `esac` closes only the inner statement.
+        'case z in\nx) case y in\n y) ;;\n esac\n ;;\nz) "$(uvx pre-commit==4.7.0)" ;;\nesac',
+        # `esac` as an arm word or assignment value is not the keyword.
+        'case z in\nx) echo esac ;;\nz) "$(uvx pre-commit==4.7.0)" ;;\nesac',
+        'case z in\nx) y=esac ;;\nz) "$(uvx pre-commit==4.7.0)" ;;\nesac',
+    ],
+)
+def test_case_depth_survives_nested_and_arm_word_esac(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
