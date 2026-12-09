@@ -506,3 +506,16 @@ def test_case_depth_survives_nested_and_arm_word_esac(script: str) -> None:
 )
 def test_case_keywords_are_position_sensitive(script: str) -> None:
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # A substitution is one opaque word: the `esac` after it is an argument.
+        'case z in\nx) $(printf echo) esac ;;\nz) echo "$(uvx pre-commit==4.7.0)" ;;\nesac',
+        # A pattern may be `(esac)`; that `esac` is pattern text, not the keyword.
+        'case z in\n(esac) : ;;\nz) echo "$(uvx pre-commit==4.7.0)" ;;\nesac',
+    ],
+)
+def test_case_patterns_are_not_commands(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]

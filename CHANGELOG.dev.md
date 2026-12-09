@@ -453,8 +453,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   `esac` or an arm word/assignment named `esac` does not close the outer
   statement. Reserved words open a command only at a command position, so
   `if case …` and `while case …` are recognised while `echo then esac` does
-  not move the depth; the line is masked once per line, so a long case-heavy
-  line stays linear.
+  not move the depth. A command substitution is one opaque word, so the word
+  after it is an argument (`x) $(printf echo) esac ;;` keeps the case open),
+  and pattern text such as `(esac)` is not a command position; the line is
+  masked once per line, so a long case-heavy line stays linear.
 
 - The pin guard scans substitutions wherever they run: `$( … )` inside double
   quotes (`echo "$(uvx …)"`), backticks at a command position or inside an

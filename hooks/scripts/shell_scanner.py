@@ -157,8 +157,13 @@ CASE_COMMAND_KEYWORDS = frozenset({"if", "then", "else", "elif", "while", "until
 
 
 def _masked_outside_quotes(line: str) -> str:
-    """Return the line with quoted and substituted text replaced by spaces."""
-    masked = [" "] * len(line)
+    """Return the line with quoted and substituted text replaced by `_`.
+
+    `_` is a word character, so a masked span stays one opaque word: its
+    contents cannot be read as keywords, and it does not merge the words on
+    either side of it.
+    """
+    masked = ["_"] * len(line)
     for index, char in _scan_outside_quotes(line):
         masked[index] = char
     return "".join(masked)
@@ -176,15 +181,34 @@ def _closes_a_case_pattern(masked: str, index: int, in_case: bool) -> bool:
     return CASE_KEYWORD.search(masked, 0, index) is not None
 
 
-def _case_depth_after(line: str, depth: int) -> int:
-    """Return the case nesting depth after `line`.
+def _case_state_after(line: str, state: tuple[int, bool, bool]) -> tuple[int, bool, bool]:
+    """Return `(depth, in_pattern, await_in)` after `line`.
 
-    `case`/`esac` count only at a command position, so an arm's `echo esac`
-    or `y=esac` does not close the statement, and a nested case's `esac`
-    closes only the inner one.
+    Patterns sit between `case … in` (or `;;`) and their `)`, and are not
+    commands: a pattern word such as `esac` must not close the statement. A
+    command substitution is an opaque word, so the word after it is an
+    argument rather than the command.
     """
+    depth, in_pattern, await_in = state
     expect_command = True
     for word, _start, _end in _tokenize_shell(_masked_outside_quotes(line)):
+        if in_pattern:
+            if word in ("(", ")"):
+                # `(` is the optional pattern opener; `)` ends the pattern.
+                in_pattern = word == "("
+                if word == ")":
+                    expect_command = True
+            continue
+        if await_in:
+            if word == "in":
+                await_in = False
+                in_pattern = True
+            continue
+        if word in (";;", ";&", ";;&"):
+            if depth:
+                in_pattern = True
+            expect_command = True
+            continue
         if word in CASE_OPERATORS:
             expect_command = True
             continue
@@ -194,10 +218,14 @@ def _case_depth_after(line: str, depth: int) -> int:
                 continue
             if word == "case":
                 depth += 1
+                await_in = True
             elif word == "esac":
                 depth = max(0, depth - 1)
+                if depth == 0:
+                    in_pattern = False
+                    await_in = False
         expect_command = False
-    return depth
+    return depth, in_pattern, await_in
 
 
 def _has_stray_closing_paren(line: str, in_case: bool) -> bool:
@@ -360,7 +388,7 @@ def _uvx_invocation_segments(text: str) -> list[str]:
     # Open heredocs, in the order Bash reads their bodies.
     pending: list[_Heredoc] = []
     lines = text.splitlines()
-    case_depth = 0
+    case_state: tuple[int, bool, bool] = (0, False, False)
     index = 0
     while index < len(lines):
         line = lines[index]
@@ -379,9 +407,10 @@ def _uvx_invocation_segments(text: str) -> list[str]:
         # starts after the last of them.
         merged, consumed = _join_shell_command(lines, index)
         command = _sanitize_shell_comments(merged)
-        segments.extend(_uvx_segments_from_line(command, in_case=case_depth > 0))
+        depth, in_pattern, _await_in = case_state
+        segments.extend(_uvx_segments_from_line(command, in_case=depth > 0 or in_pattern))
         # A case statement can span physical lines.
-        case_depth = _case_depth_after(command, case_depth)
+        case_state = _case_state_after(command, case_state)
         for delimiter, strip_tabs, quoted in _heredocs_opened_on_line(command):
             pending.append(_Heredoc(delimiter, strip_tabs, quoted))
         index += consumed
