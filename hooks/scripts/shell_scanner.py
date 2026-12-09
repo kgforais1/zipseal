@@ -66,7 +66,7 @@ def _segments_in_tokens(
     return segments
 
 
-def _uvx_segments_from_line(line: str) -> list[str]:
+def _uvx_segments_from_line(line: str, *, in_case: bool = False) -> list[str]:
     """Return argument tokens for inline `uvx` / `uv tool run` on one shell line."""
     # An escaped substitution is literal text; blank it so its tokens are not
     # read as shell syntax.
@@ -75,7 +75,7 @@ def _uvx_segments_from_line(line: str) -> list[str]:
         # Bash rejects any line with `\$(` outside quotes: nothing runs.
         return []
     segments: list[str] = []
-    if not _has_stray_closing_paren(line):
+    if not _has_stray_closing_paren(line, in_case):
         segments.extend(_substitution_segments(line))
     segments.extend(_segments_in_tokens(_tokenize_shell(masked), masked))
     return segments
@@ -148,18 +148,37 @@ def _has_unquoted_escaped_dollar_paren(line: str) -> bool:
 
 CASE_KEYWORD = re.compile(r"\bcase\b")
 
-ESAC_KEYWORD = re.compile(r"\besac\b")
+CASE_OR_ESAC = re.compile(r"\b(case|esac)\b")
 
 
-def _closes_a_case_pattern(line: str, index: int) -> bool:
-    """True when the `)` at `index` terminates a `case` pattern."""
-    return (
-        CASE_KEYWORD.search(line, 0, index) is not None
-        and ESAC_KEYWORD.search(line, index) is not None
-    )
+def _masked_outside_quotes(line: str) -> str:
+    """Return the line with quoted and substituted text replaced by spaces."""
+    masked = [" "] * len(line)
+    for index, char in _scan_outside_quotes(line):
+        masked[index] = char
+    return "".join(masked)
 
 
-def _has_stray_closing_paren(line: str) -> bool:
+def _closes_a_case_pattern(line: str, index: int, in_case: bool) -> bool:
+    """True when the `)` at `index` terminates a `case` pattern.
+
+    `in_case` carries the context from earlier lines, so a pattern on its own
+    line is recognised.
+    """
+    if in_case:
+        return True
+    return CASE_KEYWORD.search(_masked_outside_quotes(line), 0, index) is not None
+
+
+def _case_state_after(line: str, in_case: bool) -> bool:
+    """Return the case context after `line`; the last keyword wins."""
+    state = in_case
+    for match in CASE_OR_ESAC.finditer(_masked_outside_quotes(line)):
+        state = match.group(1) == "case"
+    return state
+
+
+def _has_stray_closing_paren(line: str, in_case: bool) -> bool:
     """True when a `)` closes no group and is not a case-pattern terminator.
 
     A `)` glued to a word is a case pattern only inside a `case … esac`; any
@@ -174,7 +193,7 @@ def _has_stray_closing_paren(line: str) -> bool:
             if depth == 0:
                 if previous.isspace() or previous in ";|&({":
                     return True
-                if not _closes_a_case_pattern(line, index):
+                if not _closes_a_case_pattern(line, index, in_case):
                     return True
             else:
                 depth -= 1
@@ -318,6 +337,7 @@ def _uvx_invocation_segments(text: str) -> list[str]:
     # Open heredocs, in the order Bash reads their bodies.
     pending: list[_Heredoc] = []
     lines = text.splitlines()
+    in_case = False
     index = 0
     while index < len(lines):
         line = lines[index]
@@ -336,7 +356,9 @@ def _uvx_invocation_segments(text: str) -> list[str]:
         # starts after the last of them.
         merged, consumed = _join_shell_command(lines, index)
         command = _sanitize_shell_comments(merged)
-        segments.extend(_uvx_segments_from_line(command))
+        segments.extend(_uvx_segments_from_line(command, in_case=in_case))
+        # A case statement can span physical lines.
+        in_case = _case_state_after(command, in_case)
         for delimiter, strip_tabs, quoted in _heredocs_opened_on_line(command):
             pending.append(_Heredoc(delimiter, strip_tabs, quoted))
         index += consumed

@@ -462,3 +462,19 @@ def test_quoted_escaped_dollar_paren_does_not_silence_the_line(script: str) -> N
 )
 def test_glued_closing_paren_outside_a_case_is_a_syntax_error(script: str) -> None:
     assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        'case x in\n"x") "$(uvx pre-commit==4.7.0)" ;;\nesac',
+        'case x in\nx) "$(uvx pre-commit==4.7.0)" ;;\nesac',
+    ],
+)
+def test_case_context_carries_across_lines(script: str) -> None:
+    # A case statement may span lines; the pattern line has no `case` on it.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_quoted_case_text_does_not_create_a_case_context() -> None:
+    assert _guard._inline_ci_tool_uvx_pins('echo "case" x) "$(uvx pre-commit==4.7.0)"') == []
