@@ -56,7 +56,7 @@ repos:
         name: "policy: immutable version pins"
         entry: uv run python hooks/scripts/check_pins.py
         language: system
-        files: '^(\.pre-commit-config\.yaml|\.github/workflows/[^/]+\.ya?ml|\.github/uv\.toml)$'
+        files: '^(\.pre-commit-config\.yaml|\.github/workflows/[^/]+\.ya?ml|\.github/uv\.toml|hooks/scripts/(check_pins|shell_scanner|shell_words|shell_lex|shell_heredoc|shell_env|shell_commands|shell_timeout)\.py)$'
         types: [text]
 
       - id: basedpyright

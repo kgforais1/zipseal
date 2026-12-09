@@ -12,12 +12,11 @@
 # no tag cannot be checked, so keep pins on releases). Only that audit fails
 # the job; other zizmor findings are out of scope here.
 #
-# uvx: every call passes --no-build and pins an exact version. Without
-# --no-build, uv falls back to building an sdist through its PEP 517 backend,
-# which runs arbitrary code at install time; with it, a missing wheel fails the
-# job loudly instead. The pins stop a new upstream release from reaching CI
-# unreviewed. All three tools ship wheels, so neither guard can bite in
-# practice. Bump them by hand (or move them into a [dependency-groups] entry).
+# The audited tools live in the `ci` dependency group and run with
+# `uv run --locked --no-build --group ci`. Sync steps use the same flags plus
+# `--no-install-project` so the lock's hashes pin exact versions and CI fails
+# closed on a missing wheel instead of building an sdist. The pins stop a new
+# upstream release from reaching CI unreviewed. All three tools ship wheels.
 #
 # Actions usage: ~1 Linux minute per job per run; weekly plus PRs.
 #
@@ -53,8 +52,9 @@ jobs:
         with:
           version-file: .github/uv.toml
       # Same scope as ci.yml's audit job.
-      - run: uv export --locked --no-dev --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
-      - run: uvx --no-build pip-audit==2.10.1 -r "$RUNNER_TEMP/req.txt"
+      - run: uv sync --locked --no-build --no-install-project --group ci
+      - run: uv export --locked --no-dev --no-group ci --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
+      - run: uv run --locked --no-build --group ci --no-sync pip-audit -r "$RUNNER_TEMP/req.txt"
 
   vulnerable-actions:
     name: Known-vulnerable actions (zizmor)
@@ -67,6 +67,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         with:
           version-file: .github/uv.toml
+      - run: uv sync --locked --no-build --no-install-project --group ci
       - name: Check actions against GitHub security advisories
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,7 +79,7 @@ jobs:
             exit 1
           fi
           set +e
-          uvx --no-build --python 3.12 zizmor==1.31.0 --format=json . > "$RUNNER_TEMP/zizmor.json"
+          uv run --locked --no-build --group ci --no-sync zizmor --format=json . > "$RUNNER_TEMP/zizmor.json"
           rc=$?
           set -e
           # 0 = no findings, 10-14 = findings by severity; anything else

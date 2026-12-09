@@ -1,6 +1,6 @@
 # TODO
 
-Last reviewed: 2026-11-28
+Last reviewed: 2026-12-05
 
 Future work only. Each item is something nobody has started or finished.
 
@@ -17,13 +17,6 @@ An item that needs more than a few lines of thought gets a plan in
 
 ## Later
 
-- Move the CI-only tools (`pip-audit`, `pre-commit`, `zizmor`) out of inline
-  workflow pins and into a `[dependency-groups]` entry in `pyproject.toml`,
-  locked in `uv.lock` and run with `uv run --group ci --locked`. That buys
-  hash verification and Dependabot-driven bumps, which the inline `==` pins in
-  `.github/workflows/` do not get (Dependabot's `github-actions` ecosystem
-  updates `uses:` references, not versions inside `run:` steps). Costs a
-  `uv.lock` diff and puts CI tooling in the app's dependency closure.
 - Add drag-and-drop to the GUI via `tkinterdnd2` ([GUI plan](dev-docs/plans/2026-10-10-gui.md)).
 - Ship the Windows GUI as a downloadable zip once the core filesystem port
   lands. The macOS and Linux apps are covered by the executables plan; the
@@ -51,3 +44,37 @@ An item that needs more than a few lines of thought gets a plan in
   Manual acceptance is possible with Windows 11 ARM under Parallels on the
   Apple Silicon Mac.
 - Consider `--format 7z`, `--oversize=volumes` and `--tight` (`SPEC.md` §6.2, §6.4, §6.7).
+- Split the files that grew past their caps so the file-size hook stops
+  warning: `packaging/build.py` (692 lines), `tests/test_check_pins.py` (644
+  lines) and `tests/test_packaging.py` (654 lines) by responsibility, and
+  split `dev-docs/plans/2026-11-02-gui-executables.md` (1149 lines) into
+  phased plans that link to each other, as `dev-docs/README.md` asks. The
+  shell scanner is already split; every module is under 600 lines.
+- The `check_pins.py` scanner cannot tell an unclosed `((` arithmetic command
+  from an unclosed `((` subshell, so it abandons that line instead of reading
+  its `<<` as a here-document. A here-document inside such a subshell is
+  therefore read as code and can report a pin that never runs. Teach the
+  scanner that a `((` group holding a `;` is a subshell, or track the group
+  across lines, so the body is skipped.
+- The `check_pins.py` shell scanner still has documented long-tail
+  divergences from Bash, verified against Bash 5.3 and GNU coreutils:
+  an unmatched backtick, an unclosed `$(` or another unparseable
+  parenthesised line (for example `case x in (x $(uvx …);; esac`) reports a
+  later pin that never runs, because the report is conservative on a line
+  Bash rejects; `setsid`, `stdbuf` and `flock`
+  before `uvx` are not followed;
+  the arithmetic-command form `(( '$(uvx …)' ))`, which Bash runs, is not
+  scanned (the `$(( … ))` form is); `env X=1 -S 'uvx …'`,
+  `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …`
+  and `env -S "--split-string=-- uvx …"` (macOS rejects the nested form)
+  are conservative over-reports. Very long single lines are quadratic (a
+  5,000-word `timeout` prefix takes 2.3 s; an 8,000-part `uvx` argument takes
+  1.5 s) but do not hang, an unclosed `$((` reports a later pin even though
+  Bash rejects the line, nested command substitutions are followed 100
+  levels deep, and a substitution that spans several lines inside a heredoc
+  body is not scanned (`cat <<EOF` / `$(echo a` / `uvx …` / `echo b)` / `EOF`
+  runs the pin). A `;` (or another operator character) inside `${…}` splits
+  the word during tokenizing, so `uvx --from ${X:-a;#b} pre-commit==4.7.0`
+  (which Bash runs) is silent; `${X#a}` and `${X:- #}` are handled. The archived plan's Phase 3 note that `timeout $(true) uvx`
+  stays silent predates the fail-closed change that now reports it
+  ([plan](dev-docs/plans/archive/2026-12-06-shell-scanner-split-and-gaps.md)).

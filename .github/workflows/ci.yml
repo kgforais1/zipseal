@@ -1,7 +1,7 @@
-# uvx: every call passes --no-build and pins an exact version, so a missing
-# wheel fails the job instead of silently running an sdist build backend, and a
-# new upstream release cannot reach CI unreviewed. See dependency-audit.yml for
-# the longer note.
+# CI tooling is locked in the `ci` dependency group and run with
+# `uv run --locked --no-build --group ci`, so a missing wheel or a changed
+# version fails the locked sync instead of floating. See dependency-audit.yml
+# for the longer note.
 
 name: CI
 
@@ -30,8 +30,8 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         with:
           version-file: .github/uv.toml
-      - run: uv sync --locked
-      - run: uvx --no-build pre-commit==4.7.0 run --all-files --show-diff-on-failure
+      - run: uv sync --locked --no-build --group ci
+      - run: uv run --locked --no-build --group ci --no-sync pre-commit run --all-files --show-diff-on-failure
 
   test:
     name: Tests (Python ${{ matrix.python }}, ${{ matrix.os }})
@@ -70,8 +70,9 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         with:
           version-file: .github/uv.toml
-      - run: uv export --locked --no-dev --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
-      - run: uvx --no-build pip-audit==2.10.1 -r "$RUNNER_TEMP/req.txt"
+      - run: uv sync --locked --no-build --no-install-project --group ci
+      - run: uv export --locked --no-dev --no-group ci --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
+      - run: uv run --locked --no-build --group ci --no-sync pip-audit -r "$RUNNER_TEMP/req.txt"
 
   package:
     name: Build Python package

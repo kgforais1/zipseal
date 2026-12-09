@@ -130,6 +130,238 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- The scanner tests split into `tests/test_shell_scanner.py` and
+  `tests/test_shell_scanner_edges.py`, the `timeout` parser moves to
+  `hooks/scripts/shell_timeout.py`, and the `env` option/utility handling
+  moves to `hooks/scripts/shell_env.py` (with `SHELL_KEYWORDS` in
+  `shell_words.py`), keeping every module and test file under the soft cap.
+  The new modules are listed in the `check-pins` trigger.
+- The shell scanner's three highest-complexity functions are split into
+  focused helpers (`_prefix_from_expanded_word`, `_skip_redirection_token`,
+  `_redirection_start`, `_heredoc_at`, `_skip_group`,
+  `_invocation_argument_index`, `_index_after_word`) so CodeFactor stops
+  reporting complex methods. No behavior change: 528 tests pass and the fuzz
+  corpora are byte-identical. `mccabe` drops `_consume_command_prefix` from 23
+  to 8 ([plan](dev-docs/plans/2026-12-06-shell-scanner-split-and-gaps.md)).
+- `hooks/scripts/shell_scanner.py` splits into `shell_lex.py` (continuations,
+  comments, tokenizing), `shell_heredoc.py` (arithmetic/conditional groups and
+  here-documents), `shell_env.py` (`env -S` splitting) and `shell_commands.py`
+  (command positions and wrappers). The scanner keeps the driver and the names
+  `check_pins.py` imports. No behavior change: all 39 top-level definitions
+  moved verbatim, and the `check-pins` hook now triggers on the new modules
+  ([plan](dev-docs/plans/2026-12-06-shell-scanner-split-and-gaps.md)).
+- CI-only tools (`pip-audit`, `pre-commit`, `zizmor`) move from inline `uvx`
+  pins to a locked `ci` dependency group, run with
+  `uv run --locked --no-build --group ci`; workflow syncs add
+  `--no-install-project` where appropriate. `check-pins` rejects inline
+  regressions, including shell-wrapped and PEP 503-normalized package names
+  ([plan](dev-docs/plans/archive/2026-11-29-ci-tool-dependency-group.md)).
+- `hooks/scripts/check_pins.py`: quoted shell operators stay arguments,
+  keywords only mark command positions when valid, continuations do not join
+  onto comment-only following lines, and redirections are skipped without
+  ending `uvx` argument collection; pytest covers the cases.
+- Review follow-up: backslash-escaped operator tokens, `command`/`env`/`exec`
+  wrappers (including leading flags/assignments), PEP 508 extras, brace-group
+  separators, `uv tool run` pins, more shell keywords, and quoted `uvx` names
+  (97 `test_check_pins` cases).
+- CodeRabbit follow-up: leading redirections before `uvx` keep command position;
+  continuation joins only on a single unquoted trailing backslash (99 tests).
+- Further CodeRabbit: `env -u` wrapper operands, double-quoted line continuations,
+  here-document body skipping, and block-scalar leading-redirection fixture (103 tests).
+- More CodeRabbit: `env -S` splits its operand into command words, here-strings
+  (`<<<`) no longer start delimiter tracking, the `<<-` operator is read from the
+  source so tab stripping works, and heredoc bodies are found before continuation
+  and comment normalization so a quoted body keeps its backslash-newline
+  (116 `test_check_pins` cases).
+- More CodeRabbit again: the words `env -S` splits out are an argument vector,
+  so a separator inside the operand stays an argument and `uv tool run` is still
+  detected; an unquoted here-document body is matched against the joined
+  logical line, so a continued body line that joins into the delimiter closes
+  it; a shift operator inside an arithmetic expansion or command is not a
+  redirection; and the here-document test now uses different pins inside and
+  after the body (123 `test_check_pins` cases). `TODO.md` records the files that
+  grew past the file-size caps for a later split.
+- Review follow-up: `env -S` skips the options and assignments `env` reads
+  before the utility, an unclosed `[[` no longer hides a later here-document,
+  `<<-` strips the leading tabs of the first physical body line only, so a
+  continued line keeps its tab and does not close the body, and an unclosed
+  `((` abandons its line so a multi-line arithmetic expression cannot hide a
+  later pin (127 `test_check_pins` cases).
+- Review follow-up: a separator glued to a closing parenthesis starts a
+  command again, so `((x=1)); uvx …`, `(true); uvx …` and `if (( … )); then
+  uvx …; fi` report the floating pin Bash would run, while a quoted operator
+  run stays one argument. The shell operator sets are compacted so
+  `check_pins.py` stays under the 1000-line hard cap (129 `test_check_pins`
+  cases).
+- Review follow-up: the clobber (`>|`) and read-write (`<>`) redirections and
+  an IO-number redirection prefix (`2>&1 uvx …`) no longer hide a following
+  pin, and a clobber target that looks like a command (`echo a >|uvx …`) is
+  no longer reported. All forms were confirmed against real Bash (131
+  `test_check_pins` cases).
+- Review follow-up: an IO number is only read when the digits are glued to
+  the redirection operator, so a spaced, escaped or quoted digit word
+  (`2 >f uvx …`, `\2>&1 uvx …`) is no longer reported, while glued forms
+  keep being reported (`10>&1 uvx …`, `a;2>&1 uvx …`). 132
+  `test_check_pins` cases.
+- The shell scanner moves from `check_pins.py` (1000 lines, at the hard cap)
+  into its own `hooks/scripts/shell_scanner.py`; `check_pins.py` keeps the
+  pin policy and re-exports the scanner names the tests reach through the
+  guard module. Behavior is unchanged.
+- Review follow-up: token offsets can sit one character late, which hid a
+  pin behind a quoted or backslash-escaped redirect target (`2>"f" uvx …`,
+  `true;>"f" uvx …`) and behind a heredoc dash with a spaced delimiter
+  (`<<- EOF uvx …`); tokens are now located in the source text before the
+  quoting checks, the dash is consumed as part of the operator, and a
+  leading IO number is restricted to redirections starting with `<` or `>`
+  (`2&>f uvx …` is no longer reported). 136 `test_check_pins` cases.
+- Review follow-up: a differential fuzz against real Bash caught two bugs in
+  the dash fix and two older misses. An empty quoted delimiter (`<<-"" uvx
+  …`) merges with the dash into one token, so the dash is only consumed when
+  the source after it separates; an empty word after an IO number no longer
+  crashes the hook; a brace is an ordinary argument word (`uvx } zizmor==1
+  …`); and a variable command word (`$X uvx …`, unset `X` vanishes at run
+  time) keeps the command position open. The check-pins hook now also runs
+  when `shell_scanner.py` itself changes. 140 `test_check_pins` cases.
+- Review follow-up: a glued quoted separator (`echo ok;"uvx" zizmor==1.2.3`)
+  starts a command again — the separator is located in the source like the
+  redirections are. A variable word keeps the command position open only
+  when it is bare (`$X uvx …`), not glued (`$X-1 uvx …` runs nothing); an
+  expanded `env -S` word that starts with `$` and a backtick substitution
+  (`&grave;true&grave; uvx …`) do the same; and `exec -a` takes its operand.
+  Known limits, accepted: a variable glued to a quoted command (`$X"uvx" …`)
+  needs run-time expansion, and redirect targets the scanner cannot resolve
+  (`2> $X`, `2>*(glob)`, `1<2`) are reported conservatively. 144
+  `test_check_pins` cases.
+- Review follow-up: the variable and substitution rules are bounded to whole
+  words, because `$X-1`, `$$` and a backtick word glued to more text name
+  programs that cannot run. A single-quoted `env -S` operand was never
+  expanded by the shell and stays literal. A vanishing expansion glued to a
+  literal command name (`$X"uvx" zizmor==1.2.3` and its backtick and braced
+  forms) may itself run the pinned command and is reported. A double-quoted
+  variable runs the next word through env when `X=env`, so it is reported
+  conservatively, while a single-quoted or escaped dollar stays silent. A
+  quoted `uv` still executes, so `"uv" tool run zizmor==1.2.3` is reported.
+  A word-internal `#` no longer ends the scan: `echo $#;uvx zizmor==1.2.3`
+  runs the pinned command. The remaining limits need run-time values:
+  assigned command words like `X=uvx; $X …` and glued quoted commands other
+  than `uvx`. 150 `test_check_pins` cases.
+- Review follow-up: braced expansions with a default (`${X:-} uvx …`) keep
+  the command position open, a `#` after a brace is a word character (Bash
+  only starts a comment at a word that begins with `#`), the glued-uvx rule
+  works after a separator (`echo ok;$X"uvx" …`) because the word source is
+  widened both ways from the located position, `$#` no longer counts as a
+  vanishing expansion, `env -S` quote detection skips extra spacing and an
+  escaped dollar, and `uvx$X` reports the pinned command itself. Two claims
+  were verified INVALID against real Bash and not changed: an escaped space
+  before `#` (`echo \ #realcomment;uvx …` — the `#` is mid-word, Bash runs
+  the pin, the scanner agrees) and `${X:-uvx} zizmor==1.2.3` (a run-time
+  value: the word is the command itself). 156 `test_check_pins` cases.
+- Review follow-up: the glued and suffix expansions are bounded the same way
+  `EXPANSION_WORD` is: `$?`, `$#`, `$0`, `$$` and `${#X}` expand to a number
+  or a program name and never vanish, so `uvx$? zizmor==1.2.3`,
+  `uvx${#X} …` and `$#"uvx" zizmor==1.2.3` are no longer reported. A
+  variable, a positional parameter `$1`-`$9`, `$@`/`$*`, `${X}` with an empty
+  default, or a backtick substitution still vanish, so those glued words are
+  still reported. 157 `test_check_pins` cases.
+- Review follow-up: every word rule now shares `VANISHING_EXPANSION`. A
+  double-quoted variable glued to the pinned word (`echo ok;"$X"uvx …`),
+  repeated expansions (`uvx$X$Y …`), quotes between and around the parts
+  (`uvx"$X"`, `"uvx$X"`) and a single-quoted prefix (`'uvx'"$@" …`) are
+  reported, while `${#X}`, `${X:-""}` (a quoted default keeps a word) and
+  `$0` stay silent, in the standalone rule, the glued rule, the suffix rule
+  and the `env -S` gate alike. The word scan skips quoted runs, so a quoted
+  operator inside the word no longer splits it, and the glued
+  `env --split-string=`/`-S` spellings detect an escaped dollar. The
+  round-8 claims that an escaped space before `#` hides a comment and that a
+  `{` comment opener is misread were verified INVALID against real Bash.
+  160 `test_check_pins` cases.
+- Review follow-up: every expansion in a word may be empty, so a word made
+  only of expansions and the pinned spelling now counts as the pinned
+  command: `$X$Y uvx …`, `$X$Y"uvx" …`, `"uvx"$X …`, `u'v'x$X …`,
+  `$X\uvx …` and `uvx$X$Y …` are reported. The `uvx` spelling allows quotes
+  and escapes between its letters, glue allows an escaped character, and the
+  standalone word allows repeated expansions. 161 `test_check_pins` cases.
+- Review follow-up: `$!`, a command substitution (`uvx$(true) …`) and quoted
+  or escaped glue all count now, while an escaped dollar (`uvx\$X …`) and a
+  dangling backslash do not, `${#X}` and `$0` stay silent in every rule, and
+  a word made only of expansions and the pinned spelling (`$1uvx$Y …`,
+  `u${X}v${Y}x …`) is the pinned command. The word rules (token offsets,
+  quoting, the expansion patterns) move into `hooks/scripts/shell_words.py`
+  so every file stays under the 1000-line hard cap: `shell_scanner.py`
+  keeps the scanning and `check_pins.py` the policy. 163
+  `test_check_pins` cases.
+- Review follow-up: a differential fuzz found split regressions, all fixed.
+  A synthetic `env -S` word now advances one token instead of comparing
+  shifted offsets (so `env -S "${X}uvx …"` reports), the word span returns
+  the tuple its annotation promises (an empty word no longer crashes the
+  hook), an unterminated quotation closes like Bash instead of dropping the
+  whole line, a bare quoted spelling needs at least one expansion
+  (`'"uvx' …` is silent), a literal empty `env -S` field is a vanishing
+  word, and the synthetic glued word is bounded to a `uvx` skeleton after
+  the expansions are removed. Substitutions that expand to nothing are
+  skipped as words and as glued parts of arguments
+  (`uvx $(true) zizmor==1.2.3`), an `env -S` operand spans a glued `$(…)`,
+  and `$"uvx"`, `$''u"v"x`, `` uvx`true` `` and mid-word substitutions
+  spell the pinned command. The 4025-case real-Bash corpus now reports every
+  invocation Bash runs. 167 `test_check_pins` cases.
+- Review follow-up: locale-quoted (`$"uvx" …`) and ANSI-C-quoted
+  (`$'uvx' …`) spellings, double-quoted expansions glued to more text
+  (`$Y$"uvx" …`, `"$@"$1 uvx …`), mid-word substitutions in quoted
+  spellings (`$"u"v"x"'' …`) and expansions glued to a quoted operand word
+  (`env -S ""$X"u"v"x$Yu …`) are now classified. The word source resolves
+  the locale and ANSI-C wrappers to plain double quotes, the synthetic
+  skeleton tries both name lengths per expansion (a name Bash terminated
+  at a quote reads short), empty pairs vanish, and a trailing escape is no
+  longer accepted in the bare spelling (a trailing backslash can never end
+  a word). Every fuzz seed now reports every invocation Bash runs.
+  171 `test_check_pins` cases.
+- Review follow-up: a glued `-S` operand that vanishes leaves a bare `-S`
+  in Bash's argv, so the next word is the operand and `env -S"$X" 'uvx
+  zizmor==1.2.3'` runs the pinned command — the scanner now reads it that
+  way. A trailing `-S`/`--split-string=` option with no operand no longer
+  indexes past the end of the line. 174 `test_check_pins` cases.
+- Review follow-up: a glued operand may hold several expansions separated by
+  empty pairs or quotes (`env -S"$X""$Y" …`, `env -S$X''$1 …`) and the `-S`
+  letters may carry quotes or escapes between them (`env "-S"$X …`,
+  `env -\S"$X" …`); both spellings now take the vanishing-operand fallback,
+  while a literal operand keeps its own quote. Confirmed against real Bash.
+- Review follow-up: the next-word fallback is bounded to a real vanishing
+  operand — the next token must not be a separator, redirection or IO
+  number (`env -S"$X" ; uvx zizmor==1.2.3` reports again), and the glued
+  source must be exactly one quoted expansion, so literal text glued after
+  it (`env -S"$X"foo …`) takes no fallback. Confirmed against real Bash.
+- Review follow-up: `--` in an `env -S` argument vector now ends option
+  parsing, so a vanished glued operand followed by `--` exposes the pinned
+  command (`env -S"$X" -- uvx zizmor==1.2.3`). Option-looking words after
+  that marker remain the command rather than being consumed as env options.
+  Confirmed against real Bash. 175 scanner tests.
+- Review follow-up: after a split `--`, env assignments are skipped before
+  marking the utility. Shell-only `exec`, `builtin` and keywords no longer
+  expose a later pin, while the real `command`, `env` and `time` executables
+  still do. Confirmed against real Bash.
+- Review follow-up: an expanded empty `env -S` word no longer ends wrapper
+  parsing before a later `--`; variables and empty substitutions in spaced or
+  glued operands now expose the pinned command exactly as real Bash does.
+- Review follow-up: spaces inside an unquoted glued command substitution
+  (`env -S$( true ) -- …` and `env -S$(true ) -- …`) stay inside the
+  expansion instead of being split as env operand whitespace. Confirmed
+  against real Bash.
+- Review follow-up: after a split `--`, only a plain word is marked as env's
+  utility; separators, redirections, IO numbers and vanishing words retain
+  their shell meaning. The word predicates move into `shell_words.py` to stay
+  under the scanner file-size cap. Confirmed against real Bash. 176 scanner
+  tests.
+- Review follow-up: `time`, nested `env` and `command` inside an `env -S`
+  argument vector retain the command position, including after a split `--`;
+  shell-only builtins and keywords remain silent. Confirmed against real
+  Bash. 177 scanner tests.
+- Review follow-up: redirections between a vanished glued `-S` operand and
+  its real operand are skipped as shell syntax, so `env -S$(true) >/dev/null
+  -- uvx …` and IO-number variants report. Confirmed against real Bash. 178
+  scanner tests.
+- Review follow-up: the external wrappers `timeout 5 uvx …` and `nohup uvx
+  …` retain the pinned command position. Confirmed against real Bash. 180
+  scanner tests.
 - `Progress` gains `part_verifying`; `verify_part` reports plaintext byte
   progress through it, the GUI throttles it and shows a verification status,
   and the CLI ignores it. Tests cover core ordering, cancellation cleanup,
@@ -211,6 +443,100 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- The pin guard scans substitutions wherever they run: `$( … )` inside double
+  quotes (`echo "$(uvx …)"`), backticks at a command position or inside an
+  argument (`echo \`uvx …\``), and assignments (`x="$(uvx …)"`), while single
+  quotes and escaped `\$(`/`` \` `` stay literal (a line with an unquoted
+  `\$(` or a standalone stray `)` is a Bash syntax error, so it stays
+  silent); a case pattern's `)` no longer hides the arm's substitutions, and a
+  substitution's own quotes are tracked separately from the outer line; a nested quoted or backtick
+  substitution is followed too, including one inside arithmetic
+  (`$(( $(uvx …) + 1 ))`, and `$(( '$(uvx …)' ))`, where arithmetic treats the
+  quotes as ordinary characters) in code and in a heredoc body, where the
+  substitution's own quoting still applies. `sudo` and `doas` are
+  followed like the other wrappers, including their option operands and
+  quoted names.
+- The pin guard follows the remaining shapes the review found: a `v`-prefixed
+  or `===` (PEP 440 arbitrary equality) version (`uvx pre-commit==v4.7.0`,
+  `uvx pre-commit===4.7.0`, both normalised by uv),
+  `uv >/dev/null tool run …` with redirections between the words, and env's
+  long options that take a separate operand (`env --unset FOO uvx …`,
+  `--chdir`, `--argv0`). A command substitution in an unquoted here-document
+  body is scanned (the body still expands it), while literal body text and
+  quoted bodies stay silent. A `timeout` prefix word that contains a runtime
+  expansion is now fail-closed: the pin it could run is reported instead of
+  assumed away, and the duration that follows accepts every spelling
+  `strtod` parses (`1e1`, `0x10`, `.5e1`, `0xd`) and treats infinity, overflow
+  and NaN as durations (including `nan(…)`), so the following command is
+  checked on both GNU and BSD `timeout`; digit separators and unparseable
+  words remain excluded. A `#` inside a `${…}` parameter expansion is no
+  longer mistaken for a comment, even after a space. The hook resolves its targets from the checkout that contains
+  it, and a workflow naming a deleted `.github/uv.toml` is reported (from
+  parsed YAML, so a comment or script text cannot select the file).
+- `check-pins` now checks every repository file its rules cover on each run
+  (the config, `.github/uv.toml` and every workflow) instead of only the paths
+  pre-commit passes. A change to a shell-scanner helper used to run a hook
+  that checked nothing, and the hook no longer reads a path taken from its
+  arguments (SonarCloud's path-traversal flow). A quoted PEP 508 pin with
+  spaces around `==`
+  (`uvx "pre-commit == 4.7.0"`) is now reported. `env -S` splits on GNU's
+  `\_` separator, commands inside a `$( … )` argument are scanned for their
+  own pins, and backslash-newline joining now happens before comment
+  detection, so `#` inside a continued word stays part of the argument.
+  Only a version-like string (a leading digit) counts after `==`, so
+  `uvx "pre-commit ==="` is silent. A test asserts every
+  `hooks/scripts/shell_*.py` is in the hook's `files:` filter, so a new
+  scanner module cannot skip the hook, and nested command substitutions are
+  followed 100 levels deep.
+- `check-pins` no longer crashes on a quote-prefixed split option
+  (`env ""-Sx …`), and follows a `timeout` prefix whose expansion carries a
+  glued literal (`timeout $(true)5 uvx …`, `timeout $(true)-k 1 5 uvx …`,
+  `timeout -k $(true)1 5 uvx …`): the word is opaque, so numeric prefix words
+  are skipped and the first real command word is reported. A word made only of
+  expansions (`$(true)$X5`) can vanish, and an arithmetic expansion
+  (`$((1))`) is the duration.
+- `check-pins` no longer scans a here-document body that follows
+  `(( … ); cmd <<EOF`: an unclosed `((` with a `;` at its own level is nested
+  subshells, not arithmetic, so the `<<` opens a real heredoc. A `;` inside
+  `$( … )` is still legal arithmetic, and an unclosed `((` with no `;` (a
+  multi-line arithmetic command) still abandons the line.
+- `check-pins` reads `env`'s utility as a binary name: after `env`'s options
+  end (including after `--`), a shell-only word (`exec`, `builtin`, a keyword)
+  or an option-looking word is not a command, so `env -- exec uvx …`,
+  `env -S "--" 2>&1 exec uvx …`, `env -S "" exec uvx …` and
+  `env -S '-- -u HOME uvx …'` stay silent, while assignments, redirections,
+  `time`, `command`, `timeout` and `uvx` still report, including when a
+  redirection or a vanished word sits between env's options and the utility
+  (`env -S '' 2>/dev/null -- uvx …`, `env 2>/dev/null -S 'uvx …'`,
+  `env $X -- uvx …`). An assignment before `--` makes `--` the command name
+  env tries to exec (`env X=1 -- uvx …` stays silent).
+- `check-pins` sees wrappers whose name is quoted or partly quoted (`"env"
+  uvx …`, `e"nv" …`, `"timeout" 5 …`, `"exec" …`, `"command" …`,
+  `"time" …`): quoting suppresses syntax, not command lookup. `builtin` now
+  resolves only builtin names, so `builtin uvx …` and `"builtin" uvx …` stay
+  silent while `builtin command uvx …`, `builtin exec uvx …` and
+  `builtin builtin …` still report. The `time` keyword accepts `-p` and `--`
+  (also together, and including inside an `env -S` vector); a quoted flag is
+  the command word, not an option.
+- `check-pins` follows `nohup` and `timeout` inside an `env -S` argument
+  vector, including the shell-single-quoted operand that `env` still splits
+  (`env -S 'timeout 5 uvx …'`) and a nested split option
+  (`env -S "-S uvx …"`, `env -S "-S -S uvx …"`, `-S --` and
+  `--split-string=…`), including a split that expands to nothing (which used
+  to raise `IndexError`). `exec` and `builtin` stay binary names there, and
+  `env`'s own quoting still keeps one word.
+- `check-pins` now sees the pin behind the `timeout` forms real Bash
+  accepts: `-k 10`/`-k10`, `-s KILL`/`-sKILL`, `--kill-after=2`/`--kill-after
+  2`, `--signal=KILL`, `--foreground`, `--preserve-status`, `-v`, `-f`, `-p`,
+  `--`, a redirection before the duration, and a word that vanishes at run
+  time before it (`timeout $(true) 5`, `timeout $X 5`, `` timeout `true` 5 ``,
+  with quotes and escapes respected inside the substitution). A quoted empty
+  argument, an arithmetic expansion (`$((1+1))`, including the `$((true) )`
+  spelling that Bash reads as a command substitution) and a missing duration
+  stay silent, and a `;` after `timeout` no longer swallows the next command.
+  `_locate_token` also stops indexing from the end of the line for a synthetic
+  `env -S` token
+  ([plan](dev-docs/plans/2026-12-06-shell-scanner-split-and-gaps.md)).
 - The release pipeline's `setup-uv` pin moves from uv 0.12.24 to 0.13.9.
   0.12.24's embedded Python manifest stops at 3.13.16 while `BUILD_PYTHON`
   is 3.13.17, so the first rehearsal failed `check-hooks` and

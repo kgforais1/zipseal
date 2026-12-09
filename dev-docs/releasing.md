@@ -1,6 +1,6 @@
 # Releasing zipseal-gui
 
-Last reviewed: 2026-11-28
+Last reviewed: 2026-12-02
 
 The operator's runbook for the frozen GUI apps. The design and the phase order
 are in
@@ -417,9 +417,15 @@ The uv version lives once, in `.github/uv.toml`
 (`required-version = "==0.13.9"`). Every `astral-sh/setup-uv` step passes
 `version-file: .github/uv.toml`; `check-pins` rejects a step that omits it,
 names another file, or pins a range. Bump the one file in its own commit and
-record the previous value here. `BUILD_PYTHON` (3.13.17) is separate:
-`release.yml` and `packaging/build.py` must agree, and `check-hooks` enforces
-that pair.
+record the previous value here.
+
+The CI-only tools (`pip-audit`, `pre-commit`, `zizmor`) live in the `ci`
+dependency group in `pyproject.toml`, locked in `uv.lock` and run with
+`uv run --locked --group ci`. Bump them in that group and run `uv lock`; the
+`check-pins` hook rejects reintroducing inline `uvx` pins.
+
+`BUILD_PYTHON` (3.13.17) is separate: `release.yml` and `packaging/build.py`
+must agree, and `check-hooks` enforces that pair.
 
 ## Dispatch rehearsal
 

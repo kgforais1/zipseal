@@ -68,10 +68,11 @@ jobs:
           version-file: .github/uv.toml
       # The sync step itself runs no PEP 517 backend (--no-build) and does not
       # install zipseal (--no-install-project); the gates inspect source only.
-      # Note: the basedpyright/check-pins hooks re-run `uv run` — they re-sync
-      # and reinstall the wheel-only project and the build group, as in ci.yml.
-      - run: uv sync --locked --no-build --no-install-project
-      - run: uvx --no-build pre-commit==4.7.0 run --all-files --show-diff-on-failure
+      # --group ci installs the locked pre-commit executable. Note: the
+      # basedpyright/check-pins hooks re-run `uv run` — they re-sync and
+      # reinstall the wheel-only project and the build group, as in ci.yml.
+      - run: uv sync --locked --no-build --no-install-project --group ci
+      - run: uv run --locked --no-build --no-sync --group ci pre-commit run --all-files --show-diff-on-failure
       - name: Dispatch only on main
         if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
         run: |
@@ -163,9 +164,11 @@ jobs:
           version-file: .github/uv.toml
       # --group build: build-macos freezes the app with the build group
       # (PyInstaller, Pillow), so it must reach the audit too (latest-deps.yml
-      # syncs --group build for the same reason). The dev group stays out.
-      - run: uv export --locked --no-dev --group build --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
-      - run: uvx --no-build pip-audit==2.10.1 -r "$RUNNER_TEMP/req.txt"
+      # syncs --group build for the same reason). The dev group stays out, and
+      # --no-group ci keeps the audit scope to app + build.
+      - run: uv sync --locked --no-build --no-install-project --group ci
+      - run: uv export --locked --no-dev --group build --no-group ci --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
+      - run: uv run --locked --no-build --no-sync --group ci pip-audit -r "$RUNNER_TEMP/req.txt"
 
   build-macos:
     name: Build macOS app

@@ -4,7 +4,7 @@
 Usage (pre-commit passes matching staged files):
   uv run python hooks/scripts/check_pins.py FILE...
 
-Three rules (see dev-docs/plans/2026-10-15-sha-pin-ci-tooling.md, Task 3):
+Four rules (see dev-docs/plans/2026-10-15-sha-pin-ci-tooling.md, Task 3):
 
 1. Hook revs: in `.pre-commit-config.yaml`, every `repo:` except `local` and
    `meta` must pin a full 40-character lowercase hex SHA, and each pinned
@@ -21,6 +21,11 @@ Three rules (see dev-docs/plans/2026-10-15-sha-pin-ci-tooling.md, Task 3):
 3. Action refs: in every workflow, each `uses:` naming a remote action must
    pin a full 40-character lowercase hex SHA. Local (`./…`) and `docker://…`
    refs are skipped.
+4. CI tool pins: in every workflow, a `run:` step must not pin `pip-audit`,
+   `pre-commit` or `zizmor` through an inline `uvx … ==` or `uv tool run … ==`
+   version. Those tools belong in the `ci` dependency group and run through
+   `uv run --group ci`. `uvx --from "$wheel" …` smoke checks are local
+   artifacts, not registry pins, and are allowed.
 
 Exit 1 on any finding.
 """
@@ -40,6 +45,12 @@ EXACT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 EXACT_REQUIRED_VERSION = re.compile(r"==[0-9]+\.[0-9]+\.[0-9]+")
 COMMENT = re.compile(r"#[ \t]*\S")
 USES_SHA = re.compile(r"\A[^@\s]+@[0-9a-f]{40}\Z")
+CI_LOCKED_TOOLS = frozenset({"pip-audit", "pre-commit", "zizmor"})
+PKG_VERSION_PIN = re.compile(
+    r"\b(?P<tool>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*(?:===|==)\s*v?(?P<version>[0-9][^\s'\"]*)",
+    re.IGNORECASE,
+)
+
 
 SKIP_REPOS = {"local", "meta"}
 # GitHub resolves owner/repo case-insensitively, so a re-cased reference
@@ -54,6 +65,35 @@ def _read_text(path: Path) -> tuple[str | None, list[str]]:
         return path.read_bytes().decode("utf-8"), []
     except (OSError, UnicodeDecodeError) as exc:
         return None, [f"{path}: cannot read file: {exc}"]
+
+
+def _pep503_normalize(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+# The scanner lives beside this script; importing it keeps the hook runnable
+# as a plain script (its directory lands on sys.path) and lets the tests load
+# this file by path without package machinery.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from shell_scanner import (  # noqa: E402
+    _heredocs_opened_on_line,  # noqa: F401
+    _join_shell_continuations,  # noqa: F401
+    _physical_line_continues,  # noqa: F401
+    _unquoted_comment_start,  # noqa: F401
+    _uvx_invocation_segments,
+)
+
+
+def _inline_ci_tool_uvx_pins(run: str) -> list[str]:
+    tools: list[str] = []
+    seen: set[str] = set()
+    for segment in _uvx_invocation_segments(run):
+        for match in PKG_VERSION_PIN.finditer(segment):
+            normalized = _pep503_normalize(match.group("tool"))
+            if normalized in CI_LOCKED_TOOLS and normalized not in seen:
+                seen.add(normalized)
+                tools.append(normalized)
+    return tools
 
 
 def _parse(path: Path, text: str) -> tuple[object, list[str]]:
@@ -163,6 +203,13 @@ def check_workflow(path: Path) -> list[str]:
     if errors:
         return errors
     for node, where in _iter_steps(data):
+        run = node.get("run")
+        if isinstance(run, str):
+            for tool in _inline_ci_tool_uvx_pins(run):
+                findings.append(
+                    f"{path}: {where} pins {tool} inline with uvx or uv tool run; "
+                    "add it to the ci dependency group and use uv run --group ci"
+                )
         uses = node.get("uses")
         if not isinstance(uses, str):
             continue
@@ -201,8 +248,52 @@ def scan(path: Path) -> list[str]:
     return []
 
 
-def main(argv: list[str]) -> int:
-    findings = [f for name in argv for f in scan(Path(name))]
+def _repository_root() -> Path:
+    """Return the checkout that contains this hook script."""
+    return Path(__file__).resolve().parents[2]
+
+
+def _references_uv_config(path: Path) -> bool:
+    """True when a workflow names the shared uv config as its version file.
+
+    The check reads parsed YAML values, so a mention in a comment or in a
+    block-scalar script does not select the file.
+    """
+    text, errors = _read_text(path)
+    if errors or text is None:
+        return False
+    data, errors = _parse(path, text)
+    if errors or not isinstance(data, dict):
+        return False
+    for node, _where in _iter_steps(data):
+        with_block = node.get("with")
+        if not isinstance(with_block, dict):
+            continue
+        value = with_block.get("version-file")
+        if isinstance(value, str) and value.removeprefix("./") == CI_UV_CONFIG:
+            return True
+    return False
+
+
+def _repository_targets(root: Path) -> list[Path]:
+    """Return the repository files the pin rules apply to."""
+    workflows = sorted((root / ".github" / "workflows").glob("*.y*ml"))
+    targets = [root / ".pre-commit-config.yaml", *workflows]
+    uv_config = root / CI_UV_CONFIG
+    # A workflow that names the file must still be checked when it is missing.
+    if uv_config.exists() or any(_references_uv_config(path) for path in workflows):
+        targets.append(uv_config)
+    return [path for path in targets if path.exists() or path == uv_config]
+
+
+def main(argv: list[str], *, root: Path | None = None) -> int:
+    # The rules apply to fixed repository files, so every run checks all of
+    # them. Two consequences: a scanner change can never run a hook that
+    # checks nothing, and the hook never reads a path taken from its
+    # arguments (pre-commit's file list only decides whether the hook runs).
+    del argv
+    base = _repository_root() if root is None else root
+    findings = [f for path in _repository_targets(base) for f in scan(path)]
     for finding in findings:
         print(f"[pins] {finding}", file=sys.stderr)
     return 1 if findings else 0
