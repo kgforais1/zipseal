@@ -41,8 +41,9 @@ AES-256 parts: send part 2 alone and it still opens.
 ## Install
 
 zipseal runs on macOS and Linux. Windows is not supported yet: the app and the
-CLI both need a POSIX filesystem layer, so the CLI fails on Windows and there
-is no Windows app at all (see [`TODO.md`](https://github.com/kgforais1/zipseal/blob/main/TODO.md)).
+CLI both need a POSIX filesystem layer, so the CLI cannot create archives on
+Windows and there is no Windows app at all (see
+[`TODO.md`](https://github.com/kgforais1/zipseal/blob/main/TODO.md)).
 
 ### Download the app
 
