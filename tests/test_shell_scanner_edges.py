@@ -425,6 +425,10 @@ def test_unparseable_escaped_or_unbalanced_lines_are_silent(script: str) -> None
         'case x in x) "$(uvx pre-commit==4.7.0)";; esac',
         "case x in x) `uvx pre-commit==4.7.0`;; esac",
         'case x in (x) "$(uvx pre-commit==4.7.0)";; esac',
+        # A quoted pattern's `)` is glued to a word, not a stray token.
+        'case x in "x") "$(uvx pre-commit==4.7.0)";; esac',
+        "case x in 'x') \"$(uvx pre-commit==4.7.0)\";; esac",
+        'case "x" in "x") `uvx pre-commit==4.7.0`;; esac',
     ],
 )
 def test_case_arm_substitution_is_still_reported(script: str) -> None:
@@ -444,4 +448,74 @@ def test_case_arm_substitution_is_still_reported(script: str) -> None:
 )
 def test_quoted_escaped_dollar_paren_does_not_silence_the_line(script: str) -> None:
     # Inside quotes `\$(` is literal text; the rest of the line still runs.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # A glued `)` is only a case pattern inside `case … esac`.
+        'echo "x") "$(uvx pre-commit==4.7.0)"',
+        'echo x) "$(uvx pre-commit==4.7.0)"',
+        'echo "x") `uvx pre-commit==4.7.0`',
+    ],
+)
+def test_glued_closing_paren_outside_a_case_is_a_syntax_error(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        'case x in\n"x") "$(uvx pre-commit==4.7.0)" ;;\nesac',
+        'case x in\nx) "$(uvx pre-commit==4.7.0)" ;;\nesac',
+    ],
+)
+def test_case_context_carries_across_lines(script: str) -> None:
+    # A case statement may span lines; the pattern line has no `case` on it.
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+def test_quoted_case_text_does_not_create_a_case_context() -> None:
+    assert _guard._inline_ci_tool_uvx_pins('echo "case" x) "$(uvx pre-commit==4.7.0)"') == []
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # A nested case's `esac` closes only the inner statement.
+        'case z in\nx) case y in\n y) ;;\n esac\n ;;\nz) "$(uvx pre-commit==4.7.0)" ;;\nesac',
+        # `esac` as an arm word or assignment value is not the keyword.
+        'case z in\nx) echo esac ;;\nz) "$(uvx pre-commit==4.7.0)" ;;\nesac',
+        'case z in\nx) y=esac ;;\nz) "$(uvx pre-commit==4.7.0)" ;;\nesac',
+    ],
+)
+def test_case_depth_survives_nested_and_arm_word_esac(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # `case` after a conditional keyword is still a command.
+        'if case x in\nx) echo "$(uvx pre-commit==4.7.0)" ;;\nesac\nthen :; fi',
+        'while case x in\nx) echo "$(uvx pre-commit==4.7.0)" ;;\nesac\ndo :; done',
+        # A reserved word used as an argument is not a command boundary.
+        'case z in\nx) echo then esac ;;\nz) echo "$(uvx pre-commit==4.7.0)" ;;\nesac',
+    ],
+)
+def test_case_keywords_are_position_sensitive(script: str) -> None:
+    assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        # A substitution is one opaque word: the `esac` after it is an argument.
+        'case z in\nx) $(printf echo) esac ;;\nz) echo "$(uvx pre-commit==4.7.0)" ;;\nesac',
+        # A pattern may be `(esac)`; that `esac` is pattern text, not the keyword.
+        'case z in\n(esac) : ;;\nz) echo "$(uvx pre-commit==4.7.0)" ;;\nesac',
+    ],
+)
+def test_case_patterns_are_not_commands(script: str) -> None:
     assert _guard._inline_ci_tool_uvx_pins(script) == ["pre-commit"]

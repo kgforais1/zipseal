@@ -443,6 +443,21 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- `check-pins` scans the substitution in a case arm whose pattern is quoted
+  (`case x in "x") "$(uvx …)";; esac`). The quote delimiters are now part of
+  the token walk, and a glued `)` counts as a case-pattern terminator only
+  inside `case … esac`, so the pattern is not mistaken for a stray shell token
+  while `echo "x") …` (a syntax error) still stays silent. The case context
+  carries across physical lines, and a quoted `"case"` does not create it; the
+  nesting is a depth counted only at command positions, so a nested case's
+  `esac` or an arm word/assignment named `esac` does not close the outer
+  statement. Reserved words open a command only at a command position, so
+  `if case …` and `while case …` are recognised while `echo then esac` does
+  not move the depth. A command substitution is one opaque word, so the word
+  after it is an argument (`x) $(printf echo) esac ;;` keeps the case open),
+  and pattern text such as `(esac)` is not a command position; the line is
+  masked once per line, so a long case-heavy line stays linear.
+
 - The pin guard scans substitutions wherever they run: `$( … )` inside double
   quotes (`echo "$(uvx …)"`), backticks at a command position or inside an
   argument (`echo \`uvx …\``), and assignments (`x="$(uvx …)"`), while single

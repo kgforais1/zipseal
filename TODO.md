@@ -64,7 +64,14 @@ An item that needs more than a few lines of thought gets a plan in
   Bash rejects; `setsid`, `stdbuf` and `flock`
   before `uvx` are not followed;
   the arithmetic-command form `(( '$(uvx …)' ))`, which Bash runs, is not
-  scanned (the `$(( … ))` form is); `env X=1 -S 'uvx …'`,
+  scanned (the `$(( … ))` form is), and a case pattern written with a space
+  before its `)` (`case x in "x" ) "$(uvx …)";; esac`) hides the arm's
+  substitution because the `)` looks like a stray token. The case nesting is
+  tracked as a depth, and `case`/`esac` count only at a command position, so an
+  arm word or assignment named `esac` and a nested case's `esac` do not clear
+  the outer context. A bare `case` that is not a real case statement (missing
+  `in`/`esac`, `case` as an argument, a reserved word as a pattern) still makes
+  an unparseable line report conservatively; `env X=1 -S 'uvx …'`,
   `env -S 'X=1 -- uvx …'`, `timeout -k $X 5 uvx …`
   and `env -S "--split-string=-- uvx …"` (macOS rejects the nested form)
   are conservative over-reports. Very long single lines are quadratic (a
