@@ -32,6 +32,12 @@ An item that needs more than a few lines of thought gets a plan in
   PR #26 is the draft build half; see
   [the plan](dev-docs/plans/2026-11-21-windows-core-port.md) and
   [the investigation](dev-docs/investigations/2026-11-21-windows-core-portability.md).
+- Make the CLI exit with a clear "Windows is not supported yet" message
+  instead of raising `AttributeError` from the POSIX-only filesystem layer
+  when a Windows user tries to create an archive. The README now states the
+  limit; a startup guard would be kinder. Do it with
+  [the port](dev-docs/plans/2026-11-21-windows-core-port.md), or sooner if a
+  Windows user reports the traceback.
 - Ship Linux arm64 and Windows arm64 GUI executables once someone asks —
   deferred as non-goals in the
   [executables plan](dev-docs/plans/2026-11-02-gui-executables.md), where the
