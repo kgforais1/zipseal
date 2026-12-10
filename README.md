@@ -8,7 +8,7 @@
 ![AES-256](https://img.shields.io/badge/encryption-AES--256-2E7D32)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/kgforais1/zipseal/blob/main/LICENSE)
 
-Last reviewed: 2026-12-09
+Last reviewed: 2026-12-10
 
 `zipseal` writes files and folders into AES-256 encrypted zips. It can split
 the output into parts that each stay under a size cap, such as an email
@@ -40,9 +40,10 @@ AES-256 parts: send part 2 alone and it still opens.
 
 ## Install
 
-zipseal runs on macOS and Linux. Windows is not supported yet: the app and the
-CLI both need a POSIX filesystem layer, so the CLI cannot create archives on
-Windows and there is no Windows app at all (see
+zipseal runs on macOS and Linux. There is no Windows app download: Windows is
+not supported yet, because the filesystem layer is POSIX-only. The CLI cannot
+create archives on Windows, and a source install gives you a window that opens
+but cannot create them either (see
 [`TODO.md`](https://github.com/kgforais1/zipseal/blob/main/TODO.md)).
 
 ### Download the app
