@@ -132,7 +132,7 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 - CI, `release.yml` and `latest-deps.yml` retry the Linux 7-Zip/bsdtar
   `apt-get update && apt-get install` up to three times, and fail with an
-  `::error::` annotation when `7zz` or `bsdtar` is still missing afterwards.
+  `::error::` annotation when `7z` or `bsdtar` is still missing afterwards.
   A partial apt refresh on `ubuntu-26.04` (2026-12-10) left
   `libarchive-tools` unresolvable and failed one test job before pytest;
   without the check the bsdtar tests would have skipped silently.

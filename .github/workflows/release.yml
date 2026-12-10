@@ -142,6 +142,8 @@ jobs:
           # A partial apt refresh (seen on ubuntu-26.04 on 2026-12-10) left
           # libarchive-tools unresolvable. Retry the whole update and install,
           # then fail loudly: without bsdtar the archive tests skip silently.
+          # Ubuntu's 7zip package ships 7z (not 7zz), so that is what we check;
+          # the 7zz interop tests are macOS-only for now (TODO.md).
           for attempt in 1 2 3; do
             if sudo apt-get update -o Acquire::Retries=3 &&
                sudo apt-get install -y -o Acquire::Retries=3 7zip libarchive-tools; then
@@ -151,7 +153,7 @@ jobs:
               sleep "$((attempt * 5))"
             fi
           done
-          for tool in 7zz bsdtar; do
+          for tool in 7z bsdtar; do
             command -v "$tool" >/dev/null ||
               { echo "::error::$tool is missing after the apt retries"; exit 1; }
           done
