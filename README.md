@@ -8,7 +8,7 @@
 ![AES-256](https://img.shields.io/badge/encryption-AES--256-2E7D32)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/kgforais1/zipseal/blob/main/LICENSE)
 
-Last reviewed: 2026-11-28
+Last reviewed: 2026-12-09
 
 `zipseal` writes files and folders into AES-256 encrypted zips. It can split
 the output into parts that each stay under a size cap, such as an email
@@ -40,6 +40,10 @@ AES-256 parts: send part 2 alone and it still opens.
 
 ## Install
 
+zipseal runs on macOS and Linux. Windows is not supported yet: the app and the
+CLI both need a POSIX filesystem layer, so the CLI fails on Windows and there
+is no Windows app at all (see [`TODO.md`](https://github.com/kgforais1/zipseal/blob/main/TODO.md)).
+
 ### Download the app
 
 The window is a frozen app and needs neither Python nor `uv`. Download the
@@ -65,7 +69,7 @@ if a download will not start.
 ### Install the CLI
 
 The CLI is published on PyPI and remains source-installable. It needs Python
-3.11 or later and [`uv`](https://docs.astral.sh/uv/).
+3.11 or later and [`uv`](https://docs.astral.sh/uv/), on macOS or Linux.
 
 Run it without installing:
 
