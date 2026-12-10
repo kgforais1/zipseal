@@ -1,6 +1,6 @@
 # App troubleshooting
 
-Last reviewed: 2026-11-28
+Last reviewed: 2026-12-10
 
 This page covers the frozen zipseal window: the downloaded `.dmg`, AppImage or
 `.tar.gz`. It does the same job as the `zipseal` command, so archive problems
@@ -17,7 +17,7 @@ The frozen window does not show a version. The download filename and the
 |---|---|---|
 | macOS | `zipseal-gui-<version>-macos-arm64.dmg` | macOS 11 or later, Apple silicon; signed and notarized |
 | Linux (v0.3.0 or later) | `zipseal-gui-<version>-linux-x86_64.AppImage` or `.tar.gz` | x86_64; glibc 2.35 or later |
-| Windows | Not yet available | The core filesystem port is still in progress |
+| Windows | Not yet available | The core filesystem port has not landed yet |
 
 The Linux artifacts are published starting with v0.3.0. The
 [CLI](../README.md#install-the-cli) is published on PyPI and remains
