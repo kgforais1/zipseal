@@ -122,11 +122,17 @@ Every OS primitive in the four modules, plus the byte I/O and the primitives
       New `tests/test_fs.py`.
 - [ ] **3. `collect.py` through the backend.** Roots and chains become opaque;
       the collector keeps arcname, exclusion, collision and pruning logic.
-      Existing tests pass except `test_roots_closed`, which must check the
-      backend's own `fstat` after close instead of `os.fstat` on an fd.
+      Existing tests pass except the sites that build synthetic entries:
+      `test_roots_closed` checks handles through the backend, and
+      `pipeline.py:43`, `tests/test_plan.py:21` and
+      `tests/test_hide_names.py:88` pass `root=None` instead of `0`/`-1`.
+      Synthetic entries carry no root and an empty chain.
 - [ ] **4. Remaining modules through the backend.** `sources.py`, `verify.py`,
       `write.py`, `zipcheck.py`, `output.py` and `pipeline.py`. `zipcheck`
       takes a `read_at` callable (or the backend plus handle) instead of an fd.
+      `publish` maps `rename(replace=False)` for the backup move
+      (`output.py:144`) and `rename(replace=True)` for the rollback restore
+      (`output.py:218`); swapping them breaks publish or rollback.
       Existing suites pass unchanged.
 - [ ] **5. Docs.** `SPEC.md` §6.5/§6.7 note the per-platform implementation;
       `AGENTS.md` layout adds `fs.py`; `CHANGELOG.dev.md` entry.
@@ -137,9 +143,10 @@ Every OS primitive in the four modules, plus the byte I/O and the primitives
 class Backend(Protocol):
     # names and handles
     def open_root(self, path: Path) -> Handle: ...
-    def open_dir_at(self, parent: Handle, name: str) -> Handle: ...
-    def open_leaf_at(self, parent: Handle, name: str) -> Handle: ...
+    def open_dir_at(self, parent: Handle, name: str, *, follow: bool) -> Handle: ...
+    def open_leaf_at(self, parent: Handle, name: str, *, follow: bool) -> Handle: ...
     def open_for_verify(self, path: Path) -> Handle: ...
+    def create_exclusive(self, path: Path, mode: int) -> Handle: ...
     def stat_at(self, parent: Handle, name: str, *, follow: bool) -> Stat: ...
     def stat_path(self, path: Path, *, follow: bool = True) -> Stat: ...
     def fstat(self, handle: Handle) -> Stat: ...
@@ -162,9 +169,21 @@ class Backend(Protocol):
 
 `Stat` carries `identity: StatId` (opaque, hashable), `kind` in
 `file`/`dir`/`link`/`other`, `is_reparse: bool`, `mode`, `size` and `mtime`.
-`Walk` yields `(relparts, dirnames, filenames, handle)`. On POSIX `Handle`
-wraps an fd and `StatId` is `(st_dev, st_ino)`; on Windows they are a
-`CreateFileW` handle and (volume serial, file index).
+On POSIX `Handle` wraps an fd and `StatId` is `(st_dev, st_ino)`; on Windows
+they are a `CreateFileW` handle and (volume serial, file index).
+
+`Walk` is an `os.walk`-style generator yielding
+`(relparts, dirnames, filenames, handle)`. `dirnames` is the live list the
+backend reads back after the body, so the collector prunes in place;
+`handle` is valid only for the current iteration and the generator closes
+it on advance, prune or error. Callers never close walk handles.
+`Collection` keeps a `Backend` and closes each root exactly once through it.
+
+`StatId` must be comparable and hashable, and `stat_path`, `stat_at` and
+`fstat` return the same representation per backend: `_OutputFilter`
+compares the output folder's `stat_path` identity with the walked folder's
+`fstat`. `listdir` is path-based and used only for the output tree; input
+traversal never re-looks-up a path.
 
 ### Test plan
 
@@ -188,9 +207,9 @@ wraps an fd and `StatId` is `(st_dev, st_ino)`; on Windows they are a
 - Does the spike need `NtCreateFile`, or is `CreateFileW` plus full paths
   enough for a fail-closed design (re-open every component and compare
   identity)?
-- Should `walk` yield handles or `(relparts, dirnames, filenames)` plus a
-  `dir_handle` passed back in for stat? The collector needs the latter to
-  prune.
+- Can the Windows backend honour the live-dirnames, one-handle-per-iteration
+  contract without buffering a whole directory or keeping a directory handle
+  open past the next iteration?
 - Any remaining primitive the inventory misses (`os.utime`, directory fsync,
   `st_nlink`)?
 
