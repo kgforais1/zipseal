@@ -165,7 +165,13 @@ def write_archive(
             if not options.no_verify:
                 inner = (r.inner_size, r.inner_tail) if options.hide_names else None
                 verify_part(
-                    r.path, password, r.records, inner=inner, progress=progress, number=number
+                    r.path,
+                    password,
+                    r.records,
+                    inner=inner,
+                    progress=progress,
+                    number=number,
+                    backend=collection.backend,
                 )
             if progress is not None:
                 progress.part_verified(number, size)

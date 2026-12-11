@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from helpers import PASSWORD, archive, args_for, collect_for, extract, leftovers, make_tree
 
+import zipseal.fs as fs
 import zipseal.output as output_mod
 import zipseal.pipeline as pipeline
 from zipseal.errors import VerifyError, WriteError
@@ -72,10 +73,10 @@ def test_a_temp_file_that_cannot_be_deleted_is_a_warning_not_the_error(
     path, fd = out.new_temp(1)
     os.close(fd)
 
-    def refuse(_path: object) -> None:
+    def refuse(self, _path: object, *a: object, **kw: object) -> None:
         raise PermissionError(1, "Operation not permitted")
 
-    monkeypatch.setattr(output_mod.os, "unlink", refuse)
+    monkeypatch.setattr(fs.PosixBackend, "unlink", refuse)
     out.cleanup()
     assert f"could not delete temporary files. Delete them before the next run:\n  {path}" in (
         err.getvalue()
@@ -86,14 +87,14 @@ def test_a_published_part_that_cannot_be_removed_is_not_called_no_archive(
     src: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     out = tmp_path / "out"
-    real_unlink = output_mod.os.unlink
+    real_unlink = fs.PosixBackend.unlink
 
-    def keep_temp_and_final(path, *a, **kw):  # type: ignore[no-untyped-def]
+    def keep_temp_and_final(self, path, *a, **kw):  # type: ignore[no-untyped-def]
         if str(path).endswith((".temp", "b.zip")):
             raise PermissionError(1, "Operation not permitted")
-        return real_unlink(path, *a, **kw)
+        return real_unlink(self, path, *a, **kw)
 
-    monkeypatch.setattr(output_mod.os, "unlink", keep_temp_and_final)
+    monkeypatch.setattr(fs.PosixBackend, "unlink", keep_temp_and_final)
     err = io.StringIO()
     options = args_for([src], out / "b.zip")
     with collect_for(options) as c, pytest.raises(WriteError) as info:
@@ -156,16 +157,16 @@ def test_force_failure_restores_originals(
     originals = {p.name: p.read_bytes() for p in out.iterdir()}
     assert len(originals) >= 3
 
-    real_link = os.link
+    real_link = fs.PosixBackend.link
     calls = {"n": 0}
 
-    def fail_second(a, b, *rest, **kw):  # type: ignore[no-untyped-def]
+    def fail_second(self, a, b, *rest, **kw):  # type: ignore[no-untyped-def]
         calls["n"] += 1
         if calls["n"] == 2:
             raise OSError(28, "No space left on device")
-        return real_link(a, b, *rest, **kw)
+        return real_link(self, a, b, *rest, **kw)
 
-    monkeypatch.setattr(output_mod.os, "link", fail_second)
+    monkeypatch.setattr(fs.PosixBackend, "link", fail_second)
     with pytest.raises(WriteError, match="no archive was written"):
         archive([src], out / "b.zip", "--max-size", "400KB", "--force")
     monkeypatch.undo()
@@ -179,17 +180,17 @@ def test_backup_deletion_failure_after_commit_keeps_outputs(
     archive([src], out / "b.zip", "--max-size", "400KB")
     old = {p.name: p.read_bytes() for p in out.iterdir()}
 
-    real_unlink = os.unlink
+    real_unlink = fs.PosixBackend.unlink
     calls = {"n": 0}
 
-    def fail_second_backup(path, *a, **kw):  # type: ignore[no-untyped-def]
+    def fail_second_backup(self, path, *a, **kw):  # type: ignore[no-untyped-def]
         if "zipseal-backup" in str(path):
             calls["n"] += 1
             if calls["n"] == 2:
                 raise PermissionError(13, "Permission denied")
-        return real_unlink(path, *a, **kw)
+        return real_unlink(self, path, *a, **kw)
 
-    monkeypatch.setattr(output_mod.os, "unlink", fail_second_backup)
+    monkeypatch.setattr(fs.PosixBackend, "unlink", fail_second_backup)
     options = args_for([src], out / "b.zip", "--max-size", "400KB", "--force")
     err = io.StringIO()
     with collect_for(options) as c:

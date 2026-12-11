@@ -89,6 +89,7 @@ def verify_part(
     *,
     progress: Progress | None = None,
     number: int = 0,
+    backend: Backend | None = None,
 ) -> None:
     """Decrypt every entry (checking each HMAC), compare SHA-256 values, check structure.
 
@@ -98,7 +99,7 @@ def verify_part(
     hashed, and a front end may raise from it to cancel the run.
     """
     label = path.name
-    backend = get_backend()
+    backend = backend or get_backend()
     try:
         fd = backend.open_for_verify(path)
     except OSError as exc:

@@ -22,6 +22,7 @@ from stream_zip import NO_COMPRESSION_32, NO_COMPRESSION_64, ZIP_32, ZIP_64, str
 from zipseal import plan
 from zipseal.collect import DOS_MIN, Collection, FileEntry
 from zipseal.errors import WriteError
+from zipseal.fs import Handle
 from zipseal.output import create_exclusive
 from zipseal.passwords import Password
 from zipseal.plan import PartBudget
@@ -207,7 +208,7 @@ def write_part(
     path: Path,
     extras: list[Extra] | None = None,
     progress: Progress | None = None,
-    fd: int | None = None,
+    fd: Handle | None = None,
 ) -> PartResult:
     """Write entries from the front of `queue` to a new file at `path` until one does
     not fit `budget`. Admitted entries are removed from the queue. `extras` are

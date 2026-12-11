@@ -116,7 +116,7 @@ class Output:
 
     # ── while writing ─────────────────────────────────────────────────────────
 
-    def new_temp(self, number: int) -> tuple[Path, int]:
+    def new_temp(self, number: int) -> tuple[Path, Handle]:
         """Create the next `.temp` file and return its path and open descriptor.
 
         The path is registered for cleanup only after this run has created it, so a
