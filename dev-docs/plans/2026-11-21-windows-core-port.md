@@ -101,9 +101,10 @@ consumes `relparts` from `walk` instead of splitting `dirpath`.
 
 - [ ] **1. Spike probe.** `tests/test_windows_spike.py`, marked
       `windows_spike`, registered in `pyproject.toml` and deselected by
-      default like `slow`/`gui`; it skips off Windows. Windows-only imports
-      (`msvcrt`, `ctypes.wintypes`) live inside the test functions, so
-      collection works everywhere. It uses `ctypes` and `msvcrt` to answer:
+      default like `slow`/`gui`; it skips off Windows. Windows-only names
+      (`msvcrt`, `ctypes.wintypes`) live under a module-level
+      `sys.platform == "win32"` guard, so collection works everywhere.
+      It uses `ctypes` and `msvcrt` to answer:
       - `CreateFileW` on a directory with `FILE_FLAG_BACKUP_SEMANTICS`, and
         whether a child can be opened relative to that handle with
         `NtCreateFile` + `OBJECT_ATTRIBUTES.RootDirectory`;
@@ -222,11 +223,12 @@ Run 48710735863 on `windows-2025`, 2026-12-11:
   backend does not need full-path reopens: descriptor-relative traversal is
   available on Windows.
 - **Identity is the handle's, not `st_dev`'s.** `GetFileInformationByHandle`
-  gives (volume serial, 64-bit file index). The index equals
-  `os.stat().st_ino`, but `os.stat().st_dev` is `0x984cdb17_4cdaeece` while the
-  serial is `0x4cdaeece`: `st_dev` embeds the serial in its low 32 bits and is
-  not equal to it. The backend must compare its own identities and never
-  compare a handle identity against `st_dev`.
+  gives (volume serial, 64-bit file index). On this runner the index equals
+  `os.stat().st_ino`, but `os.stat().st_dev` was `0x984cdb17_4cdaeece` while
+  the serial is `0x4cdaeece`: `st_dev` embedded the serial in its low 32 bits
+  and was not equal to it. CPython does not promise that mapping, so the
+  backend must compare its own identities and never a handle identity against
+  `st_dev`.
 - **Reparse points are distinguishable.** A directory symlink has
   `FILE_ATTRIBUTE_REPARSE_POINT` (`0x410` with the directory bit) and tag
   `0xA000000C`; a junction has the same attribute and tag `0xA0000003`.
@@ -240,9 +242,12 @@ Run 48710735863 on `windows-2025`, 2026-12-11:
   (`OSError(22, 'The parameter is incorrect', winerror=87)`), so the backend's
   `set_blocking` is a no-op there.
 - **Collision errors already match.** `O_EXCL` and `os.link` raise
-  `FileExistsError`, and `MoveFileEx` without `REPLACE_EXISTING` raises
+  `FileExistsError`, and `MoveFileEx` without `REPLACE_EXISTING` raised
   `FileExistsError` with `winerror=183` on its own. No translation is needed
   for these two paths.
+- **Unanswered:** FAT/exFAT and antivirus-locked files were not exercised on
+  the runner's NTFS. Slice 4's Windows tests must cover `os.link` and
+  `MoveFileEx` behaviour there; the plan's existing risk note stands.
 
 ### Test plan
 

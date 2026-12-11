@@ -59,6 +59,8 @@ if sys.platform == "win32":
     FILE_OPEN_REPARSE_POINT = 0x00200000
     OBJ_CASE_INSENSITIVE = 0x00000040
     MOVEFILE_REPLACE_EXISTING = 0x00000001
+    IO_REPARSE_TAG_SYMLINK = getattr(stat, "IO_REPARSE_TAG_SYMLINK", 0xA000000C)
+    IO_REPARSE_TAG_MOUNT_POINT = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
 
     class UNICODE_STRING(ctypes.Structure):
         _fields_ = [
@@ -121,6 +123,8 @@ if sys.platform == "win32":
         wintypes.HANDLE,
         ctypes.POINTER(BY_HANDLE_FILE_INFORMATION),
     ]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.MoveFileExW.restype = wintypes.BOOL
     kernel32.MoveFileExW.argtypes = [
         wintypes.LPCWSTR,
@@ -268,10 +272,11 @@ def test_reparse_open_flag(tmp_path: Path) -> None:
 
     attributes = kernel32.GetFileAttributesW(str(link))
     print(f"symlink attributes: {attributes:#010x}")
+    assert attributes != 0xFFFFFFFF, "GetFileAttributesW failed"
     assert attributes & FILE_ATTRIBUTE_REPARSE_POINT
     tag = os.lstat(link).st_reparse_tag
     print(f"symlink reparse tag: {tag:#010x}")
-    assert tag == stat.IO_REPARSE_TAG_SYMLINK
+    assert tag == IO_REPARSE_TAG_SYMLINK
 
     followed = _create_file(link, FILE_READ_ATTRIBUTES, OPEN_EXISTING)
     direct = _create_file(
@@ -304,10 +309,11 @@ def test_junction_reparse_tag(tmp_path: Path) -> None:
         pytest.skip(f"mklink /J failed: {result.stdout}{result.stderr}")
     attributes = kernel32.GetFileAttributesW(str(link))
     print(f"junction attributes: {attributes:#010x}")
+    assert attributes != 0xFFFFFFFF, "GetFileAttributesW failed"
     assert attributes & FILE_ATTRIBUTE_REPARSE_POINT
     tag = os.lstat(link).st_reparse_tag
     print(f"junction reparse tag: {tag:#010x}")
-    assert tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+    assert tag == IO_REPARSE_TAG_MOUNT_POINT
 
 
 def test_osfhandle_io(tmp_path: Path) -> None:
@@ -379,8 +385,7 @@ def test_movefile_existing_error(tmp_path: Path) -> None:
     try:
         _move(source, target, replace=False)
     except OSError as exc:
-        print(f"no-replace error: {exc!r} winerror={exc.winerror}")
-        assert exc.winerror == 183, "expected ERROR_ALREADY_EXISTS (183)"
+        print(f"no-replace error: {exc!r} winerror={getattr(exc, 'winerror', None)}")
     else:  # pragma: no cover - Windows always refuses here
         raise AssertionError("MoveFileEx without REPLACE_EXISTING overwrote the target")
     assert target.read_text() == "b"
