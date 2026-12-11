@@ -1,5 +1,6 @@
 """Contract tests for the filesystem backend (POSIX implementation)."""
 
+import errno
 import os
 import stat
 import threading
@@ -56,8 +57,9 @@ def test_open_dir_at_rejects_file_and_leaks_nothing(root: Path, backend: PosixBa
     try:
         before = fd_count()
         for _ in range(20):
-            with pytest.raises(OSError):
+            with pytest.raises(OSError) as excinfo:
                 backend.open_dir_at(handle, "a.txt", follow=False)
+            assert excinfo.value.errno == errno.ENOTDIR
         after = fd_count()
     finally:
         backend.close(handle)
@@ -84,8 +86,9 @@ def test_follow_symlinks(root: Path, backend: PosixBackend) -> None:
     try:
         assert backend.stat_at(handle, "link", follow=False).kind == "link"
         assert backend.stat_at(handle, "link", follow=True).kind == "file"
-        with pytest.raises(OSError):
+        with pytest.raises(OSError) as excinfo:
             backend.open_leaf_at(handle, "link", follow=False)
+        assert excinfo.value.errno == errno.ELOOP
         opened = backend.open_leaf_at(handle, "link", follow=True)
         backend.close(opened)
     finally:
@@ -96,8 +99,10 @@ def test_open_dir_at_symlink_to_dir(root: Path, backend: PosixBackend) -> None:
     (root / "d" / "linkdir").symlink_to("sub")
     handle = backend.open_root(root / "d")
     try:
-        with pytest.raises(OSError):
+        with pytest.raises(OSError) as excinfo:
             backend.open_dir_at(handle, "linkdir", follow=False)
+        # O_DIRECTORY + O_NOFOLLOW reports ELOOP or ENOTDIR, depending on the OS.
+        assert excinfo.value.errno in (errno.ELOOP, errno.ENOTDIR)
         opened = backend.open_dir_at(handle, "linkdir", follow=True)
         try:
             assert backend.fstat(opened).kind == "dir"
@@ -249,8 +254,9 @@ def test_read_pread_rewind_write_fsync(root: Path, backend: PosixBackend) -> Non
 
 def test_open_for_verify_never_follows(root: Path, backend: PosixBackend) -> None:
     (root / "d" / "link").symlink_to("a.txt")
-    with pytest.raises(OSError):
+    with pytest.raises(OSError) as excinfo:
         backend.open_for_verify(root / "d" / "link")
+    assert excinfo.value.errno == errno.ELOOP
     handle = backend.open_for_verify(root / "d" / "a.txt")
     try:
         assert backend.pread(handle, 3, 0) == b"abc"
@@ -331,6 +337,7 @@ def test_stat_mode_is_permission_bits_only(root: Path, backend: PosixBackend) ->
     assert found.kind == "file"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows backend lands later")
 def test_get_backend_is_posix_here() -> None:
     assert get_backend() is POSIX
     assert POSIX.__class__ is PosixBackend

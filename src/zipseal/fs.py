@@ -11,8 +11,10 @@ Contracts:
   `stat_path`, `stat_at` and `fstat` return the same representation.
 - `walk` is an `os.walk`-style generator: `Walk.dirnames` is the live list the
   backend reads back after the body, so callers prune in place. `Walk.handle`
-  is valid only for the current iteration; the generator closes it on advance,
-  prune, error or abandonment.
+  is valid while the walk is inside or below that directory. It is closed when
+  the walk leaves the directory, finishes, prunes, errors or is abandoned;
+  ancestor handles stay open while the walk descends (as `os.fwalk` keeps
+  them on its stack).
 - Collisions raise the stdlib subclasses the call sites branch on:
   `FileExistsError` from `link` and `create_exclusive`,
   `FileNotFoundError` from a missing path. Other failures raise `OSError`.
@@ -41,6 +43,7 @@ class Stat:
 
     identity: StatId
     kind: Kind
+    # Always False on POSIX: a POSIX symlink is `kind == "link"`.
     is_reparse: bool
     mode: int
     size: int
@@ -49,7 +52,10 @@ class Stat:
 
 @dataclass
 class Walk:
-    """One directory during a walk. `dirnames` is live; see the module docstring."""
+    """One directory during a walk; `dirnames` is live and `handle` is scoped.
+
+    See the module docstring for the handle lifetime.
+    """
 
     relparts: tuple[str, ...]
     dirnames: list[str]
