@@ -311,10 +311,11 @@ delegates that file to `7zz -v`.
 
 ### 6.5 Safe writes
 
-These guarantees are implemented in `src/zipseal/fs.py`, an internal
-backend with opaque handles and identities. The POSIX implementation ships
-today; a Windows implementation is later work, and the Windows app remains
-deferred.
+The OS primitives behind these guarantees live in `src/zipseal/fs.py`, an
+internal backend with opaque handles and identities. The bullets below name
+the POSIX mechanisms that ship today; the backend applies the equivalent
+operations per platform. A Windows implementation is later work, and the
+Windows app remains deferred.
 
 - Each part is written under a temporary name, such as
   `NAME-volume01.zip.temp`. No part is renamed until every part has been

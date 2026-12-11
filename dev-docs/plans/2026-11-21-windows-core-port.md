@@ -141,8 +141,8 @@ consumes `relparts` from `walk` instead of splitting `dirpath`.
       (`output.py:144`) and `rename(replace=True)` for the rollback restore
       (`output.py:218`); swapping them breaks publish or rollback.
       Existing suites pass unchanged.
-- [ ] **5. Docs.** `SPEC.md` §6.5/§6.7 note the per-platform implementation;
-      `AGENTS.md` layout adds `fs.py`; `CHANGELOG.dev.md` entry.
+- [x] **5. Docs.** `SPEC.md` §6.5 notes the backend; `AGENTS.md` layout adds
+      `fs.py`; `CHANGELOG.dev.md` entry.
 
 ### Interface sketch
 
