@@ -206,12 +206,12 @@ raises bare `OSError` would silently change `publish`, `_rollback` and
 `os.open` unchanged, and on Windows it is the Decision-4 ACL obligation —
 apply a restrictive ACL or refuse; never create a full-access file.
 `rename(replace=True)` is `os.replace` on POSIX and `MoveFileEx` with
-`REPLACE_EXISTING` on Windows. `rename(replace=False)` maps to `os.rename`
-on POSIX: atomic, but it replaces, and no portable POSIX primitive enforces
-no-replace; the only caller (`output.py:144`) uses a fresh token name.
-`renameat2(RENAME_NOREPLACE)` / `renamex_np(RENAME_EXCL)` tighten it where
-available. On Windows, `MoveFileEx` without `REPLACE_EXISTING` fails on an
-existing destination, which is the strict behaviour the contract asks for.
+`REPLACE_EXISTING` on Windows. `rename(replace=False)` declares that the caller expects the destination not
+to exist. Windows enforces it: `MoveFileEx` without `REPLACE_EXISTING` fails
+on an existing destination. POSIX maps it to `os.rename`, which is atomic
+but replaces; no portable POSIX primitive enforces the negative, so
+enforcement is Windows-only. The only caller (`output.py:144`) passes a
+fresh token name, so this is an assertion, not a safety boundary.
 
 ### Test plan
 
@@ -223,8 +223,8 @@ existing destination, which is the strict behaviour the contract asks for.
   `sources.open_source`, exclusive create, close-on-error, walk order and
   `relparts` including abandonment, `read`/`pread`/`rewind`, `write` +
   `fsync`, `set_blocking`, `lexists`, `link`/`unlink`, and
-  `rename(replace=True/False)` where `replace=False` onto an existing
-  destination fails and `replace=True` overwrites.
+  `rename(replace=True/False)`; `replace=False` onto an existing destination
+  replaces on POSIX and fails on Windows, and the test asserts both.
 - Contract tests: a component swapped between stat and open (TOCTOU) is
   refused; a symlink at the leaf is refused; exclusive create races lose
   cleanly; a failing operation closes every handle it opened.
