@@ -91,9 +91,11 @@ Every OS primitive in the four modules, plus the byte I/O and the primitives
 | `pipeline.py:163` | `os.stat(path).st_size` | `stat_path` |
 | `passwords.py:91` | `os.fstat(file.fileno())` | stays on the Python file object |
 
-`FileEntry.root` becomes a `Handle` and `FileEntry.chain` a tuple of opaque
-`StatId`s, so shared code never names `st_dev`/`st_ino`. `_walk_dir` consumes
-`relparts` from `walk` instead of splitting `dirpath`.
+`FileEntry.root` becomes `Handle | None` (synthetic entries use `None`) and
+`FileEntry.chain` a tuple of opaque `StatId`s, so shared code never names
+`st_dev`/`st_ino`. `sources.open_source` uses `entry.root` directly;
+`Collection.roots` exists only to own and close the handles. `_walk_dir`
+consumes `relparts` from `walk` instead of splitting `dirpath`.
 
 ### Chunks (each a commit, each reviewed)
 
@@ -109,6 +111,8 @@ Every OS primitive in the four modules, plus the byte I/O and the primitives
         `FILE_ATTRIBUTE_REPARSE_POINT`/`st_reparse_tag` values;
       - `msvcrt.open_osfhandle` over a Win32 handle, then `os.read`,
         `os.lseek`, `os.write`, `os.fsync` and a `pread` emulation;
+      - `os.set_blocking` on such an fd, or the error that makes the backend
+        treat blocking as a no-op on Windows;
       - `os.open(..., O_EXCL)`, `os.link` and `MoveFileEx` with and without
         `REPLACE_EXISTING`, including failures on FAT/exFAT and AV-locked
         files.
@@ -145,6 +149,7 @@ class Backend(Protocol):
     def open_root(self, path: Path) -> Handle: ...
     def open_dir_at(self, parent: Handle, name: str, *, follow: bool) -> Handle: ...
     def open_leaf_at(self, parent: Handle, name: str, *, follow: bool) -> Handle: ...
+    # always opens without following a symlink or reparse point
     def open_for_verify(self, path: Path) -> Handle: ...
     def create_exclusive(self, path: Path, mode: int) -> Handle: ...
     def stat_at(self, parent: Handle, name: str, *, follow: bool) -> Stat: ...
@@ -185,11 +190,26 @@ compares the output folder's `stat_path` identity with the walked folder's
 `fstat`. `listdir` is path-based and used only for the output tree; input
 traversal never re-looks-up a path.
 
+Exception contract: the backend raises the stdlib subclasses the call sites
+already branch on. `link` and `create_exclusive` raise `FileExistsError`,
+and cleanup paths rely on `FileNotFoundError`; a Windows backend that
+raises bare `OSError` would silently change `publish`, `_rollback` and
+`cleanup`. Everything else raises `OSError` as today.
+
+`create_exclusive(path, mode)` keeps the mode argument: POSIX passes it to
+`os.open` unchanged, and on Windows it is the Decision-4 ACL obligation —
+apply a restrictive ACL or refuse; never create a full-access file.
+`rename(replace=True)` is `os.replace` on POSIX and `MoveFileEx` with
+`REPLACE_EXISTING` on Windows. `rename(replace=False)` has no POSIX
+primitive: use `os.link` + `os.unlink` (or `renameat2(RENAME_NOREPLACE)` /
+`renamex_np(RENAME_EXCL)` where available) and fail when the destination
+exists.
+
 ### Test plan
 
 - The full fast suite passes after chunks 3 and 4; that is the
-  no-behaviour-change gate. It is not a parity gate: the existing tests never
-  touch `fs.py`.
+  no-behaviour-change gate. It is not a parity gate: no existing test imports
+  or targets `fs.py` directly.
 - `tests/test_fs.py` covers identity, follow/no-follow stat, rejecting a
   directory open as a file, exclusive create, close-on-error, walk order and
   `relparts`, `read`/`pread`/`rewind`, and `rename(replace=)`.
