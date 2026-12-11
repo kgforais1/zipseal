@@ -1,6 +1,6 @@
 # zipseal — plan and design specification
 
-Status: implemented; v0.3.0 released 2026-11-24 (macOS and Linux); the CLI
+Status: implemented; v0.3.1 released 2026-12-10 (macOS and Linux); the CLI
 is published on PyPI. The Windows app remains deferred. Drafted 2026-10-07.
 Last reviewed: 2026-11-28
 
