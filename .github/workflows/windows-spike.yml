@@ -1,0 +1,35 @@
+# Windows handle/identity/reparse probe for Slice 1 of the Windows backend
+# plan (dev-docs/plans/2026-11-21-windows-core-port.md). It is a diagnostic,
+# not a gate: the default test run deselects the `windows_spike` marker, and
+# this job exists to answer the native questions before any backend code is
+# written. Findings are recorded in the plan.
+#
+# `push` runs it on the branch that changes the probe; `workflow_dispatch`
+# only works once this file is on the default branch.
+
+name: Windows spike
+
+on:
+  push:
+    paths:
+      - tests/test_windows_spike.py
+      - .github/workflows/windows-spike.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Handles, identity and reparse probe
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version-file: .github/uv.toml
+      - run: uv sync --locked
+      - run: uv run pytest -m windows_spike -v -s

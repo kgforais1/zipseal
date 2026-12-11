@@ -1,7 +1,7 @@
 # Plan: Windows filesystem backend
 
 Date: 2026-11-21 (slice 1 planned 2026-12-11)
-Status: draft
+Status: in-progress
 Linked: `TODO.md` "Port the core's filesystem layer to Windows…";
 [investigation](../investigations/2026-11-21-windows-core-portability.md);
 PR #26 (draft build half)
@@ -289,3 +289,8 @@ interference; ACL semantics.
 
 - 2026-11-21: Draft from the investigation and the Greptile P1; no
   implementation started.
+- 2026-12-11: Slice 1 reviewed to PASS by Muse Spark 1.3 Contributor and
+  SubQ Savant 1.4 Free over six rounds. The interface gained byte I/O,
+  `set_blocking`, `close`, `lexists`, `rename(replace=)`, the exception
+  contract, opaque roots and `Stat` kinds; the test plan gained contract
+  tests. Chunk 1 (probe and workflow) started.
