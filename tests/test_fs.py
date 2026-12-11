@@ -2,6 +2,7 @@
 
 import os
 import stat
+import threading
 from pathlib import Path
 
 import pytest
@@ -52,14 +53,15 @@ def test_open_root_and_identity(root: Path, backend: PosixBackend) -> None:
 
 def test_open_dir_at_rejects_file_and_leaks_nothing(root: Path, backend: PosixBackend) -> None:
     handle = backend.open_root(root / "d")
-    before = fd_count()
     try:
+        before = fd_count()
         for _ in range(20):
             with pytest.raises(OSError):
                 backend.open_dir_at(handle, "a.txt", follow=False)
+        after = fd_count()
     finally:
         backend.close(handle)
-    assert fd_count() <= before
+    assert after == before
 
 
 def test_open_leaf_at_leaves_the_type_decision_to_the_caller(
@@ -86,6 +88,21 @@ def test_follow_symlinks(root: Path, backend: PosixBackend) -> None:
             backend.open_leaf_at(handle, "link", follow=False)
         opened = backend.open_leaf_at(handle, "link", follow=True)
         backend.close(opened)
+    finally:
+        backend.close(handle)
+
+
+def test_open_dir_at_symlink_to_dir(root: Path, backend: PosixBackend) -> None:
+    (root / "d" / "linkdir").symlink_to("sub")
+    handle = backend.open_root(root / "d")
+    try:
+        with pytest.raises(OSError):
+            backend.open_dir_at(handle, "linkdir", follow=False)
+        opened = backend.open_dir_at(handle, "linkdir", follow=True)
+        try:
+            assert backend.fstat(opened).kind == "dir"
+        finally:
+            backend.close(opened)
     finally:
         backend.close(handle)
 
@@ -123,6 +140,50 @@ def test_walk_abandonment_closes_the_current_handle(root: Path, backend: PosixBa
         backend.close(handle)
 
 
+def test_walk_full_iteration_leaks_no_handles(root: Path, backend: PosixBackend) -> None:
+    handle = backend.open_root(root)
+    try:
+        before = fd_count()
+        assert [entry.relparts for entry in backend.walk(handle, "d", follow=False)]
+        after = fd_count()
+    finally:
+        backend.close(handle)
+    assert after == before
+
+
+def test_walk_break_closes_the_handle(root: Path, backend: PosixBackend) -> None:
+    handle = backend.open_root(root)
+    try:
+        walker = backend.walk(handle, "d", follow=False)
+        current: int | None = None
+        for entry in walker:
+            current = entry.handle
+            break
+        assert current is not None
+        close = getattr(walker, "close", None)
+        assert close is not None
+        close()
+        with pytest.raises(OSError):
+            backend.fstat(current)
+    finally:
+        backend.close(handle)
+
+
+def test_walk_exception_in_body_closes_the_handle(root: Path, backend: PosixBackend) -> None:
+    handle = backend.open_root(root)
+    try:
+        current: int | None = None
+        with pytest.raises(RuntimeError):
+            for entry in backend.walk(handle, "d", follow=False):
+                current = entry.handle
+                raise RuntimeError("stop")
+        assert current is not None
+        with pytest.raises(OSError):
+            backend.fstat(current)
+    finally:
+        backend.close(handle)
+
+
 def test_create_exclusive(root: Path, backend: PosixBackend) -> None:
     path = root / "out.temp"
     handle = backend.create_exclusive(path, 0o600)
@@ -130,6 +191,35 @@ def test_create_exclusive(root: Path, backend: PosixBackend) -> None:
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     with pytest.raises(FileExistsError):
         backend.create_exclusive(path, 0o600)
+
+    victim = root / "target"
+    victim.write_text("x")
+    link = root / "victim-link"
+    link.symlink_to(victim)
+    with pytest.raises(FileExistsError):
+        backend.create_exclusive(link, 0o600)
+
+
+def test_create_exclusive_race_is_won_once(root: Path, backend: PosixBackend) -> None:
+    path = root / "race"
+    outcomes: list[str] = []
+    lock = threading.Lock()
+
+    def attempt() -> None:
+        try:
+            backend.close(backend.create_exclusive(path, 0o600))
+            outcome = "created"
+        except FileExistsError:
+            outcome = "exists"
+        with lock:
+            outcomes.append(outcome)
+
+    threads = [threading.Thread(target=attempt) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert outcomes.count("created") == 1
 
 
 def test_read_pread_rewind_write_fsync(root: Path, backend: PosixBackend) -> None:
@@ -176,13 +266,26 @@ def test_lexists_sees_a_dangling_link(root: Path, backend: PosixBackend) -> None
 
 
 def test_rename_replace(root: Path, backend: PosixBackend) -> None:
+    moved = root / "moved"
+    absent = root / "absent"
+    moved.write_text("moved")
+    backend.rename(moved, absent, replace=False)
+    assert absent.read_text() == "moved"
+    assert not moved.exists()
+
     first = root / "one"
     second = root / "two"
     first.write_text("one")
     second.write_text("two")
-    backend.rename(first, second, replace=False)
-    assert second.read_text() == "one"
-    assert not first.exists()
+    if os.name == "nt":
+        with pytest.raises(FileExistsError):
+            backend.rename(first, second, replace=False)
+        assert second.read_text() == "two"
+        assert first.exists()
+    else:
+        backend.rename(first, second, replace=False)
+        assert second.read_text() == "one"
+        assert not first.exists()
 
     third = root / "three"
     fourth = root / "four"
