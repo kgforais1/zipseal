@@ -140,7 +140,8 @@ consumes `relparts` from `walk` instead of splitting `dirpath`.
       `publish` maps `rename(replace=False)` for the backup move
       (`output.py:144`) and `rename(replace=True)` for the rollback restore
       (`output.py:218`); swapping them breaks publish or rollback.
-      Existing suites pass unchanged.
+      Existing suites pass; the monkeypatch sites moved to the backend
+      signatures.
 - [x] **5. Docs.** `SPEC.md` §6.5 notes the backend; `AGENTS.md` layout adds
       `fs.py`; `CHANGELOG.dev.md` entry.
 
@@ -287,8 +288,8 @@ Slice 1: 4–6 focused days, including the spike and the contract tests.
 
 ## Phases
 
-- [ ] Design/native spike; record findings here.
-- [ ] Backend interface + opaque root handles; POSIX backend unchanged.
+- [x] Design/native spike; record findings here.
+- [x] Backend interface + opaque root handles; POSIX backend unchanged.
 - [ ] Windows collection/walking; reparse defaults; identity checks.
 - [ ] Windows source opening and race tests.
 - [ ] Windows output create/verify/reopen; ACL decision; publication.
@@ -330,3 +331,6 @@ interference; ACL semantics.
   `set_blocking`, `close`, `lexists`, `rename(replace=)`, the exception
   contract, opaque roots and `Stat` kinds; the test plan gained contract
   tests. Chunk 1 (probe and workflow) started.
+- 2026-12-11: Slice 1 chunks 1–5 complete. A fresh full-branch review by
+  NVIDIA Step 5 (high thinking) returned READY; its text and test findings
+  were fixed. Ready for a pull request.

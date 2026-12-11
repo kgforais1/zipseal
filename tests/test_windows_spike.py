@@ -386,6 +386,8 @@ def test_movefile_existing_error(tmp_path: Path) -> None:
         _move(source, target, replace=False)
     except OSError as exc:
         print(f"no-replace error: {exc!r} winerror={getattr(exc, 'winerror', None)}")
+        assert isinstance(exc, FileExistsError)
+        assert getattr(exc, "winerror", None) == 183
     else:  # pragma: no cover - Windows always refuses here
         raise AssertionError("MoveFileEx without REPLACE_EXISTING overwrote the target")
     assert target.read_text() == "b"

@@ -12,7 +12,7 @@ Contracts:
 - `walk` is an `os.walk`-style generator: `Walk.dirnames` is the live list the
   backend reads back after the body, so callers prune in place. `Walk.handle`
   is valid while the walk is inside or below that directory. It is closed when
-  the walk leaves the directory, finishes, prunes, errors or is abandoned;
+  the walk leaves the directory, finishes, errors or is abandoned;
   ancestor handles stay open while the walk descends (as `os.fwalk` keeps
   them on its stack).
 - Collisions raise the stdlib subclasses the call sites branch on:

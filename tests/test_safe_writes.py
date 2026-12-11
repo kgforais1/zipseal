@@ -27,8 +27,6 @@ def test_failure_mid_part_leaves_nothing(
     src: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A read error in the fourth file (second part) removes every `.temp` file."""
-    import zipseal.fs as fs
-
     real_read = fs.PosixBackend.read
     calls = {"n": 0}
 

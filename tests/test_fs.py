@@ -284,6 +284,17 @@ def test_open_for_verify_never_follows(root: Path, backend: PosixBackend) -> Non
         backend.close(handle)
 
 
+def test_missing_path_raises_file_not_found(root: Path, backend: PosixBackend) -> None:
+    handle = backend.open_root(root / "d")
+    try:
+        with pytest.raises(FileNotFoundError):
+            backend.stat_at(handle, "missing", follow=False)
+    finally:
+        backend.close(handle)
+    with pytest.raises(FileNotFoundError):
+        backend.rename(root / "missing", root / "target", replace=False)
+
+
 def test_lexists_sees_a_dangling_link(root: Path, backend: PosixBackend) -> None:
     dangling = root / "dangling"
     dangling.symlink_to("missing")
