@@ -213,6 +213,37 @@ but replaces; no portable POSIX primitive enforces the negative, so
 enforcement is Windows-only. The only caller (`output.py:144`) passes a
 fresh token name, so this is an assertion, not a safety boundary.
 
+### Spike findings
+
+Run 48710735863 on `windows-2025`, 2026-12-11:
+
+- **Relative opens work.** `NtCreateFile` with `OBJECT_ATTRIBUTES.RootDirectory`
+  returned `STATUS_SUCCESS` for a child of a held directory handle, so the
+  backend does not need full-path reopens: descriptor-relative traversal is
+  available on Windows.
+- **Identity is the handle's, not `st_dev`'s.** `GetFileInformationByHandle`
+  gives (volume serial, 64-bit file index). The index equals
+  `os.stat().st_ino`, but `os.stat().st_dev` is `0x984cdb17_4cdaeece` while the
+  serial is `0x4cdaeece`: `st_dev` embeds the serial in its low 32 bits and is
+  not equal to it. The backend must compare its own identities and never
+  compare a handle identity against `st_dev`.
+- **Reparse points are distinguishable.** A directory symlink has
+  `FILE_ATTRIBUTE_REPARSE_POINT` (`0x410` with the directory bit) and tag
+  `0xA000000C`; a junction has the same attribute and tag `0xA0000003`.
+  Opening with `FILE_FLAG_OPEN_REPARSE_POINT` returns the link's identity,
+  which differs from the followed target's.
+- **CRT fds work.** `msvcrt.open_osfhandle` handles accept `os.read`,
+  `os.lseek`, `os.write` (bytes and `memoryview`) and `os.fsync`, and a
+  `pread` emulation via `lseek` + `read`. `O_BINARY` is required: the CRT
+  defaults to text mode.
+- **`os.set_blocking` is unsupported** on a Windows file fd
+  (`OSError(22, 'The parameter is incorrect', winerror=87)`), so the backend's
+  `set_blocking` is a no-op there.
+- **Collision errors already match.** `O_EXCL` and `os.link` raise
+  `FileExistsError`, and `MoveFileEx` without `REPLACE_EXISTING` raises
+  `FileExistsError` with `winerror=183` on its own. No translation is needed
+  for these two paths.
+
 ### Test plan
 
 - The full fast suite passes after chunks 3 and 4; that is the

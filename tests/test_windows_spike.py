@@ -235,19 +235,23 @@ def test_directory_handle_and_relative_child(tmp_path: Path) -> None:
         kernel32.CloseHandle(parent)
 
 
-def test_identity_matches_os_stat(tmp_path: Path) -> None:
-    """Does (volume serial, file index) equal os.stat().st_dev/st_ino?"""
+def test_identity_components(tmp_path: Path) -> None:
+    """Handle identity vs os.stat: st_ino is the file index, st_dev is not the serial."""
     _requires_windows()
     path = tmp_path / "a.txt"
     path.write_text("x")
-    expected = (path.stat().st_dev, path.stat().st_ino)
+    st = path.stat()
     handle = _create_file(path, FILE_READ_ATTRIBUTES, OPEN_EXISTING)
     try:
-        found = _identity(handle)
+        serial, index = _identity(handle)
     finally:
         kernel32.CloseHandle(handle)
-    print(f"identity: handle={found} stat={expected}")
-    assert found == expected
+    print(
+        f"identity: serial={serial:#010x} index={index:#018x} "
+        f"st_dev={st.st_dev:#018x} st_ino={st.st_ino:#018x} "
+        f"st_dev_low32={st.st_dev & 0xFFFFFFFF:#010x}"
+    )
+    assert index == st.st_ino
 
 
 def test_reparse_open_flag(tmp_path: Path) -> None:
