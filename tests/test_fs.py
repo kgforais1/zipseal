@@ -115,10 +115,13 @@ def test_open_dir_at_symlink_to_dir(root: Path, backend: PosixBackend) -> None:
 def test_walk_relparts_and_pruning(root: Path, backend: PosixBackend) -> None:
     handle = backend.open_root(root)
     try:
-        unpruned = ["/".join(entry.relparts) for entry in backend.walk(handle, "d", follow=False)]
+        walked = list(backend.walk(handle, "d", follow=False))
     finally:
         backend.close(handle)
-    assert unpruned == ["d", "d/sub"]
+    assert sorted("/".join(entry.relparts) for entry in walked) == ["d", "d/sub"]
+    by_path = {"/".join(entry.relparts): entry for entry in walked}
+    assert by_path["d"].filenames == ["a.txt"]
+    assert by_path["d/sub"].filenames == ["b.txt"]
 
     handle = backend.open_root(root)
     pruned: list[str] = []
@@ -129,6 +132,21 @@ def test_walk_relparts_and_pruning(root: Path, backend: PosixBackend) -> None:
     finally:
         backend.close(handle)
     assert pruned == ["d"]
+
+
+def test_walk_ancestors_stay_open_while_descending(root: Path, backend: PosixBackend) -> None:
+    handle = backend.open_root(root)
+    handles: list[int] = []
+    try:
+        for entry in backend.walk(handle, "d", follow=False):
+            handles.append(entry.handle)
+            if entry.relparts == ("d", "sub"):
+                assert backend.fstat(handles[0]).kind == "dir"
+    finally:
+        backend.close(handle)
+    for held in handles:
+        with pytest.raises(OSError):
+            backend.fstat(held)
 
 
 def test_walk_abandonment_closes_the_current_handle(root: Path, backend: PosixBackend) -> None:
@@ -224,7 +242,9 @@ def test_create_exclusive_race_is_won_once(root: Path, backend: PosixBackend) ->
         thread.start()
     for thread in threads:
         thread.join()
+    assert len(outcomes) == 8
     assert outcomes.count("created") == 1
+    assert outcomes.count("exists") == 7
 
 
 def test_read_pread_rewind_write_fsync(root: Path, backend: PosixBackend) -> None:
