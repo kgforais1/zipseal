@@ -322,11 +322,17 @@ def test_osfhandle_io(tmp_path: Path) -> None:
     path = tmp_path / "a.txt"
     binary = getattr(os, "O_BINARY", 0)
     handle = _create_file(path, GENERIC_WRITE, CREATE_NEW)
-    fd = msvcrt.open_osfhandle(handle, os.O_WRONLY | binary)
-    os.write(fd, b"hello")
-    os.write(fd, memoryview(b"!"))
-    os.fsync(fd)
-    os.close(fd)
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_WRONLY | binary)
+    except BaseException:
+        kernel32.CloseHandle(handle)
+        raise
+    try:
+        os.write(fd, b"hello")
+        os.write(fd, memoryview(b"!"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
     assert path.read_bytes() == b"hello!"
 
     handle = _create_file(path, GENERIC_READ, OPEN_EXISTING)

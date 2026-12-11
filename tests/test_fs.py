@@ -90,7 +90,10 @@ def test_follow_symlinks(root: Path, backend: PosixBackend) -> None:
             backend.open_leaf_at(handle, "link", follow=False)
         assert excinfo.value.errno == errno.ELOOP
         opened = backend.open_leaf_at(handle, "link", follow=True)
-        backend.close(opened)
+        try:
+            assert backend.fstat(opened).kind == "file"
+        finally:
+            backend.close(opened)
     finally:
         backend.close(handle)
 
@@ -195,11 +198,17 @@ def test_walk_break_closes_the_handle(root: Path, backend: PosixBackend) -> None
 def test_walk_exception_in_body_closes_the_handle(root: Path, backend: PosixBackend) -> None:
     handle = backend.open_root(root)
     try:
+        walker = backend.walk(handle, "d", follow=False)
         current: int | None = None
-        with pytest.raises(RuntimeError):
-            for entry in backend.walk(handle, "d", follow=False):
-                current = entry.handle
-                raise RuntimeError("stop")
+        try:
+            with pytest.raises(RuntimeError):
+                for entry in walker:
+                    current = entry.handle
+                    raise RuntimeError("stop")
+        finally:
+            close = getattr(walker, "close", None)
+            assert close is not None
+            close()
         assert current is not None
         with pytest.raises(OSError):
             backend.fstat(current)

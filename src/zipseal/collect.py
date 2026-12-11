@@ -190,38 +190,44 @@ class _Walker:
         chains: dict[tuple[str, ...], tuple[StatId, ...]] = {(top,): (top_st.identity,)}
         dir_stats: dict[tuple[str, ...], Stat] = {(top,): top_st}
         has_children: set[tuple[str, ...]] = set()
-        for entry in self.collection.backend.walk(root, top, follow=self.follow):
-            relparts = entry.relparts
-            chain = chains[relparts]
-            here = self.collection.backend.fstat(entry.handle).identity
-            keep_dirs: list[str] = []
-            for name in sorted(entry.dirnames + entry.filenames):
-                parts = (*relparts, name)
-                arcpath = "/".join(parts)
-                display = arcpath
-                if self.output.skip(here, name):
-                    continue
-                if _excluded(name, arcpath, self.excludes):
-                    continue
-                try:
-                    st = self.collection.backend.stat_at(entry.handle, name, follow=self.follow)
-                except OSError as exc:
-                    self._warn(f"{display}: skipping ({exc.strerror})")
-                    continue
-                kind = self._classify(st, display)
-                if kind is None:
-                    continue
-                child_chain = (*chain, st.identity)
-                has_children.add(relparts)
-                if kind == "dir":
-                    if st.identity in chain:
-                        raise InputError(f"{display}: symlink cycle back to a parent folder")
-                    chains[parts] = child_chain
-                    dir_stats[parts] = st
-                    keep_dirs.append(name)
-                else:
-                    self._add(root, parts, st, child_chain)
-            entry.dirnames[:] = [d for d in entry.dirnames if d in keep_dirs]
+        walker = self.collection.backend.walk(root, top, follow=self.follow)
+        try:
+            for entry in walker:
+                relparts = entry.relparts
+                chain = chains[relparts]
+                here = self.collection.backend.fstat(entry.handle).identity
+                keep_dirs: list[str] = []
+                for name in sorted(entry.dirnames + entry.filenames):
+                    parts = (*relparts, name)
+                    arcpath = "/".join(parts)
+                    display = arcpath
+                    if self.output.skip(here, name):
+                        continue
+                    if _excluded(name, arcpath, self.excludes):
+                        continue
+                    try:
+                        st = self.collection.backend.stat_at(entry.handle, name, follow=self.follow)
+                    except OSError as exc:
+                        self._warn(f"{display}: skipping ({exc.strerror})")
+                        continue
+                    kind = self._classify(st, display)
+                    if kind is None:
+                        continue
+                    child_chain = (*chain, st.identity)
+                    has_children.add(relparts)
+                    if kind == "dir":
+                        if st.identity in chain:
+                            raise InputError(f"{display}: symlink cycle back to a parent folder")
+                        chains[parts] = child_chain
+                        dir_stats[parts] = st
+                        keep_dirs.append(name)
+                    else:
+                        self._add(root, parts, st, child_chain)
+                entry.dirnames[:] = [d for d in entry.dirnames if d in keep_dirs]
+        finally:
+            close = getattr(walker, "close", None)
+            if close is not None:
+                close()
         # Store folders with nothing collected under them as directory entries.
         for parts, chain in chains.items():
             if parts not in has_children:

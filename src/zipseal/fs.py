@@ -11,10 +11,11 @@ Contracts:
   `stat_path`, `stat_at` and `fstat` return the same representation.
 - `walk` is an `os.walk`-style generator: `Walk.dirnames` is the live list the
   backend reads back after the body, so callers prune in place. `Walk.handle`
-  is valid while the walk is inside or below that directory. It is closed when
-  the walk leaves the directory, finishes, errors or is abandoned;
-  ancestor handles stay open while the walk descends (as `os.fwalk` keeps
-  them on its stack).
+  is valid while the walk is inside or below that directory, and ancestor
+  handles stay open while the walk descends (as `os.fwalk` keeps them on its
+  stack). It closes when the walk leaves the directory or finishes, or when
+  the iterator is closed after an error or an early exit; callers that stop
+  early must close the iterator (`collect` does so in a `finally`).
 - Collisions raise the stdlib subclasses the call sites branch on:
   `FileExistsError` from `link` and `create_exclusive`,
   `FileNotFoundError` from a missing path. Other failures raise `OSError`.

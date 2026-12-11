@@ -1,6 +1,6 @@
 # Plan: Windows filesystem backend
 
-Date: 2026-11-21 (slice 1 planned 2026-12-11)
+Date: 2026-11-21
 Status: in-progress
 Linked: `TODO.md` "Port the core's filesystem layer to Windows…";
 [investigation](../investigations/2026-11-21-windows-core-portability.md);
@@ -184,12 +184,12 @@ they are a `CreateFileW` handle and (volume serial, file index).
 
 `Walk` is an `os.walk`-style generator yielding
 `(relparts, dirnames, filenames, handle)`. `dirnames` is the live list the
-backend reads back after the body, so the collector prunes in place;
-`handle` is valid only for the current iteration and the generator closes
-it on advance, prune, error or abandonment (`break`, exception, `close`),
-in a `finally` that also runs on `GeneratorExit`. Callers never close walk
-handles; a contract test abandons the iterator and checks every handle is
-closed.
+backend reads back after the body, so the collector prunes in place.
+`handle` is valid while the walk is inside or below that directory, and
+ancestor handles stay open while the walk descends. The generator closes
+them when it leaves the directory or finishes, or when the iterator is
+closed after an error or an early exit; `collect` closes it in a `finally`,
+and a contract test checks that the handles are closed afterwards.
 `Collection` keeps a `Backend` and closes each root exactly once through it.
 
 `StatId` must be comparable and hashable, and `stat_path`, `stat_at` and
