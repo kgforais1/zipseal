@@ -24,7 +24,10 @@ def _changed(entry: FileEntry, what: str) -> WriteError:
 def open_source(collection: Collection, entry: FileEntry) -> int:
     """Return a read-only descriptor for a regular-file entry, after identity checks."""
     nofollow = 0 if collection.follow_symlinks else os.O_NOFOLLOW
-    fd = collection.roots[entry.root]
+    root = entry.root
+    if root is None:
+        raise WriteError(f"{entry.arcname}: synthetic entries cannot be read")
+    fd = root
     owned: list[int] = []
     try:
         last = len(entry.relparts) - 1

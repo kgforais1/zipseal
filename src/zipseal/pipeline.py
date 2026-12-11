@@ -40,7 +40,7 @@ class _Manifest:
         self.width = len(str(max(len(entries), 1)))
         size = len(self.render([0] * len(entries), 0))
         now = min(max(datetime.now().replace(microsecond=0), DOS_MIN), DOS_MAX)
-        self.entry = FileEntry(-1, (), MANIFEST_NAME, size, now, 0o644, False, ())
+        self.entry = FileEntry(None, (), MANIFEST_NAME, size, now, 0o644, False, ())
 
     def render(self, part_of: list[int], parts: int) -> bytes:
         w = self.width

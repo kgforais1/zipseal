@@ -124,7 +124,7 @@ consumes `relparts` from `walk` instead of splitting `dirpath`.
       works once the file is on `main`). Findings are recorded here; the
       workflow stays as a manual diagnostic and the probe stays as a skipped
       test.
-- [ ] **2. `src/zipseal/fs.py`.** `Handle`, `Stat`, `StatId`, `Walk`, the
+- [x] **2. `src/zipseal/fs.py`.** `Handle`, `Stat`, `StatId`, `Walk`, the
       `Backend` protocol and the POSIX implementation, selected by a factory.
       New `tests/test_fs.py`.
 - [ ] **3. `collect.py` through the backend.** Roots and chains become opaque;
