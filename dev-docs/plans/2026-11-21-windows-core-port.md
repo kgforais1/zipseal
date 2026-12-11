@@ -75,7 +75,7 @@ Every OS primitive in the four modules, plus the byte I/O and the primitives
 | `collect.py:202` | `os.fstat(dirfd)` | `fstat(handle)` |
 | `collect.py:48` | `os.close(fd)` | `close(handle)` |
 | `collect.py:98` | `os.stat(out.parent)` | `stat_path(path)` |
-| `sources.py:26,33,37,41` | `O_NOFOLLOW`/`O_DIRECTORY`, `os.open(dir_fd)`, `os.fstat` | `open_dir_at`, `stat_at`, `fstat` |
+| `sources.py:26,33,37,41` | `O_NOFOLLOW`/`O_DIRECTORY`, `os.open(dir_fd)`, `os.fstat` | `open_dir_at`, `fstat` |
 | `sources.py:35,46` | non-blocking leaf open + `os.set_blocking` | `open_leaf_at`, `set_blocking` |
 | `sources.py:70,84` | `os.read`, `os.close` | `read`, `close` |
 | `verify.py:102,123` | `os.open(O_RDONLY + O_NOFOLLOW)`, `os.close` | `open_for_verify`, `close` |
@@ -159,7 +159,7 @@ class Backend(Protocol):
     # I/O on handles
     def read(self, handle: Handle, size: int) -> bytes: ...
     def pread(self, handle: Handle, size: int, offset: int) -> bytes: ...
-    def write(self, handle: Handle, data: bytes) -> int: ...
+    def write(self, handle: Handle, data: bytes | memoryview) -> int: ...
     def rewind(self, handle: Handle) -> None: ...
     def fsync(self, handle: Handle) -> None: ...
     def set_blocking(self, handle: Handle, blocking: bool) -> None: ...
@@ -181,7 +181,10 @@ they are a `CreateFileW` handle and (volume serial, file index).
 `(relparts, dirnames, filenames, handle)`. `dirnames` is the live list the
 backend reads back after the body, so the collector prunes in place;
 `handle` is valid only for the current iteration and the generator closes
-it on advance, prune or error. Callers never close walk handles.
+it on advance, prune, error or abandonment (`break`, exception, `close`),
+in a `finally` that also runs on `GeneratorExit`. Callers never close walk
+handles; a contract test abandons the iterator and checks every handle is
+closed.
 `Collection` keeps a `Backend` and closes each root exactly once through it.
 
 `StatId` must be comparable and hashable, and `stat_path`, `stat_at` and
@@ -200,10 +203,12 @@ raises bare `OSError` would silently change `publish`, `_rollback` and
 `os.open` unchanged, and on Windows it is the Decision-4 ACL obligation —
 apply a restrictive ACL or refuse; never create a full-access file.
 `rename(replace=True)` is `os.replace` on POSIX and `MoveFileEx` with
-`REPLACE_EXISTING` on Windows. `rename(replace=False)` has no POSIX
-primitive: use `os.link` + `os.unlink` (or `renameat2(RENAME_NOREPLACE)` /
-`renamex_np(RENAME_EXCL)` where available) and fail when the destination
-exists.
+`REPLACE_EXISTING` on Windows. `rename(replace=False)` maps to `os.rename`
+on POSIX: atomic, but it replaces, and no portable POSIX primitive enforces
+no-replace; the only caller (`output.py:144`) uses a fresh token name.
+`renameat2(RENAME_NOREPLACE)` / `renamex_np(RENAME_EXCL)` tighten it where
+available. On Windows, `MoveFileEx` without `REPLACE_EXISTING` fails on an
+existing destination, which is the strict behaviour the contract asks for.
 
 ### Test plan
 
