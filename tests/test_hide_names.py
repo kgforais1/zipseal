@@ -85,7 +85,7 @@ def _entry(path: Path, arcname: str):  # type: ignore[no-untyped-def]
 
     from zipseal.collect import FileEntry
 
-    return FileEntry(0, (), arcname, path.stat().st_size, datetime(2026, 1, 1), 0o644, False, ())
+    return FileEntry(None, (), arcname, path.stat().st_size, datetime(2026, 1, 1), 0o644, False, ())
 
 
 def test_empty_inner_zip(tmp_path: Path) -> None:

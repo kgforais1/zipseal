@@ -18,7 +18,7 @@ from zipseal.write import compressor_factory
 
 
 def entry(name: str, size: int, is_dir: bool = False) -> FileEntry:
-    return FileEntry(0, (name,), name, size, datetime(2026, 1, 1), 0o644, is_dir, ((0, 0),))
+    return FileEntry(None, (name,), name, size, datetime(2026, 1, 1), 0o644, is_dir, ((0, 0),))
 
 
 def build(e: FileEntry, data: bytes, zip64: bool, level: int = 6) -> bytes:

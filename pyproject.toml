@@ -65,11 +65,12 @@ source-exclude = [".DS_Store", "**/.DS_Store"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
-addopts = "-m 'not slow and not gui'"
+addopts = "-m 'not slow and not gui and not windows_spike'"
 markers = [
     "slow: long-running tests (Zip64, huge entry counts). Run with -m slow.",
     "sevenzip: needs the 7zz binary; skipped when it is missing.",
     "gui: needs a real Tk display. Run with -m gui.",
+    "windows_spike: needs a windows-2025 runner; run by the windows-spike workflow.",
 ]
 
 [tool.basedpyright]
