@@ -99,7 +99,7 @@ consumes `relparts` from `walk` instead of splitting `dirpath`.
 
 ### Chunks (each a commit, each reviewed)
 
-- [ ] **1. Spike probe.** `tests/test_windows_spike.py`, marked
+- [x] **1. Spike probe.** `tests/test_windows_spike.py`, marked
       `windows_spike`, registered in `pyproject.toml` and deselected by
       default like `slow`/`gui`; it skips off Windows. Windows-only names
       (`msvcrt`, `ctypes.wintypes`) live under a module-level
