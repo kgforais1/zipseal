@@ -134,7 +134,7 @@ consumes `relparts` from `walk` instead of splitting `dirpath`.
       `pipeline.py:43`, `tests/test_plan.py:21` and
       `tests/test_hide_names.py:88` pass `root=None` instead of `0`/`-1`.
       Synthetic entries carry no root and an empty chain.
-- [ ] **4. Remaining modules through the backend.** `sources.py`, `verify.py`,
+- [x] **4. Remaining modules through the backend.** `sources.py`, `verify.py`,
       `write.py`, `zipcheck.py`, `output.py` and `pipeline.py`. `zipcheck`
       takes a `read_at` callable (or the backend plus handle) instead of an fd.
       `publish` maps `rename(replace=False)` for the backup move
