@@ -100,8 +100,10 @@ consumes `relparts` from `walk` instead of splitting `dirpath`.
 ### Chunks (each a commit, each reviewed)
 
 - [ ] **1. Spike probe.** `tests/test_windows_spike.py`, marked
-      `windows_spike` and skipped off Windows, using `ctypes` and `msvcrt` to
-      answer:
+      `windows_spike`, registered in `pyproject.toml` and deselected by
+      default like `slow`/`gui`; it skips off Windows. Windows-only imports
+      (`msvcrt`, `ctypes.wintypes`) live inside the test functions, so
+      collection works everywhere. It uses `ctypes` and `msvcrt` to answer:
       - `CreateFileW` on a directory with `FILE_FLAG_BACKUP_SEMANTICS`, and
         whether a child can be opened relative to that handle with
         `NtCreateFile` + `OBJECT_ATTRIBUTES.RootDirectory`;
@@ -173,7 +175,8 @@ class Backend(Protocol):
 ```
 
 `Stat` carries `identity: StatId` (opaque, hashable), `kind` in
-`file`/`dir`/`link`/`other`, `is_reparse: bool`, `mode`, `size` and `mtime`.
+`file`/`dir`/`link`/`other`, `is_reparse: bool`, `mode` (`stat.S_IMODE`
+permission bits; `kind` carries the file type), `size` and `mtime`.
 On POSIX `Handle` wraps an fd and `StatId` is `(st_dev, st_ino)`; on Windows
 they are a `CreateFileW` handle and (volume serial, file index).
 
@@ -215,9 +218,13 @@ existing destination, which is the strict behaviour the contract asks for.
 - The full fast suite passes after chunks 3 and 4; that is the
   no-behaviour-change gate. It is not a parity gate: no existing test imports
   or targets `fs.py` directly.
-- `tests/test_fs.py` covers identity, follow/no-follow stat, rejecting a
-  directory open as a file, exclusive create, close-on-error, walk order and
-  `relparts`, `read`/`pread`/`rewind`, and `rename(replace=)`.
+- `tests/test_fs.py` covers identity, follow/no-follow stat, `open_dir_at`
+  on a file failing, `open_leaf_at` leaving the `S_ISREG` decision to
+  `sources.open_source`, exclusive create, close-on-error, walk order and
+  `relparts` including abandonment, `read`/`pread`/`rewind`, `write` +
+  `fsync`, `set_blocking`, `lexists`, `link`/`unlink`, and
+  `rename(replace=True/False)` where `replace=False` onto an existing
+  destination fails and `replace=True` overwrites.
 - Contract tests: a component swapped between stat and open (TOCTOU) is
   refused; a symlink at the leaf is refused; exclusive create races lose
   cleanly; a failing operation closes every handle it opened.
