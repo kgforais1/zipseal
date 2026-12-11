@@ -50,6 +50,11 @@ An item that needs more than a few lines of thought gets a plan in
   Manual acceptance is possible with Windows 11 ARM under Parallels on the
   Apple Silicon Mac.
 - Consider `--format 7z`, `--oversize=volumes` and `--tight` (`SPEC.md` §6.2, §6.4, §6.7).
+- Run the `7zz` interop tests on Linux: the `ubuntu-latest` image's `7zip`
+  package ships `7z`, `7za` and `7zr`, not `7zz`, so `tests/test_sevenzip.py`
+  skips on Linux and only macOS (`brew install sevenzip`) runs it. Either
+  fetch a pinned `7zz` for Linux CI or prove `7z` handles the same AES zip
+  and switch the tests to it.
 - Split the files that grew past their caps so the file-size hook stops
   warning: `packaging/build.py` (692 lines), `tests/test_check_pins.py` (644
   lines) and `tests/test_packaging.py` (654 lines) by responsibility, and

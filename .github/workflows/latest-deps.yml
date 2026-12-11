@@ -50,7 +50,25 @@ jobs:
           python-version: ${{ matrix.python }}
           version-file: .github/uv.toml
       - name: Install 7-Zip and bsdtar
-        run: sudo apt-get update && sudo apt-get install -y 7zip libarchive-tools
+        run: |
+          # A partial apt refresh (seen on ubuntu-26.04 on 2026-12-10) left
+          # libarchive-tools unresolvable. Retry the whole update and install,
+          # then fail loudly: without bsdtar the archive tests skip silently.
+          # Ubuntu's 7zip package ships 7z (not 7zz), so that is what we check;
+          # the 7zz interop tests are macOS-only for now (TODO.md).
+          for attempt in 1 2 3; do
+            if sudo apt-get update -o Acquire::Retries=3 &&
+               sudo apt-get install -y -o Acquire::Retries=3 7zip libarchive-tools; then
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep "$((attempt * 5))"
+            fi
+          done
+          for tool in 7z bsdtar; do
+            command -v "$tool" >/dev/null ||
+              { echo "::error::$tool is missing after the apt retries"; exit 1; }
+          done
       - run: cp uv.lock "$RUNNER_TEMP/uv.lock.committed"
       - run: uv lock --upgrade --no-build
       - name: Show what moved
