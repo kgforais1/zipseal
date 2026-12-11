@@ -26,18 +26,18 @@ def test_failure_mid_part_leaves_nothing(
     src: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A read error in the fourth file (second part) removes every `.temp` file."""
-    import zipseal.sources as sources
+    import zipseal.fs as fs
 
-    real_read = os.read
+    real_read = fs.PosixBackend.read
     calls = {"n": 0}
 
-    def flaky(fd: int, n: int) -> bytes:
+    def flaky(self, fd: int, n: int) -> bytes:
         calls["n"] += 1
         if calls["n"] == 12:
             raise OSError(5, "Input/output error")
-        return real_read(fd, n)
+        return real_read(self, fd, n)
 
-    monkeypatch.setattr(sources.os, "read", flaky)
+    monkeypatch.setattr(fs.PosixBackend, "read", flaky)
     with pytest.raises(WriteError, match=r"f\d\.bin: cannot read: Input/output error"):
         archive([src], tmp_path / "out/b.zip", "--max-size", "400KB")
     monkeypatch.undo()
@@ -211,15 +211,12 @@ def test_output_folder_missing(src: Path, tmp_path: Path) -> None:
 def test_disk_full_is_a_write_error(
     src: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    real_write = os.write
-
-    def full(fd, data):  # type: ignore[no-untyped-def]
+    def full(self, fd, data):  # type: ignore[no-untyped-def]
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr("zipseal.write.os.write", full)
+    monkeypatch.setattr("zipseal.fs.PosixBackend.write", full)
     with pytest.raises(WriteError, match="No space left"):
         archive([src], tmp_path / "out/b.zip")
-    monkeypatch.setattr("zipseal.write.os.write", real_write)
     assert os.listdir(tmp_path / "out") == []
 
 

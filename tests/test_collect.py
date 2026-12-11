@@ -223,13 +223,11 @@ def test_permission_bits_and_order(tmp_path: Path) -> None:
 
 
 def test_roots_closed(tmp_path: Path) -> None:
-    from zipseal.fs import PosixBackend
-
     make(tmp_path, {"d/a.txt": ""})
     c, _ = run([tmp_path / "d"], tmp_path)
     handles = list(c.roots)
+    backend = c.backend
     c.close()
-    backend = PosixBackend()
     for handle in handles:
         with pytest.raises(OSError):
             backend.fstat(handle)

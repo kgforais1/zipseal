@@ -1,8 +1,9 @@
 """Walk the inputs into an ordered list of entries (SPEC.md §6.1, §6.5, §6.8).
 
-Every input is opened through a descriptor for its parent folder, held for the
-whole run. Each entry records the (device, inode) of every component between that
-root and itself, so the writer can detect a file or folder swapped after collection.
+Every input is opened through a directory handle for its parent folder, held for
+the whole run. Each entry records the backend identity of every component between
+that root and itself, so the writer can detect a file or folder swapped after
+collection.
 """
 
 import fnmatch

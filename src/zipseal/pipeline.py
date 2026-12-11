@@ -1,6 +1,5 @@
 """Run one archive job: collect → plan → write → verify → publish (SPEC.md §5)."""
 
-import os
 import sys
 from collections import deque
 from collections.abc import Callable
@@ -107,7 +106,7 @@ def write_archive(
     """
     log: TextIO = err or sys.stderr
     entries = collection.entries
-    out = Output(options.output, force=options.force, warn=log)
+    out = Output(options.output, force=options.force, warn=log, backend=collection.backend)
     out.preflight()
     manifest = _Manifest(entries) if options.manifest else None
     layout = make_layout(options, entries, manifest)
@@ -160,7 +159,7 @@ def write_archive(
         if progress is not None and not options.no_verify:
             progress.verifying(len(results))
         for number, r in enumerate(results, 1):
-            size = os.stat(r.path).st_size
+            size = collection.backend.stat_path(r.path).size
             if options.max_size is not None and size > options.max_size:
                 raise VerifyError(f"{r.path.name}: {size:,} bytes exceeds --max-size")
             if not options.no_verify:

@@ -9,7 +9,6 @@ bytes stream straight into one AES-encrypted outer entry. No plaintext touches d
 """
 
 import hashlib
-import os
 import stat
 import zlib
 from collections import deque
@@ -217,6 +216,7 @@ def write_part(
     `progress`, when given, hears `bytes_written` for every chunk written here.
     `fd`, when given, is the already-created file at `path`; this function closes it.
     """
+    backend = collection.backend
     try:
         layout = budget.layout
         result = PartResult(path)
@@ -247,16 +247,16 @@ def write_part(
     except BaseException:
         # A caller-supplied fd is ours to close, even if setup fails.
         if fd is not None:
-            os.close(fd)
+            backend.close(fd)
         raise
 
     if fd is None:
-        fd = create_exclusive(path)
+        fd = create_exclusive(path, backend)
     try:
         for chunk in stream:
             view = memoryview(chunk)
             while view:
-                written = os.write(fd, view)
+                written = backend.write(fd, view)
                 view = view[written:]
             result.size += len(chunk)
             if progress is not None:
@@ -264,11 +264,11 @@ def write_part(
                 # and the --hide-names outer entry that tees the inner zip into
                 # itself. Either way the count is the encrypted bytes on disk.
                 progress.bytes_written(result.size)
-        os.fsync(fd)
+        backend.fsync(fd)
     except OSError as exc:
         raise WriteError(f"{path}: {exc.strerror}") from None
     finally:
-        os.close(fd)
+        backend.close(fd)
 
     result.records = members.records
     end = plan.END_RECORDS if members.zip64_used else plan.EOCD_ONLY

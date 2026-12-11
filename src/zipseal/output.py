@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TextIO
 
 from zipseal.errors import WriteError
+from zipseal.fs import Backend, Handle, get_backend
 
 
 def temp_name_re(stem: str, suffix: str) -> re.Pattern[str]:
@@ -27,8 +28,16 @@ def temp_name_re(stem: str, suffix: str) -> re.Pattern[str]:
 class Output:
     """Owns every file this run creates. `cleanup()` removes whatever was not published."""
 
-    def __init__(self, output: Path, *, force: bool, warn: TextIO | None = None) -> None:
+    def __init__(
+        self,
+        output: Path,
+        *,
+        force: bool,
+        warn: TextIO | None = None,
+        backend: Backend | None = None,
+    ) -> None:
         self.output = Path(os.path.abspath(output))
+        self.backend = backend or get_backend()
         self.dir = self.output.parent
         self.stem = self.output.stem
         self.suffix = self.output.suffix
@@ -53,7 +62,7 @@ class Output:
         """The -o name and any old part names for it that exist now."""
         found = []
         try:
-            names = os.listdir(self.dir)
+            names = self.backend.listdir(self.dir)
         except OSError as exc:
             raise WriteError(f"{self.dir}: {exc.strerror}") from None
         for name in sorted(names):
@@ -66,7 +75,9 @@ class Output:
         if not self.dir.is_dir():
             raise WriteError(f"{self.dir}: output folder does not exist")
         leftovers = [
-            self.dir / n for n in sorted(os.listdir(self.dir)) if self._temp_re.fullmatch(n)
+            self.dir / n
+            for n in sorted(self.backend.listdir(self.dir))
+            if self._temp_re.fullmatch(n)
         ]
         if leftovers:
             listing = "\n".join(f"  {p}" for p in leftovers)
@@ -85,12 +96,12 @@ class Output:
         probe = self.dir / f".{self.stem}.zipseal-probe-{self.token}"
         link = self.dir / f".{self.stem}.zipseal-probe-{self.token}.link"
         try:
-            fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-            os.close(fd)
+            fd = self.backend.create_exclusive(probe, 0o600)
+            self.backend.close(fd)
         except OSError as exc:
             raise WriteError(f"{self.dir}: cannot create files here: {exc.strerror}") from None
         try:
-            os.link(probe, link)
+            self.backend.link(probe, link)
         except OSError:
             raise WriteError(
                 f"{self.dir}: this filesystem does not support hard links, which zipseal "
@@ -99,7 +110,7 @@ class Output:
         finally:
             for p in (probe, link):
                 try:
-                    os.unlink(p)
+                    self.backend.unlink(p)
                 except FileNotFoundError:
                     pass
 
@@ -112,7 +123,7 @@ class Output:
         failed create never deletes a file another run owns.
         """
         path = self.dir / f"{self.stem}-volume{number:02d}{self.suffix}.temp"
-        fd = create_exclusive(path)
+        fd = create_exclusive(path, self.backend)
         self.temps.append(path)
         return path, fd
 
@@ -139,17 +150,17 @@ class Output:
         clash: Path | None = None
         try:
             for temp, final in zip(temps, finals, strict=True):
-                if self.force and os.path.lexists(final):
+                if self.force and self.backend.lexists(final):
                     backup = final.with_name(f".{final.name}.zipseal-backup-{self.token}")
-                    os.rename(final, backup)
+                    self.backend.rename(final, backup, replace=False)
                     backups.append((backup, final))
                 try:
-                    os.link(temp, final)
+                    self.backend.link(temp, final)
                 except FileExistsError:
                     clash = final
                     raise
                 published.append(final)
-                os.unlink(temp)
+                self.backend.unlink(temp)
                 self.temps.remove(temp)
         except BaseException as exc:
             # Say "no archive" only if the rollback really removed every published part.
@@ -169,7 +180,7 @@ class Output:
         leftover = []
         for backup, _ in backups:
             try:
-                os.unlink(backup)
+                self.backend.unlink(backup)
             except OSError:
                 leftover.append(backup)
         if leftover:
@@ -180,7 +191,7 @@ class Output:
             )
         # Past the commit point, so a folder that cannot be listed only skips the warning.
         try:
-            names = sorted(os.listdir(self.dir))
+            names = sorted(self.backend.listdir(self.dir))
         except OSError:
             names = []
         stale = [
@@ -205,7 +216,7 @@ class Output:
         removed = True
         for final in published:
             try:
-                os.unlink(final)
+                self.backend.unlink(final)
             except OSError:
                 removed = False
                 print(
@@ -215,7 +226,7 @@ class Output:
                 )
         for backup, final in backups:
             try:
-                os.rename(backup, final)
+                self.backend.rename(backup, final, replace=True)
             except OSError:
                 print(f"zipseal: warning: could not restore {final} from {backup}", file=self.warn)
         return removed
@@ -229,7 +240,7 @@ class Output:
         kept: list[str] = []
         for path in self.temps:
             try:
-                os.unlink(path)
+                self.backend.unlink(path)
             except FileNotFoundError:
                 pass
             except OSError as exc:
@@ -244,11 +255,10 @@ class Output:
             )
 
 
-def create_exclusive(path: Path) -> int:
+def create_exclusive(path: Path, backend: Backend) -> Handle:
     """Create a new file with mode 0600. Never follow or reuse an existing name."""
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     try:
-        return os.open(path, flags, 0o600)
+        return backend.create_exclusive(path, 0o600)
     except FileExistsError:
         raise WriteError(f"{path}: already exists; refusing to write through it") from None
     except OSError as exc:

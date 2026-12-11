@@ -127,7 +127,7 @@ consumes `relparts` from `walk` instead of splitting `dirpath`.
 - [x] **2. `src/zipseal/fs.py`.** `Handle`, `Stat`, `StatId`, `Walk`, the
       `Backend` protocol and the POSIX implementation, selected by a factory.
       New `tests/test_fs.py`.
-- [ ] **3. `collect.py` through the backend.** Roots and chains become opaque;
+- [x] **3. `collect.py` through the backend.** Roots and chains become opaque;
       the collector keeps arcname, exclusion, collision and pruning logic.
       Existing tests pass except the sites that build synthetic entries:
       `test_roots_closed` checks handles through the backend, and
