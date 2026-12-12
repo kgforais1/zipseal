@@ -130,6 +130,13 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- The filesystem operations used by collection, source opening, verification
+  and output moved behind `src/zipseal/fs.py`: a `Backend` protocol with
+  opaque handles and identities, and the POSIX implementation. Behaviour is
+  unchanged; this is Slice 1 of the
+  [Windows backend plan](dev-docs/plans/2026-11-21-windows-core-port.md).
+  The native probe runs in `.github/workflows/windows-spike.yml` and its
+  findings are recorded in the plan.
 - CI, `release.yml` and `latest-deps.yml` retry the Linux 7-Zip/bsdtar
   `apt-get update && apt-get install` up to three times, and fail with an
   `::error::` annotation when `7z` or `bsdtar` is still missing afterwards.

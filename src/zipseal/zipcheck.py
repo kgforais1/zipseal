@@ -7,12 +7,12 @@ headers and data descriptors actually in the file, and against the writer's
 records. Any disagreement raises VerifyError.
 """
 
-import os
 import struct
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from zipseal.errors import VerifyError
+from zipseal.fs import Backend, Handle
 
 EOCD_SIG = 0x06054B50
 ZIP64_EOCD_SIG = 0x06064B50
@@ -229,16 +229,16 @@ def check_aes_entries(entries: list[CentralEntry], label: str) -> None:
             raise VerifyError(f"{where}: AE-2 entry has a non-zero CRC")
 
 
-def check_file(fd: int, expected: list[tuple[str, int]], label: str) -> None:
+def check_file(backend: Backend, fd: Handle, expected: list[tuple[str, int]], label: str) -> None:
     """Fully check an encrypted part: end records, central entries, locals, AE-2, records.
 
     `expected` lists (arcname, uncompressed size) in write order.
     """
 
     def read_at(offset: int, size: int) -> bytes:
-        return os.pread(fd, size, offset)
+        return backend.pread(fd, size, offset)
 
-    length = os.fstat(fd).st_size
+    length = backend.fstat(fd).size
     entries, cd_offset = read_central(read_at, length, label)
     check_locals(read_at, entries, cd_offset, label)
     check_aes_entries(entries, label)

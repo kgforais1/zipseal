@@ -1,7 +1,6 @@
 """Re-read each written part and prove it is intact (SPEC.md §6.6, §6.7)."""
 
 import hashlib
-import os
 from collections import deque
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -10,6 +9,7 @@ from stream_unzip import AE_2, AES_256, NO_ENCRYPTION, UnzipError, stream_unzip
 
 from zipseal import plan, zipcheck
 from zipseal.errors import VerifyError
+from zipseal.fs import Backend, Handle, get_backend
 from zipseal.passwords import Password
 from zipseal.progress import Progress
 from zipseal.write import EntryRecord
@@ -17,9 +17,9 @@ from zipseal.write import EntryRecord
 READ_CHUNK = 1 << 16
 
 
-def _file_chunks(fd: int) -> Iterator[bytes]:
-    os.lseek(fd, 0, os.SEEK_SET)
-    while chunk := os.read(fd, READ_CHUNK):
+def _file_chunks(backend: Backend, fd: Handle) -> Iterator[bytes]:
+    backend.rewind(fd)
+    while chunk := backend.read(fd, READ_CHUNK):
         yield chunk
 
 
@@ -89,6 +89,7 @@ def verify_part(
     *,
     progress: Progress | None = None,
     number: int = 0,
+    backend: Backend | None = None,
 ) -> None:
     """Decrypt every entry (checking each HMAC), compare SHA-256 values, check structure.
 
@@ -98,13 +99,14 @@ def verify_part(
     hashed, and a front end may raise from it to cancel the run.
     """
     label = path.name
+    backend = backend or get_backend()
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = backend.open_for_verify(path)
     except OSError as exc:
         raise VerifyError(f"{label}: cannot reopen for verification: {exc.strerror}") from None
     try:
         outer = stream_unzip(
-            _file_chunks(fd),
+            _file_chunks(backend, fd),
             password=password.encode(),
             allowed_encryption_mechanisms=(AE_2, AES_256),
         )
@@ -116,11 +118,11 @@ def verify_part(
         except UnzipError as exc:
             raise VerifyError(f"{label}: failed to decrypt ({type(exc).__name__})") from None
         if inner is None:
-            zipcheck.check_file(fd, [(r.arcname, r.size) for r in records], label)
+            zipcheck.check_file(backend, fd, [(r.arcname, r.size) for r in records], label)
         else:
-            zipcheck.check_file(fd, [(plan.OUTER_NAME, inner[0])], label)
+            zipcheck.check_file(backend, fd, [(plan.OUTER_NAME, inner[0])], label)
     finally:
-        os.close(fd)
+        backend.close(fd)
 
 
 def _verify_inner(

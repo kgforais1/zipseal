@@ -280,10 +280,10 @@ def test_temp_planted_after_preflight_not_followed(
     real = output_mod.create_exclusive
     planted: list[Path] = []
 
-    def plant(path: Path) -> int:
+    def plant(path: Path, backend: object) -> int:
         path.symlink_to(victim)
         planted.append(path)
-        return real(path)
+        return real(path, backend)  # type: ignore[arg-type]
 
     monkeypatch.setattr(output_mod, "create_exclusive", plant)
     with pytest.raises(WriteError, match="refusing to write through"):

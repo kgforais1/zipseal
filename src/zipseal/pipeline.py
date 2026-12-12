@@ -1,6 +1,5 @@
 """Run one archive job: collect → plan → write → verify → publish (SPEC.md §5)."""
 
-import os
 import sys
 from collections import deque
 from collections.abc import Callable
@@ -40,7 +39,7 @@ class _Manifest:
         self.width = len(str(max(len(entries), 1)))
         size = len(self.render([0] * len(entries), 0))
         now = min(max(datetime.now().replace(microsecond=0), DOS_MIN), DOS_MAX)
-        self.entry = FileEntry(-1, (), MANIFEST_NAME, size, now, 0o644, False, ())
+        self.entry = FileEntry(None, (), MANIFEST_NAME, size, now, 0o644, False, ())
 
     def render(self, part_of: list[int], parts: int) -> bytes:
         w = self.width
@@ -107,7 +106,7 @@ def write_archive(
     """
     log: TextIO = err or sys.stderr
     entries = collection.entries
-    out = Output(options.output, force=options.force, warn=log)
+    out = Output(options.output, force=options.force, warn=log, backend=collection.backend)
     out.preflight()
     manifest = _Manifest(entries) if options.manifest else None
     layout = make_layout(options, entries, manifest)
@@ -160,13 +159,19 @@ def write_archive(
         if progress is not None and not options.no_verify:
             progress.verifying(len(results))
         for number, r in enumerate(results, 1):
-            size = os.stat(r.path).st_size
+            size = collection.backend.stat_path(r.path).size
             if options.max_size is not None and size > options.max_size:
                 raise VerifyError(f"{r.path.name}: {size:,} bytes exceeds --max-size")
             if not options.no_verify:
                 inner = (r.inner_size, r.inner_tail) if options.hide_names else None
                 verify_part(
-                    r.path, password, r.records, inner=inner, progress=progress, number=number
+                    r.path,
+                    password,
+                    r.records,
+                    inner=inner,
+                    progress=progress,
+                    number=number,
+                    backend=collection.backend,
                 )
             if progress is not None:
                 progress.part_verified(number, size)
