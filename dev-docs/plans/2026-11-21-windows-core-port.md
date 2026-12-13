@@ -431,6 +431,37 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 - CRT fd limits: the collector holds one fd per ancestor, bounded by the walk's
   lifetime.
 
+### Spike 2 findings
+
+Run 49137018179 on `windows-2025`, 2026-12-13:
+
+- **Enumeration returns `.` and `..`.** `NtQueryDirectoryFile` with
+  `FileDirectoryInformation` (class 1) returns the dot entries first, so the
+  backend filters them. Everything else matches the plan.
+- **`FileDirectoryInformation` ends at `FileNameLength`** — no `EaSize` — and
+  `FileName` starts at the fixed-part size (64 bytes). Names parsed correctly
+  at that offset on the runner.
+- **A directory handle wraps to a CRT fd.** `os.read` on it fails, as expected,
+  but `os.lseek` on it **succeeds** on this build; `os.set_blocking` remains
+  unsupported (spike 1).
+- **A too-small buffer returns nothing usable.** It reports
+  `STATUS_BUFFER_OVERFLOW` with no complete entries, so the walk must grow the
+  buffer and restart the scan, or ask for one entry at a time with a buffer
+  sized to it. Growing while keeping the position is not enough.
+- **Full-buffer and single-entry enumeration both work**, with the position per
+  handle and `RestartScan` only on the first call.
+- Attributes from enumeration classify directories (`FILE_ATTRIBUTE_DIRECTORY`)
+  and files; the reparse tag still comes from
+  `NtQueryInformationFile(FileAttributeTagInformation)`, and times from
+  `FileBasicInformation`, matching `os.lstat().st_reparse_tag` and
+  `os.stat().st_mtime`.
+- `RtlNtStatusToDosError` maps the not-found, collision and path-not-found
+  statuses to 2, 183 and 3; `NtCreateFile` with `FILE_CREATE` relative to a
+  held directory handle creates and reports a collision as 183.
+- Long paths and non-ASCII names open with the `\\?\` prefix. The
+  `\\?\UNC\` case is skipped in CI because no share is configured
+  (`ZIPSEAL_UNC_SHARE`).
+
 ### Estimate
 
 3–5 focused days: spike 2 half a day, `fs_windows.py` a day and a half, tests

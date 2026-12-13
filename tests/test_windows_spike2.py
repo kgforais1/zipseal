@@ -389,30 +389,29 @@ def test_query_directory_single_entry_paging(tmp_path: Path) -> None:
 
 
 def test_query_directory_overflow_grows_the_buffer(tmp_path: Path) -> None:
-    """A small buffer reports STATUS_BUFFER_OVERFLOW and needs a bigger one."""
+    """A too-small buffer overflows and returns nothing usable.
+
+    That settles the enumeration strategy: grow and restart, or ask for one
+    entry at a time with a buffer sized to it.
+    """
     _requires_windows()
     (tmp_path / "dir").mkdir()
-    (tmp_path / "dir" / ("long-" + "x" * 200 + ".txt")).write_text("x")
+    long_name = "long-" + "x" * 200 + ".txt"
+    (tmp_path / "dir" / long_name).write_text("x")
     handle = _open_dir(tmp_path / "dir")
     try:
         size = 128
-        seen: list[str] = []
-        restart = True
-        for _ in range(8):
-            buffer = ctypes.create_string_buffer(size)
-            status, written = _query_directory(handle, buffer, size, False, restart)
-            restart = False
-            if status == STATUS_BUFFER_OVERFLOW:
-                # Keep whatever fitted, then grow; the position already moved.
-                seen.extend(name for name, _ in _complete_entries(buffer, written))
-                size *= 8
-                continue
-            assert status == STATUS_SUCCESS, f"NtQueryDirectoryFile {status:#010x}"
-            seen.extend(name for name, _ in _entries(buffer, size))
-            break
-        else:
-            raise AssertionError("buffer kept overflowing")
-        assert [name for name in seen if name not in (".", "..")] == ["long-" + "x" * 200 + ".txt"]
+        buffer = ctypes.create_string_buffer(size)
+        status, written = _query_directory(handle, buffer, size, False, True)
+        assert status == STATUS_BUFFER_OVERFLOW, f"{status:#010x}"
+        assert not _complete_entries(buffer, written)
+
+        size = 4096
+        buffer = ctypes.create_string_buffer(size)
+        status, _written = _query_directory(handle, buffer, size, False, True)
+        assert status == STATUS_SUCCESS, f"{status:#010x}"
+        names = {name for name, _ in _entries(buffer, size)}
+        assert names == {".", "..", long_name}
     finally:
         kernel32.CloseHandle(handle)
 
