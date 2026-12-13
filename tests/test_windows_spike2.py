@@ -544,6 +544,7 @@ def test_relative_directory_open_options(tmp_path: Path) -> None:
     _requires_windows()
     (tmp_path / "dir").mkdir()
     (tmp_path / "dir" / "sub").mkdir()
+    (tmp_path / "dir" / "a.txt").write_text("x")
     parent = _open_dir(tmp_path / "dir")
     options_rows = [
         ("none", 0),
