@@ -435,7 +435,10 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 
 Run 49137018179 on `windows-2025`, 2026-12-13:
 
-- **Enumeration returns `.` and `..`.** `NtQueryDirectoryFile` with
+- **Enumeration returns `.` and `..`, and a paged enumeration can consume
+  both while returning only one.** They are filtered by the caller, so the
+  backend only has to drop them; nothing else may depend on them.
+  `NtQueryDirectoryFile` with
   `FileDirectoryInformation` (class 1) returns the dot entries first, so the
   backend filters them. Everything else matches the plan.
 - **`FileDirectoryInformation` ends at `FileNameLength`** — no `EaSize` — and
