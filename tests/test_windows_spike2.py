@@ -1,0 +1,535 @@
+"""Windows native probe, slice 2 of the port (collection and walking).
+
+Extends spike 1 (`tests/test_windows_spike.py`) with what the collection path
+still needs. Run only by `.github/workflows/windows-spike.yml`; the default
+run deselects the `windows_spike` marker. Findings are recorded in
+`dev-docs/plans/2026-11-21-windows-core-port.md`.
+"""
+
+# The Windows-only names below are defined under a sys.platform guard and
+# are only reached when the marker runs on a Windows runner.
+# pyright: reportPossiblyUnboundVariable=false
+
+import ctypes
+import os
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+pytestmark = [
+    pytest.mark.windows_spike,
+    pytest.mark.skipif(sys.platform != "win32", reason="Windows only"),
+]
+
+if sys.platform == "win32":
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    ntdll = ctypes.WinDLL("ntdll")
+
+    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+    FILE_LIST_DIRECTORY = 0x00000001
+    FILE_READ_ATTRIBUTES = 0x0080
+    FILE_WRITE_ATTRIBUTES = 0x0100
+    SYNCHRONIZE = 0x00100000
+    GENERIC_READ = 0x80000000
+    GENERIC_WRITE = 0x40000000
+    OPEN_EXISTING = 3
+    FILE_CREATE = 2
+    FILE_ATTRIBUTE_NORMAL = 0x00000080
+    FILE_ATTRIBUTE_DIRECTORY = 0x00000010
+    FILE_ATTRIBUTE_READONLY = 0x00000001
+    FILE_ATTRIBUTE_ARCHIVE = 0x00000020
+    FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+    FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+    FILE_SHARE_READ = 0x00000001
+    FILE_SHARE_WRITE = 0x00000002
+    FILE_SHARE_DELETE = 0x00000004
+    FILE_FULL_DIR_INFORMATION = 2
+    FILE_BASIC_INFORMATION = 4
+    FILE_ATTRIBUTE_TAG_INFORMATION = 35
+    STATUS_SUCCESS = 0
+    STATUS_BUFFER_OVERFLOW = 0x80000005
+    STATUS_NO_MORE_FILES = 0x80000006
+    STATUS_OBJECT_NAME_NOT_FOUND = 0xC0000034
+    STATUS_OBJECT_NAME_COLLISION = 0xC0000035
+    STATUS_OBJECT_PATH_NOT_FOUND = 0xC000003A
+
+    class UNICODE_STRING(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", wintypes.LPWSTR),
+        ]
+
+    class OBJECT_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", wintypes.HANDLE),
+            ("ObjectName", ctypes.POINTER(UNICODE_STRING)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", wintypes.LPVOID),
+            ("SecurityQualityOfService", wintypes.LPVOID),
+        ]
+
+    class IO_STATUS_BLOCK(ctypes.Structure):
+        class _Value(ctypes.Union):
+            _fields_ = [
+                ("Status", wintypes.LONG),
+                ("Pointer", wintypes.LPVOID),
+            ]
+
+        _anonymous_ = ("value",)
+        _fields_ = [
+            ("value", _Value),
+            ("Information", ctypes.c_size_t),
+        ]
+
+    class BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("dwFileAttributes", wintypes.DWORD),
+            ("ftCreationTime", wintypes.FILETIME),
+            ("ftLastAccessTime", wintypes.FILETIME),
+            ("ftLastWriteTime", wintypes.FILETIME),
+            ("dwVolumeSerialNumber", wintypes.DWORD),
+            ("nFileSizeHigh", wintypes.DWORD),
+            ("nFileSizeLow", wintypes.DWORD),
+            ("nNumberOfLinks", wintypes.DWORD),
+            ("nFileIndexHigh", wintypes.DWORD),
+            ("nFileIndexLow", wintypes.DWORD),
+        ]
+
+    class FILE_BASIC_INFORMATION_(ctypes.Structure):
+        _fields_ = [
+            ("CreationTime", ctypes.c_longlong),
+            ("LastAccessTime", ctypes.c_longlong),
+            ("LastWriteTime", ctypes.c_longlong),
+            ("ChangeTime", ctypes.c_longlong),
+            ("FileAttributes", wintypes.ULONG),
+        ]
+
+    class FILE_ATTRIBUTE_TAG_INFORMATION_(ctypes.Structure):
+        _fields_ = [
+            ("FileAttributes", wintypes.ULONG),
+            ("ReparseTag", wintypes.ULONG),
+        ]
+
+    class FILE_FULL_DIR_INFORMATION_(ctypes.Structure):
+        """Only the fixed part; FileName is variable length at the end."""
+
+        _fields_ = [
+            ("NextEntryOffset", wintypes.ULONG),
+            ("FileIndex", wintypes.ULONG),
+            ("CreationTime", ctypes.c_longlong),
+            ("LastAccessTime", ctypes.c_longlong),
+            ("LastWriteTime", ctypes.c_longlong),
+            ("ChangeTime", ctypes.c_longlong),
+            ("EndOfFile", ctypes.c_longlong),
+            ("AllocationSize", ctypes.c_longlong),
+            ("FileAttributes", wintypes.ULONG),
+            ("FileNameLength", wintypes.ULONG),
+            ("_FileName", wintypes.WCHAR * 1),
+        ]
+
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    ntdll.NtQueryDirectoryFile.restype = wintypes.LONG
+    ntdll.NtQueryDirectoryFile.argtypes = [
+        wintypes.HANDLE,
+        wintypes.HANDLE,
+        wintypes.LPVOID,
+        wintypes.LPVOID,
+        ctypes.POINTER(IO_STATUS_BLOCK),
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.BOOLEAN,
+        ctypes.c_void_p,
+        wintypes.BOOLEAN,
+    ]
+    ntdll.NtQueryInformationFile.restype = wintypes.LONG
+    ntdll.NtQueryInformationFile.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(IO_STATUS_BLOCK),
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+    ]
+    ntdll.RtlNtStatusToDosError.restype = wintypes.ULONG
+    ntdll.RtlNtStatusToDosError.argtypes = [wintypes.LONG]
+    ntdll.NtCreateFile.restype = wintypes.LONG
+    ntdll.NtCreateFile.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE),
+        wintypes.ULONG,
+        ctypes.POINTER(OBJECT_ATTRIBUTES),
+        ctypes.POINTER(IO_STATUS_BLOCK),
+        ctypes.POINTER(ctypes.c_longlong),
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.LPVOID,
+        wintypes.ULONG,
+    ]
+
+    DIR_ACCESS = FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE
+    FULL_SHARE = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+    FIXED_SIZE = ctypes.sizeof(FILE_FULL_DIR_INFORMATION_)
+
+    def _open(
+        path: Path,
+        access: int,
+        disposition: int,
+        flags: int = 0,
+        share: int = FULL_SHARE,
+    ) -> int:
+        handle = kernel32.CreateFileW(str(path), access, share, None, disposition, flags, None)
+        if handle in (None, INVALID_HANDLE_VALUE):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return handle
+
+    def _open_dir(path: Path) -> int:
+        return _open(
+            path,
+            DIR_ACCESS,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+        )
+
+    def _nt_create(parent: int, name: str, access: int, disposition: int) -> tuple[int, int]:
+        encoded = name.encode("utf-16-le")
+        buffer = ctypes.create_unicode_buffer(name)
+        unicode_name = UNICODE_STRING(
+            len(encoded), len(encoded) + 2, ctypes.cast(buffer, wintypes.LPWSTR)
+        )
+        attributes = OBJECT_ATTRIBUTES(
+            ctypes.sizeof(OBJECT_ATTRIBUTES),
+            parent,
+            ctypes.pointer(unicode_name),
+            0x40,  # OBJ_CASE_INSENSITIVE
+            None,
+            None,
+        )
+        iosb = IO_STATUS_BLOCK()
+        handle = wintypes.HANDLE()
+        status = ntdll.NtCreateFile(
+            ctypes.byref(handle),
+            access,
+            ctypes.byref(attributes),
+            ctypes.byref(iosb),
+            None,
+            0,
+            FULL_SHARE,
+            disposition,
+            0,
+            None,
+            0,
+        )
+        return status, (handle.value or 0)
+
+    def _query_directory(
+        handle: int,
+        buffer: ctypes.Array,
+        size: int,
+        single: bool,
+        restart: bool,
+    ) -> int:
+        iosb = IO_STATUS_BLOCK()
+        return ntdll.NtQueryDirectoryFile(
+            handle,
+            None,
+            None,
+            None,
+            ctypes.byref(iosb),
+            ctypes.cast(buffer, ctypes.c_void_p),
+            size,
+            FILE_FULL_DIR_INFORMATION,
+            single,
+            None,
+            restart,
+        )
+
+    def _entries(buffer: ctypes.Array, size: int) -> list[tuple[str, int]]:
+        """Walk one buffer's entries, following NextEntryOffset to zero."""
+        found: list[tuple[str, int]] = []
+        offset = 0
+        while True:
+            entry = ctypes.cast(
+                ctypes.byref(buffer, offset), ctypes.POINTER(FILE_FULL_DIR_INFORMATION_)
+            ).contents
+            length = entry.FileNameLength // 2
+            name = ctypes.wstring_at(ctypes.addressof(buffer) + offset + FIXED_SIZE - 2, length)
+            found.append((name, entry.FileAttributes))
+            if entry.NextEntryOffset == 0:
+                return found
+            offset += entry.NextEntryOffset
+
+
+def _requires_windows() -> None:
+    if sys.platform != "win32":  # pragma: no cover - the marker skips first
+        pytest.skip("Windows only")
+
+
+def test_directory_handle_is_a_crt_fd_but_not_readable(tmp_path: Path) -> None:
+    """Directory opens wrap to a CRT fd; reads on them fail, as expected."""
+    _requires_windows()
+    (tmp_path / "dir").mkdir()
+    handle = _open_dir(tmp_path / "dir")
+    fd = msvcrt.open_osfhandle(handle, os.O_RDONLY)
+    try:
+        with pytest.raises(OSError):
+            os.read(fd, 8)
+    finally:
+        os.close(fd)
+
+
+def test_query_directory_full_buffer(tmp_path: Path) -> None:
+    """One big buffer enumerates names and attributes; no dot entries come back."""
+    _requires_windows()
+    (tmp_path / "dir").mkdir()
+    (tmp_path / "dir" / "a.txt").write_text("x")
+    (tmp_path / "dir" / "sub").mkdir()
+    handle = _open_dir(tmp_path / "dir")
+    try:
+        size = 4096
+        buffer = ctypes.create_string_buffer(size)
+        seen: list[tuple[str, int]] = []
+        restart = True
+        while True:
+            status = _query_directory(handle, buffer, size, False, restart)
+            restart = False
+            if status == STATUS_NO_MORE_FILES:
+                break
+            assert status == STATUS_SUCCESS, f"NtQueryDirectoryFile {status:#010x}"
+            seen.extend(_entries(buffer, size))
+        names = {name for name, _ in seen}
+        assert names == {"a.txt", "sub"}
+        assert "." not in names and ".." not in names
+        attrs = dict(seen)
+        assert attrs["sub"] & FILE_ATTRIBUTE_DIRECTORY
+        assert not attrs["a.txt"] & FILE_ATTRIBUTE_DIRECTORY
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def test_query_directory_single_entry_paging(tmp_path: Path) -> None:
+    """Single-entry mode pages a directory without buffering it all."""
+    _requires_windows()
+    (tmp_path / "dir").mkdir()
+    for i in range(20):
+        (tmp_path / "dir" / f"f{i:02d}.txt").write_text("x")
+    handle = _open_dir(tmp_path / "dir")
+    try:
+        size = 512
+        buffer = ctypes.create_string_buffer(size)
+        seen: list[str] = []
+        restart = True
+        while True:
+            status = _query_directory(handle, buffer, size, True, restart)
+            restart = False
+            if status == STATUS_NO_MORE_FILES:
+                break
+            assert status == STATUS_SUCCESS, f"NtQueryDirectoryFile {status:#010x}"
+            seen.extend(name for name, _ in _entries(buffer, size))
+        assert len(seen) == 20
+        assert "f00.txt" in seen
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def test_query_directory_overflow_grows_the_buffer(tmp_path: Path) -> None:
+    """A small buffer reports STATUS_BUFFER_OVERFLOW and needs a bigger one."""
+    _requires_windows()
+    (tmp_path / "dir").mkdir()
+    (tmp_path / "dir" / ("long-" + "x" * 200 + ".txt")).write_text("x")
+    handle = _open_dir(tmp_path / "dir")
+    try:
+        size = 128
+        seen: list[str] = []
+        restart = True
+        for _ in range(6):
+            buffer = ctypes.create_string_buffer(size)
+            status = _query_directory(handle, buffer, size, False, restart)
+            restart = False
+            if status == STATUS_BUFFER_OVERFLOW:
+                size *= 8
+                continue
+            assert status == STATUS_SUCCESS, f"NtQueryDirectoryFile {status:#010x}"
+            seen.extend(name for name, _ in _entries(buffer, size))
+            break
+        else:
+            raise AssertionError("buffer kept overflowing")
+        assert seen == ["long-" + "x" * 200 + ".txt"]
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def test_attribute_tag_and_basic_information(tmp_path: Path) -> None:
+    """Tags and times come from the handle, without a path lookup."""
+    _requires_windows()
+    path = tmp_path / "a.txt"
+    path.write_text("x")
+    handle = _open(path, FILE_READ_ATTRIBUTES | SYNCHRONIZE, OPEN_EXISTING)
+
+    tag = FILE_ATTRIBUTE_TAG_INFORMATION_()
+    iosb = IO_STATUS_BLOCK()
+    status = ntdll.NtQueryInformationFile(
+        handle,
+        ctypes.byref(iosb),
+        ctypes.byref(tag),
+        ctypes.sizeof(tag),
+        FILE_ATTRIBUTE_TAG_INFORMATION,
+    )
+    assert status == STATUS_SUCCESS, f"NtQueryInformationFile {status:#010x}"
+    assert tag.FileAttributes & FILE_ATTRIBUTE_ARCHIVE
+    assert tag.ReparseTag == 0
+
+    basic = FILE_BASIC_INFORMATION_()
+    iosb = IO_STATUS_BLOCK()
+    status = ntdll.NtQueryInformationFile(
+        handle,
+        ctypes.byref(iosb),
+        ctypes.byref(basic),
+        ctypes.sizeof(basic),
+        FILE_BASIC_INFORMATION,
+    )
+    assert status == STATUS_SUCCESS, f"NtQueryInformationFile {status:#010x}"
+    unix_seconds = (basic.LastWriteTime - 116444736000000000) / 10000000
+    assert abs(unix_seconds - path.stat().st_mtime) < 2
+    kernel32.CloseHandle(handle)
+
+
+def test_relative_create_and_collision(tmp_path: Path) -> None:
+    """NtCreateFile relative opens create, and a collision maps to 183."""
+    _requires_windows()
+    (tmp_path / "dir").mkdir()
+    (tmp_path / "dir" / "a.txt").write_text("x")
+    root = _open_dir(tmp_path / "dir")
+    try:
+        status, handle = _nt_create(root, "a.txt", GENERIC_WRITE, FILE_CREATE)
+        assert status == STATUS_OBJECT_NAME_COLLISION, f"{status:#010x}"
+        assert ntdll.RtlNtStatusToDosError(status) == 183
+        if handle:
+            kernel32.CloseHandle(handle)
+        status, handle = _nt_create(
+            root, "new.txt", GENERIC_WRITE | FILE_WRITE_ATTRIBUTES, FILE_CREATE
+        )
+        assert status == STATUS_SUCCESS, f"{status:#010x}"
+        kernel32.CloseHandle(handle)
+        assert (tmp_path / "dir" / "new.txt").exists()
+    finally:
+        kernel32.CloseHandle(root)
+
+
+def test_rtlntstatustodoserror_mapping() -> None:
+    """The statuses the collector branches on map to the stdlib subclasses."""
+    _requires_windows()
+    assert ntdll.RtlNtStatusToDosError(STATUS_OBJECT_NAME_NOT_FOUND) == 2
+    assert ntdll.RtlNtStatusToDosError(STATUS_OBJECT_NAME_COLLISION) == 183
+    assert ntdll.RtlNtStatusToDosError(STATUS_OBJECT_PATH_NOT_FOUND) == 3
+
+
+def test_long_path_with_prefix(tmp_path: Path) -> None:
+    """A path over MAX_PATH opens with the \\? prefix and non-ASCII names too."""
+    _requires_windows()
+    deep = tmp_path / "dir"
+    deep.mkdir()
+    parts = [f"p{i:03d}" for i in range(20)]
+    for part in parts:
+        deep = deep / part
+        deep.mkdir()
+    long_name = "uni-日本語-" + "y" * 180 + ".txt"
+    target = deep / long_name
+    plain = str(target)
+    if len(plain) < 240:
+        target.write_text("x")
+        handle = _open(target, GENERIC_READ, OPEN_EXISTING)
+        kernel32.CloseHandle(handle)
+        return
+    prefixed = "\\\\?\\" + plain
+    assert len(prefixed) > 260
+    handle = kernel32.CreateFileW(
+        prefixed,
+        GENERIC_WRITE,
+        0,
+        None,
+        2,  # CREATE_NEW
+        FILE_ATTRIBUTE_NORMAL,
+        None,
+    )
+    if handle in (None, INVALID_HANDLE_VALUE):
+        error = ctypes.get_last_error()
+        if error == 3:
+            pytest.skip(f"long path refused: {error}")
+        raise ctypes.WinError(error)
+    kernel32.CloseHandle(handle)
+    assert target.exists()
+
+
+def test_reparse_tag_for_a_symlink(tmp_path: Path) -> None:
+    """Tag by handle matches os.lstat's st_reparse_tag when symlinks are allowed."""
+    _requires_windows()
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"symlink needs privilege: {exc}")
+    handle = _open(
+        link,
+        DIR_ACCESS,
+        OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+    )
+    try:
+        record = FILE_ATTRIBUTE_TAG_INFORMATION_()
+        iosb = IO_STATUS_BLOCK()
+        status = ntdll.NtQueryInformationFile(
+            handle,
+            ctypes.byref(iosb),
+            ctypes.byref(record),
+            ctypes.sizeof(record),
+            FILE_ATTRIBUTE_TAG_INFORMATION,
+        )
+        assert status == STATUS_SUCCESS, f"{status:#010x}"
+        assert record.FileAttributes & 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
+        assert record.ReparseTag == os.lstat(link).st_reparse_tag
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def test_readonly_attribute_maps_to_the_mode_bits(tmp_path: Path) -> None:
+    """FILE_ATTRIBUTE_READONLY is the input for the mode mapping."""
+    _requires_windows()
+    path = tmp_path / "ro.txt"
+    path.write_text("x")
+    os.chmod(path, stat.S_IREAD)
+    handle = _open(path, FILE_READ_ATTRIBUTES | SYNCHRONIZE, OPEN_EXISTING)
+    try:
+        record = FILE_ATTRIBUTE_TAG_INFORMATION_()
+        iosb = IO_STATUS_BLOCK()
+        status = ntdll.NtQueryInformationFile(
+            handle,
+            ctypes.byref(iosb),
+            ctypes.byref(record),
+            ctypes.sizeof(record),
+            FILE_ATTRIBUTE_TAG_INFORMATION,
+        )
+        assert status == STATUS_SUCCESS
+        assert bool(record.FileAttributes & FILE_ATTRIBUTE_READONLY)
+    finally:
+        kernel32.CloseHandle(handle)
