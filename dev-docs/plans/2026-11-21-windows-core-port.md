@@ -429,11 +429,19 @@ may be a directory), and it reports the identity of whatever the path resolves
 to. `stat_at`, `open_dir_at`, `open_leaf_at` and `walk` do raise
 `NotImplementedError` for `follow=True` in this slice.
 
-A probe gap is recorded here: no spike has yet opened a **directory** through
-`NtCreateFile` (the probe used `CreateFileW` + `BACKUP_SEMANTICS`). Before or
-with chunk 2, the probe gains that case — with and without
-`FILE_DIRECTORY_FILE`, and with `FILE_OPEN_FOR_BACKUP_INTENT` — and the design
-above is corrected to whatever it proves.
+**The probe gap is closed** (run 49149645334, `windows-2025`): a child opened
+relatively can be a file or a directory with `none`,
+`FILE_OPEN_FOR_BACKUP_INTENT` or
+`FILE_OPEN_FOR_BACKUP_INTENT | FILE_SYNCHRONOUS_IO_NONALERT` in `CreateOptions`,
+and all three also list the directory. `FILE_DIRECTORY_FILE` fails a
+**file** child with `STATUS_NOT_A_DIRECTORY` (`0xc0000103`), so the final table
+is:
+
+| Method | Access | Disposition | CreateOptions | Share |
+|---|---|---|---|---|
+| `open_dir_at` | `FILE_LIST_DIRECTORY \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
+| `open_leaf_at` | `GENERIC_READ \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_NON_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
+| `stat_at` (type unknown) | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_OPEN_FOR_BACKUP_INTENT \| FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_REPARSE_POINT` | full |
 
 - `open_root(path)`: `\\?\`-prefixed `CreateFileW` with the `open_root` row
   above; errors mapped.
