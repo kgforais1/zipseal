@@ -51,6 +51,10 @@ if sys.platform == "win32":
     FILE_SHARE_WRITE = 0x00000002
     FILE_SHARE_DELETE = 0x00000004
     FILE_DIRECTORY_INFORMATION = 1
+    FILE_OPEN = 1
+    FILE_DIRECTORY_FILE = 0x00000001
+    FILE_SYNCHRONOUS_IO_NONALERT = 0x00000020
+    FILE_OPEN_FOR_BACKUP_INTENT = 0x00004000
     FILE_BASIC_INFORMATION = 4
     FILE_ATTRIBUTE_TAG_INFORMATION = 35
     STATUS_SUCCESS = 0
@@ -59,6 +63,7 @@ if sys.platform == "win32":
     STATUS_OBJECT_NAME_NOT_FOUND = 0xC0000034
     STATUS_OBJECT_NAME_COLLISION = 0xC0000035
     STATUS_OBJECT_PATH_NOT_FOUND = 0xC000003A
+    STATUS_PENDING = 0x00000103
 
     class UNICODE_STRING(ctypes.Structure):
         _fields_ = [
@@ -210,6 +215,43 @@ if sys.platform == "win32":
             OPEN_EXISTING,
             FILE_FLAG_BACKUP_SEMANTICS,
         )
+
+    def _nt_open(
+        parent: int,
+        name: str,
+        access: int,
+        disposition: int,
+        options: int,
+    ) -> tuple[int, int]:
+        encoded = name.encode("utf-16-le")
+        buffer = ctypes.create_unicode_buffer(name)
+        unicode_name = UNICODE_STRING(
+            len(encoded), len(encoded) + 2, ctypes.cast(buffer, wintypes.LPWSTR)
+        )
+        attributes = OBJECT_ATTRIBUTES(
+            ctypes.sizeof(OBJECT_ATTRIBUTES),
+            parent,
+            ctypes.pointer(unicode_name),
+            0x40,  # OBJ_CASE_INSENSITIVE
+            None,
+            None,
+        )
+        iosb = IO_STATUS_BLOCK()
+        handle = wintypes.HANDLE()
+        status = ntdll.NtCreateFile(
+            ctypes.byref(handle),
+            access,
+            ctypes.byref(attributes),
+            ctypes.byref(iosb),
+            None,
+            0,
+            FULL_SHARE,
+            disposition,
+            options,
+            None,
+            0,
+        )
+        return status, (handle.value or 0)
 
     def _nt_create(parent: int, name: str, access: int, disposition: int) -> tuple[int, int]:
         encoded = name.encode("utf-16-le")
@@ -490,6 +532,72 @@ def test_attribute_tag_and_basic_information(tmp_path: Path) -> None:
         assert abs(unix_seconds - path.stat().st_mtime) < 2
     finally:
         kernel32.CloseHandle(handle)
+
+
+def test_relative_directory_open_options(tmp_path: Path) -> None:
+    """Which CreateOptions open a directory relative to its parent handle.
+
+    `stat_at` has to open children whose type it does not know, so one option
+    has to work for both. Results are recorded and the winning option is
+    asserted after the run.
+    """
+    _requires_windows()
+    (tmp_path / "dir").mkdir()
+    (tmp_path / "dir" / "sub").mkdir()
+    parent = _open_dir(tmp_path / "dir")
+    options_rows = [
+        ("none", 0),
+        ("directory_file", FILE_DIRECTORY_FILE),
+        ("backup_intent", FILE_OPEN_FOR_BACKUP_INTENT),
+        ("directory_and_sync", FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT),
+        ("backup_and_sync", FILE_OPEN_FOR_BACKUP_INTENT | FILE_SYNCHRONOUS_IO_NONALERT),
+        ("directory_and_backup", FILE_DIRECTORY_FILE | FILE_OPEN_FOR_BACKUP_INTENT),
+    ]
+    worked: list[str] = []
+    try:
+        for label, options in options_rows:
+            status, handle = _nt_open(
+                parent,
+                "sub",
+                FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                FILE_OPEN,
+                options,
+            )
+            print(f"directory open {label}: {status:#010x}")
+            if status == STATUS_SUCCESS:
+                kernel32.CloseHandle(handle)
+                worked.append(label)
+            assert status != STATUS_PENDING, f"{label} would need an event"
+        # The same option must also open a file child.
+        for label, options in options_rows:
+            if label not in worked:
+                continue
+            status, handle = _nt_open(
+                parent, "a.txt", FILE_READ_ATTRIBUTES | SYNCHRONIZE, FILE_OPEN, options
+            )
+            print(f"file open {label}: {status:#010x}")
+            if status == STATUS_SUCCESS:
+                kernel32.CloseHandle(handle)
+            else:
+                worked.remove(label)
+        assert worked, "no CreateOptions combination opened a directory"
+        # And the enumerated handle must list the directory.
+        for label in worked:
+            options = dict(options_rows)[label]
+            status, handle = _nt_open(parent, "sub", DIR_ACCESS, FILE_OPEN, options)
+            assert status == STATUS_SUCCESS, f"{label} cannot open for listing"
+            fd = msvcrt.open_osfhandle(handle, os.O_RDONLY)
+            try:
+                size = 4096
+                buffer = ctypes.create_string_buffer(size)
+                status, _written = _query_directory(fd, buffer, size, False, True)
+                assert status == STATUS_SUCCESS, f"{label} cannot enumerate"
+                names = [name for name, _ in _entries(buffer, size)]
+            finally:
+                os.close(fd)
+            print(f"{label} enumerated: {sorted(n for n in names if n not in ('.', '..'))}")
+    finally:
+        kernel32.CloseHandle(parent)
 
 
 def test_relative_create_and_collision(tmp_path: Path) -> None:
