@@ -409,12 +409,20 @@ specified as (access, disposition, `CreateOptions`, share,
 | `open_root` | `FILE_LIST_DIRECTORY \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_REPARSE_POINT` | full |
 | `open_dir_at` | same | `FILE_OPEN` | `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
 | `open_leaf_at` | `GENERIC_READ \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_NON_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
-| `stat_at` | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_REPARSE_POINT` when not following, `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT` when following | full |
+| `stat_at` | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_FOR_BACKUP_INTENT`, plus `FILE_OPEN_REPARSE_POINT` when not following (no type flag: the child may be a file or a directory) | full |
+| `stat_path` | as `stat_at` | `FILE_OPEN` | as `stat_at` | full |
 
 `OBJECT_ATTRIBUTES.Attributes` is `OBJ_CASE_INSENSITIVE` (as in the probe), and
 every handle is wrapped with `msvcrt.open_osfhandle`: directories with
 `os.O_RDONLY`, leaves with `os.O_RDONLY | os.O_BINARY`. If the wrap fails, the
-raw handle is closed before the error propagates, so no handle is leaked.
+raw handle is closed before the error propagates, so no handle handle is
+leaked.
+
+A probe gap is recorded here: no spike has yet opened a **directory** through
+`NtCreateFile` (the probe used `CreateFileW` + `BACKUP_SEMANTICS`). Before or
+with chunk 2, the probe gains that case — with and without
+`FILE_DIRECTORY_FILE`, and with `FILE_OPEN_FOR_BACKUP_INTENT` — and the design
+above is corrected to whatever it proves.
 
 - `open_root(path)`: `\\?\`-prefixed `CreateFileW` with the `open_root` row
   above; errors mapped.
@@ -456,11 +464,14 @@ raw handle is closed before the error propagates, so no handle is leaked.
   leaves the directory, and ancestors stay open while descending.
 - A `finally` closes every handle still held (the current one plus the pending
   stack), so an early `close()` or an error cannot leak.
+- A child that cannot be opened (locked, access denied) is skipped, not fatal:
+  `os.fwalk` ignores a directory it cannot list, and so does this walk.
 - `_enumerate` paging, as the probe settled it: a 4096-byte buffer,
   `RestartScan` on the first call only, `STATUS_SUCCESS` with
   `NextEntryOffset == 0` ends that buffer and the loop continues,
   `STATUS_NO_MORE_FILES` ends the directory, and `STATUS_BUFFER_OVERFLOW`
-  grows the buffer by 8 and continues from the position, never restarting.
+  grows the buffer (doubling, so a 255-character name needs a handful of
+  retries, not hundreds) and continues from the position, never restarting.
   Parsing is bounded by `IO_STATUS_BLOCK.Information`, not the buffer size, so
   stale bytes are never read as entries; on overflow only the complete entries
   within `Information` are kept; growth is capped, and a cap hit fails closed.
@@ -487,8 +498,11 @@ raw handle is closed before the error propagates, so no handle is leaked.
   `ctypes.WinError`. The DOS error then becomes `OSError(errno, ...)` using the
   `errno` module's constants, with an explicit table:
   `ERROR_FILE_NOT_FOUND` (2) and `ERROR_PATH_NOT_FOUND` (3) to
-  `FileNotFoundError`, `ERROR_ALREADY_EXISTS` (183) to `FileExistsError`, and
-  `ERROR_ACCESS_DENIED` (5) to `PermissionError`.
+  `FileNotFoundError`, `ERROR_FILE_EXISTS` (80) and
+  `ERROR_ALREADY_EXISTS` (183) to `FileExistsError`,
+  `ERROR_ACCESS_DENIED` (5) and `ERROR_SHARING_VIOLATION` (32) to
+  `PermissionError`, `ERROR_DIRECTORY` (267) to `NotADirectoryError`, and
+  `ERROR_INVALID_NAME` (123) to `OSError` (EINVAL).
   Everything the shared code branches on therefore raises the same subclass it
   sees on POSIX. Windows has no `ELOOP`, and no POSIX test in this slice
   depends on one.
