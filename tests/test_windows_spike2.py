@@ -401,7 +401,8 @@ def test_query_directory_buffer_paging(tmp_path: Path) -> None:
     (tmp_path / "dir").mkdir()
     for i in range(6):
         (tmp_path / "dir" / f"s{i}.txt").write_text("x")
-    long_name = "long-" + "y" * 400 + ".txt"
+    # A component over 255 characters is a filesystem error, so stay under it.
+    long_name = "long-" + "y" * 240 + ".txt"
     (tmp_path / "dir" / long_name).write_text("x")
     handle = _open_dir(tmp_path / "dir")
     try:

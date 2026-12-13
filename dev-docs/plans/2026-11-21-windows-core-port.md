@@ -461,6 +461,9 @@ Run 49137018179 on `windows-2025`, 2026-12-13:
 - `RtlNtStatusToDosError` maps the not-found, collision and path-not-found
   statuses to 2, 183 and 3; `NtCreateFile` with `FILE_CREATE` relative to a
   held directory handle creates and reports a collision as 183.
+- Components over 255 characters are refused by the filesystem
+  (`OSError` EINVAL), which confirms Open Question 5: they must surface
+  as an error, not be silently shortened.
 - Long paths and non-ASCII names open with the `\\?\` prefix. The
   `\\?\UNC\` case is skipped in CI because no share is configured
   (`ZIPSEAL_UNC_SHARE`).
