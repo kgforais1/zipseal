@@ -406,11 +406,9 @@ in its own vocabulary. `NtCreateFile` rows give (access, disposition,
 
 | Method | Access | Disposition | CreateOptions | Share |
 |---|---|---|---|---|
-| `open_root` | `FILE_LIST_DIRECTORY \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_REPARSE_POINT` | full |
 | `open_dir_at` | same | `FILE_OPEN` | `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
 | `open_leaf_at` | `GENERIC_READ \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_NON_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
 | `stat_at` (`follow=False`) | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_FOR_BACKUP_INTENT \| FILE_OPEN_REPARSE_POINT` (no type flag: the child may be a file or a directory) | full |
-| `stat_path` (`follow=False`) | as `stat_at` | `FILE_OPEN` | as `stat_at` | full |
 
 `OBJECT_ATTRIBUTES.Attributes` is `OBJ_CASE_INSENSITIVE` (as in the probe), and
 every handle is wrapped with `msvcrt.open_osfhandle`: directories with
@@ -422,8 +420,8 @@ raw handle is closed before the error propagates, so no handle is leaked.
 
 | Method | Access | `dwFlagsAndAttributes` | Share |
 |---|---|---|---|
-| `open_root` | `FILE_LIST_DIRECTORY \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_FLAG_BACKUP_SEMANTICS \| FILE_FLAG_OPEN_REPARSE_POINT` | full |
-| `stat_path` (`follow=True`) | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_FLAG_BACKUP_SEMANTICS` | full |
+| `open_root` | `FILE_LIST_DIRECTORY \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_FLAG_BACKUP_SEMANTICS` | full |
+| `stat_path` (`follow=True` and `follow=False`) | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_FLAG_BACKUP_SEMANTICS`, plus `FILE_FLAG_OPEN_REPARSE_POINT` only when `follow=False` | full |
 
 `stat_path(follow=True)` therefore works (the protocol default, used by
 `_OutputFilter` and the pipeline size check, both of which open a path that
@@ -462,21 +460,23 @@ above is corrected to whatever it proves.
 
 - Open `top` under `root`, then keep a **DFS stack** of
   `(relparts, handle)`, matching `os.fwalk`'s order; children are pushed in
-  reverse so the sorted names come out in order. A FIFO would hold every
+  reverse so the sorted names come out in order. A handle stays on the stack
+  while its subtree is open and closes when the stack pops it, so ancestors
+  stay open exactly as `os.fwalk` keeps them. A FIFO would hold every
   sibling's handle open at once.
 - `_enumerate(fd)` returns `(dirnames, filenames)`, dropping `.` and `..`, and
   puts `FILE_ATTRIBUTE_DIRECTORY` entries in `dirnames`. An entry with
   `FILE_ATTRIBUTE_REPARSE_POINT` is **never** a dirname: it is returned as a
   filename, so the caller's `stat_at(follow=False)` reports `kind="link"`, warns
   and skips it — visible, not silent.
-- After the body resumes, the walk opens each surviving name, and for each
-  child it queries `FileAttributeTagInformation`: a reparse tag that appeared
-  since enumeration re-classifies that name as a filename (close the handle, do
-  not descend), so a swap cannot turn into traversal.
-- Yield `Walk(relparts, dirnames, filenames, fd)`; `dirnames` is the live list,
-  so after the body resumes the walk opens each surviving name, pushes it, and
-  closes the directory's handle. The handle therefore closes when the walk
-  leaves the directory, and ancestors stay open while descending.
+- After the body resumes, the walk opens each surviving name and pushes it;
+  the directory's own handle stays on the stack until its subtree is done, so
+  ancestors stay open while descending and close in `finally`-guarded pops.
+- For each child just opened, the walk queries `FileAttributeTagInformation`.
+  A reparse tag that appeared since enumeration **fails closed** with an
+  `OSError`, rather than being re-classified: `collect` has already recorded
+  the name as a directory, so silently demoting it would write an empty
+  directory entry instead of the real one.
 - A `finally` closes every handle still held (the current one plus the pending
   stack), so an early `close()` or an error cannot leak.
 - A child that cannot be opened (locked, access denied) is skipped, not fatal:
