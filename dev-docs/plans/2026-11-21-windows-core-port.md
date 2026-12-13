@@ -400,23 +400,36 @@ change to shared code in this chunk (wiring is chunk 3).
 
 #### Method by method
 
-`NtCreateFile` needs the whole row, not just the access mask, so each call is
-specified as (access, disposition, `CreateOptions`, share,
-`OBJECT_ATTRIBUTES.Attributes`):
+`NtCreateFile` and `CreateFileW` do not share flags, so each call is specified
+in its own vocabulary. `NtCreateFile` rows give (access, disposition,
+`CreateOptions`, share, `OBJECT_ATTRIBUTES.Attributes`):
 
 | Method | Access | Disposition | CreateOptions | Share |
 |---|---|---|---|---|
 | `open_root` | `FILE_LIST_DIRECTORY \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_REPARSE_POINT` | full |
 | `open_dir_at` | same | `FILE_OPEN` | `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
 | `open_leaf_at` | `GENERIC_READ \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_NON_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
-| `stat_at` | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_FOR_BACKUP_INTENT`, plus `FILE_OPEN_REPARSE_POINT` when not following (no type flag: the child may be a file or a directory) | full |
-| `stat_path` | as `stat_at` | `FILE_OPEN` | as `stat_at` | full |
+| `stat_at` (`follow=False`) | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_FOR_BACKUP_INTENT \| FILE_OPEN_REPARSE_POINT` (no type flag: the child may be a file or a directory) | full |
+| `stat_path` (`follow=False`) | as `stat_at` | `FILE_OPEN` | as `stat_at` | full |
 
 `OBJECT_ATTRIBUTES.Attributes` is `OBJ_CASE_INSENSITIVE` (as in the probe), and
 every handle is wrapped with `msvcrt.open_osfhandle`: directories with
 `os.O_RDONLY`, leaves with `os.O_RDONLY | os.O_BINARY`. If the wrap fails, the
-raw handle is closed before the error propagates, so no handle handle is
-leaked.
+raw handle is closed before the error propagates, so no handle is leaked.
+
+`CreateFileW` needs `FILE_FLAG_*` values instead, so `open_root` and
+`stat_path` are:
+
+| Method | Access | `dwFlagsAndAttributes` | Share |
+|---|---|---|---|
+| `open_root` | `FILE_LIST_DIRECTORY \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_FLAG_BACKUP_SEMANTICS \| FILE_FLAG_OPEN_REPARSE_POINT` | full |
+| `stat_path` (`follow=True`) | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_FLAG_BACKUP_SEMANTICS` | full |
+
+`stat_path(follow=True)` therefore works (the protocol default, used by
+`_OutputFilter` and the pipeline size check, both of which open a path that
+may be a directory), and it reports the identity of whatever the path resolves
+to. `stat_at`, `open_dir_at`, `open_leaf_at` and `walk` do raise
+`NotImplementedError` for `follow=True` in this slice.
 
 A probe gap is recorded here: no spike has yet opened a **directory** through
 `NtCreateFile` (the probe used `CreateFileW` + `BACKUP_SEMANTICS`). Before or
@@ -431,9 +444,11 @@ above is corrected to whatever it proves.
   for `FileAttributeTagInformation` (attributes, reparse tag) and
   `FileBasicInformation` (times). Never `os.fstat`, whose `st_dev` is not the
   serial.
-- `follow=True` raises `NotImplementedError` in this slice: Decision 2 rejects
+- `follow=True` raises `NotImplementedError` in this slice on
+  `stat_at`, `open_dir_at`, `open_leaf_at` and `walk`: Decision 2 rejects
   `--follow-symlinks` on Windows, and a half-implemented follow is worse than
-  none. Slice 3 implements it, with tests.
+  none. `stat_path(follow=True)` stays available because `_OutputFilter` and
+  the pipeline size check need it. Slice 3 implements follow, with tests.
 - `stat_path(path, *, follow=True)`: the same, opening by prefixed path, so the
   identity matches `stat_at` and `fstat` exactly and `_OutputFilter` still
   matches.
@@ -552,9 +567,10 @@ above is corrected to whatever it proves.
   full sharing, and a locked file is a warning-skip, never a silent inclusion.
 - OneDrive placeholders are reparse points, so before hydration they are
   skipped as unsafe and cannot be archived; record this as a known limitation.
-- UNC/SMB identity can be degenerate; the identity is still compared, and
-  only a directory identity matching an ancestor fails closed — sibling
-  hardlinks collect normally.
+- UNC/SMB identity can be degenerate. A zero volume serial fails closed rather
+  than being accepted, because a degenerate volume makes two different files
+  share one identity; a directory identity matching an ancestor still fails
+  closed, and sibling hardlinks collect normally.
 - ReFS 128-bit file ids truncate to 64 bits here, so two ids could collide.
   A collision between two file names is tolerated (as POSIX tolerates
   hardlinks); a directory identity matching an ancestor fails closed.
