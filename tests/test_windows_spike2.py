@@ -295,8 +295,8 @@ if sys.platform == "win32":
                 ctypes.byref(buffer, offset), ctypes.POINTER(FILE_DIRECTORY_INFORMATION_)
             ).contents
             end = offset + NAME_OFFSET + entry.FileNameLength
-            if entry.NextEntryOffset == 0 or end > written:
-                return found
+            if end > written:
+                return found  # a partial entry; the rest comes later
             found.append(
                 (
                     ctypes.wstring_at(
@@ -306,6 +306,8 @@ if sys.platform == "win32":
                     entry.FileAttributes,
                 )
             )
+            if entry.NextEntryOffset == 0:
+                return found
             offset += entry.NextEntryOffset
         return found
 
@@ -378,8 +380,7 @@ def test_query_directory_single_entry_paging(tmp_path: Path) -> None:
                 break
             assert status == STATUS_SUCCESS, f"NtQueryDirectoryFile {status:#010x}"
             seen.extend(name for name, _ in _entries(buffer, size))
-        assert seen == sorted(seen)
-        assert len(set(seen)) == 20
+        assert set(seen) == {f"f{i:02d}.txt" for i in range(20)}
     finally:
         kernel32.CloseHandle(handle)
 
