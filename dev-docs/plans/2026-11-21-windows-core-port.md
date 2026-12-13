@@ -329,12 +329,17 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
       `GetFileInformationByHandle` plus the attribute/tag query, never
       `os.stat` (its `st_dev` is not the serial, per spike 1); `walk` from
       `NtQueryDirectoryFile`, buffering one directory's names into the live
-      `dirnames` list, holding ancestor handles while descending, and closing
-      everything on exhaustion, error or `close()`; `open_for_verify` and
+      `dirnames` list — skipping `.` and `..`, and sending only
+      `FILE_ATTRIBUTE_DIRECTORY` entries to `dirnames` — holding ancestor
+      handles while descending, and closing everything on exhaustion, error
+      or `close()`; `open_for_verify` and
       `create_exclusive` fail closed — `create_exclusive` refuses until the
       Decision-4 ACL exists, because a full-access file is not acceptable;
-      `read`/`pread`/`write`/`rewind`/`fsync`/`close` go through
-      `msvcrt.open_osfhandle`; `set_blocking` is a no-op; `listdir`/`lexists`/
+      every handle is wrapped once at open, so `read`/`write`/`fsync`/`close`
+      are `os.read`/`os.write`/`os.fsync`/`os.close`, and `rewind` is
+      `os.lseek(0)`; `pread` is emulated as `os.lseek` + `os.read` (not
+      atomic, but each part handle is private); `set_blocking` is a no-op;
+      `listdir`/`lexists`/
       `link`/`rename`/`unlink` use the Win32 calls (`os.link`, `MoveFileExW`).
       - `kind`: a reparse point with `follow=False` is `kind="link"`,
         `is_reparse=True`. The `follow=True` rule (return the target's
@@ -344,9 +349,11 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
         `FILE_ATTRIBUTE_READONLY`.
       - `mtime`: `ftLastWriteTime` to Unix seconds; zero and out-of-range times
         follow `_clamp`.
-      - identity: `(volume serial, 64-bit index)`; fail closed on a zero serial.
-        A directory whose identity matches an ancestor is the cycle check
-        (`collect.py:219`); sibling hardlinks collect normally.
+      - identity: `(volume serial, 64-bit index)`; a zero serial is accepted
+        within one root — the index still identifies — and warned about, and
+        only cross-root identity ambiguity fails closed. A directory whose
+        identity matches an ancestor is the cycle check (`collect.py:219`);
+        sibling hardlinks collect normally.
       - exceptions: `RtlNtStatusToDosError` mapped to `FileNotFoundError`,
         `FileExistsError` or `OSError`, because the collection paths branch on
         them.
@@ -356,8 +363,9 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 - [ ] **4. `tests/test_fs_windows.py`,** marked `windows` (registered in
       `pyproject.toml`, deselected by default), covering the backend contract
       and the plan's Test list: junction and symlink rejection, identity across
-      calls, `stat_at` raising `FileNotFoundError` and `create_exclusive` raising
-      `FileExistsError` per the `RtlNtStatusToDosError` mapping, a hardlink
+      calls, `stat_at` raising `FileNotFoundError`, an `NtCreateFile`
+      `CREATE_NEW` collision raising `FileExistsError` per the
+      `RtlNtStatusToDosError` mapping, `create_exclusive` refusing, a hardlink
       pair (both names collected, like POSIX), cycle detection,
       Unicode and long paths, output-inside-input
       through `stat_path`, walk paging, dot entries, live-`dirnames` pruning
