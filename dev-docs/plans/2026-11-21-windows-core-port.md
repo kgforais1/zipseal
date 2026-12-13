@@ -450,10 +450,11 @@ Run 49137018179 on `windows-2025`, 2026-12-13:
 - **A full buffer ends with `NextEntryOffset == 0`, not overflow.** A buffer
   that fills returns the entries that fit with `STATUS_SUCCESS`, so the walk
   keeps calling until `STATUS_NO_MORE_FILES`. `STATUS_BUFFER_OVERFLOW` comes
-  back when the next entry does not fit, and it can carry the entries that
-  already fit: keep those, grow the buffer and continue from the position —
-  never restart, which would repeat them. Restarting is only needed when the
-  overflow carried nothing. This is the paging strategy for `walk`.
+  back when the next entry does not fit, and on this build it carries nothing
+  usable, so the walk grows the buffer and continues from the position —
+  never restarting, which would repeat entries. Should a different build
+  return complete entries on overflow, they are kept instead. This is the
+  paging strategy for `walk`.
 - **Full-buffer and single-entry enumeration both work**, with the position per
   handle and `RestartScan` only on the first call.
 - Attributes from enumeration classify directories (`FILE_ATTRIBUTE_DIRECTORY`)

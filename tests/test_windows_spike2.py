@@ -411,12 +411,14 @@ def test_query_directory_buffer_paging(tmp_path: Path) -> None:
         restart = True
         overflows = 0
         kept_from_overflow = 0
+        paged = 0
         for _ in range(40):
             buffer = ctypes.create_string_buffer(size)
             status, written = _query_directory(handle, buffer, size, False, restart)
             restart = False
             if status == STATUS_NO_MORE_FILES:
                 break
+            paged += 1
             if status == STATUS_BUFFER_OVERFLOW:
                 overflows += 1
                 kept = _complete_entries(buffer, written)
@@ -435,7 +437,10 @@ def test_query_directory_buffer_paging(tmp_path: Path) -> None:
         assert set(real) == expected
         assert "." in seen or ".." in seen
         assert overflows >= 1, "the long name never overflowed the buffer"
-        assert kept_from_overflow >= 1, "overflow returned no complete entries"
+        assert paged >= 2, "one call was enough; paging was never exercised"
+        # This build returns nothing usable on overflow; the walk grows. If a
+        # different build returns complete entries, they are kept instead.
+        assert kept_from_overflow == 0, "this build returned entries on overflow"
     finally:
         kernel32.CloseHandle(handle)
 
