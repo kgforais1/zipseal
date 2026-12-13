@@ -550,7 +550,11 @@ def test_unc_path_with_prefix() -> None:
     if handle in (None, INVALID_HANDLE_VALUE):
         raise ctypes.WinError(ctypes.get_last_error())
     kernel32.CloseHandle(handle)
-    assert inside.exists()
+    try:
+        assert inside.exists()
+    finally:
+        if inside.exists():
+            inside.unlink()
 
 
 def test_reparse_tag_for_a_symlink(tmp_path: Path) -> None:
