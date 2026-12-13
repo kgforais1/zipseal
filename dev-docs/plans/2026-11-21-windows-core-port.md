@@ -388,9 +388,9 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 - The walk yields names only. `collect` sorts the names and calls back into
   `stat_at` for each one, so `Walk.relparts` is built by the collector from the
   parent parts plus each name, exactly as on POSIX.
-- `open_leaf_at(follow=False)` on a reparse point opens the link itself;
-  `follow=True` resolves it, and `collect`'s cycle check still compares
-  identities.
+- `open_leaf_at(follow=False)` on a reparse point opens the link itself.
+  Following (`follow=True`) is Slice 3 and unreachable from the CLI in this
+  slice; `collect`'s cycle check still compares identities either way.
 - `Handle` stays `int`. Handles the collector sees are CRT fds wrapped with
   `msvcrt.open_osfhandle`, so `close` is `os.close`; internal identity uses
   `msvcrt.get_osfhandle` plus `GetFileInformationByHandle`, and
@@ -423,9 +423,11 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 - OneDrive placeholders are reparse points, so before hydration they are
   skipped as unsafe and cannot be archived; record this as a known limitation.
 - UNC/SMB identity can be degenerate; the identity is still compared, and
-  duplicates fail closed.
-- ReFS 128-bit file ids truncate to 64 bits here, so two ids could collide;
-  an identity collision fails closed.
+  only a directory identity matching an ancestor fails closed — sibling
+  hardlinks collect normally.
+- ReFS 128-bit file ids truncate to 64 bits here, so two ids could collide.
+  A collision between two file names is tolerated (as POSIX tolerates
+  hardlinks); a directory identity matching an ancestor fails closed.
 - CRT fd limits: the collector holds one fd per ancestor, bounded by the walk's
   lifetime.
 
