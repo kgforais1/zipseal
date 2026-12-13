@@ -464,7 +464,7 @@ def _entries_in(buffer: ctypes.Array, written: int) -> Iterator[tuple[str, int]]
 
 def _split(name: str, attrs: int, dirnames: list[str], filenames: list[str]) -> None:
     # A reparse point is never descended into; the caller stats it and warns.
-    if attrs & FILE_ATTRIBUTE_DIRECTORY and not attrs & 0x400:
+    if attrs & FILE_ATTRIBUTE_DIRECTORY and not attrs & FILE_ATTRIBUTE_REPARSE_POINT:
         dirnames.append(name)
     else:
         filenames.append(name)
@@ -525,10 +525,12 @@ class WindowsBackend:
         # Depth-first, one frame per open directory, so the peak handle count is
         # the depth of the tree, not its width: `os.fwalk` behaves the same way.
         top_fd = self.open_dir_at(root, top, follow=follow)
-        dirnames, filenames = _enumerate(top_fd)
-        yield Walk((top,), dirnames, filenames, top_fd)
-        frames: list[_Frame] = [_Frame((top,), top_fd, iter(reversed(dirnames)))]
+        frames: list[_Frame] = [_Frame((top,), top_fd, iter(()))]
+        current: Handle | None = None
         try:
+            dirnames, filenames = _enumerate(top_fd)
+            frames[0] = _Frame((top,), top_fd, iter(reversed(dirnames)))
+            yield Walk((top,), dirnames, filenames, top_fd)
             while frames:
                 relparts, fd, names = frames[-1]
                 descended = False
@@ -538,20 +540,29 @@ class WindowsBackend:
                     except OSError:
                         # A directory this run cannot list is skipped, not fatal.
                         continue
+                    current = child
                     try:
                         tag = _tag(msvcrt.get_osfhandle(child))
                     except BaseException:
                         os.close(child)
+                        current = None
                         raise
                     if tag.ReparseTag != 0:
                         os.close(child)
+                        current = None
                         raise OSError(
                             errno.ELOOP,
                             f"{'/'.join((*relparts, name))}: a link appeared during the walk",
                         )
-                    child_dirs, child_files = _enumerate(child)
-                    yield Walk((*relparts, name), child_dirs, child_files, child)
+                    try:
+                        child_dirs, child_files = _enumerate(child)
+                    except BaseException:
+                        os.close(child)
+                        current = None
+                        raise
                     frames.append(_Frame((*relparts, name), child, iter(reversed(child_dirs))))
+                    current = None
+                    yield Walk((*relparts, name), child_dirs, child_files, child)
                     descended = True
                     break
                 if descended:
@@ -559,6 +570,8 @@ class WindowsBackend:
                 os.close(fd)
                 frames.pop()
         finally:
+            if current is not None:
+                os.close(current)
             for _relparts, fd, _names in frames:
                 os.close(fd)
 
