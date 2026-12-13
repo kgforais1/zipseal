@@ -15,6 +15,7 @@ import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 from zipseal.fs import Handle, Stat, Walk
 
@@ -32,6 +33,9 @@ from ctypes import wintypes
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 ntdll = ctypes.WinDLL("ntdll")
+
+# `CreateFileW` returns the unsigned 64-bit value of -1, not -1 itself.
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 STATUS_SUCCESS = 0
 STATUS_BUFFER_OVERFLOW = 0x80000005
@@ -243,7 +247,8 @@ def _prefixed(path: Path) -> str:
 def _raise(code: int, path: Path | None) -> OSError:
     """Turn a Win32 code into the errno-carrying OSError shared code expects."""
     number = _ERRNO.get(code, errno.EIO)
-    return OSError(number, os.strerror(number), None, code)
+    filename = str(path) if path is not None else None
+    return OSError(number, os.strerror(number), filename, code)
 
 
 def _ntstatus_to_oserror(status: int, path: Path | None) -> OSError:
@@ -253,13 +258,18 @@ def _ntstatus_to_oserror(status: int, path: Path | None) -> OSError:
 
 def _create_file(path: Path, access: int, flags: int, share: int = FULL_SHARE) -> int:
     handle = kernel32.CreateFileW(_prefixed(path), access, share, None, OPEN_EXISTING, flags, None)
-    if handle in (None, -1):
+    if handle in (None, INVALID_HANDLE_VALUE):
         raise _raise(ctypes.get_last_error(), path)
     return handle
 
 
-def _nt_open(parent: Handle, name: str, access: int, options: int) -> int:
-    """Open `name` under the directory handle `parent`, case-insensitively."""
+def _nt_open(parent: Handle, name: str, access: int, options: int, *, binary: bool) -> int:
+    """Open `name` under the directory handle `parent`, case-insensitively.
+
+    `parent` is a CRT fd, so it becomes an NT handle here; the caller keeps
+    owning and closing the fd.
+    """
+    parent_handle = msvcrt.get_osfhandle(parent)
     encoded = name.encode("utf-16-le")
     buffer = ctypes.create_unicode_buffer(name)
     unicode_name = UNICODE_STRING(
@@ -267,7 +277,7 @@ def _nt_open(parent: Handle, name: str, access: int, options: int) -> int:
     )
     attributes = OBJECT_ATTRIBUTES(
         ctypes.sizeof(OBJECT_ATTRIBUTES),
-        parent,
+        wintypes.HANDLE(parent_handle),
         ctypes.pointer(unicode_name),
         OBJ_CASE_INSENSITIVE,
         None,
@@ -293,7 +303,7 @@ def _nt_open(parent: Handle, name: str, access: int, options: int) -> int:
     raw = handle.value
     if raw is None:
         raise OSError(errno.EIO, "zipseal: the handle was not returned")
-    return _wrap(raw, binary=False)
+    return _wrap(raw, binary=binary)
 
 
 def _wrap(raw: int, *, binary: bool) -> Handle:
@@ -375,25 +385,6 @@ def _stat_of(fd: Handle) -> Stat:
     )
 
 
-def _entries(buffer: ctypes.Array, size: int) -> Iterator[tuple[str, int]]:
-    """Yield (name, attributes) for every whole entry in the buffer."""
-    offset = 0
-    while offset + NAME_OFFSET <= size:
-        entry = ctypes.cast(
-            ctypes.byref(buffer, offset), ctypes.POINTER(FILE_DIRECTORY_INFORMATION_)
-        ).contents
-        if offset + NAME_OFFSET + entry.FileNameLength > size:
-            return
-        name = ctypes.wstring_at(
-            ctypes.addressof(buffer) + offset + NAME_OFFSET,
-            entry.FileNameLength // 2,
-        )
-        yield name, entry.FileAttributes
-        if entry.NextEntryOffset == 0:
-            return
-        offset += entry.NextEntryOffset
-
-
 def _enumerate(fd: Handle) -> tuple[list[str], list[str]]:
     """Names of one directory, split into dirs and files, without `.`/`..`."""
     handle = msvcrt.get_osfhandle(fd)
@@ -430,7 +421,7 @@ def _enumerate(fd: Handle) -> tuple[list[str], list[str]]:
             continue
         if status != STATUS_SUCCESS:
             raise _ntstatus_to_oserror(status, None)
-        for name, attrs in _entries(buffer, size):
+        for name, attrs in _entries_in(buffer, iosb.Information):
             if name not in (".", ".."):
                 _split(name, attrs, dirnames, filenames)
 
@@ -463,31 +454,35 @@ def _split(name: str, attrs: int, dirnames: list[str], filenames: list[str]) -> 
         filenames.append(name)
 
 
+class _Frame(NamedTuple):
+    """One directory frame of the walk: its parts, its handle and its names."""
+
+    parts: tuple[str, ...]
+    handle: Handle
+    names: Iterator[str]
+
+
 class WindowsBackend:
     """The collection-path backend. Later slices raise `NotImplementedError`."""
 
     def open_root(self, path: Path) -> Handle:
         return _wrap(
-            _create_file(
-                path,
-                DIR_ACCESS,
-                FILE_FLAG_BACKUP_SEMANTICS,
-            ),
+            _create_file(path, DIR_ACCESS, FILE_FLAG_BACKUP_SEMANTICS),
             binary=False,
         )
 
     def open_dir_at(self, parent: Handle, name: str, *, follow: bool) -> Handle:
         options = DIR_OPTIONS if follow else DIR_OPTIONS | REPARSE_OPTION
-        return _nt_open(parent, name, DIR_ACCESS, options)
+        return _nt_open(parent, name, DIR_ACCESS, options, binary=False)
 
     def open_leaf_at(self, parent: Handle, name: str, *, follow: bool) -> Handle:
         options = LEAF_OPTIONS if follow else LEAF_OPTIONS | REPARSE_OPTION
-        return _nt_open(parent, name, LEAF_ACCESS, options)
+        return _nt_open(parent, name, LEAF_ACCESS, options, binary=True)
 
     def stat_at(self, parent: Handle, name: str, *, follow: bool) -> Stat:
         if follow:
             raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
-        fd = _nt_open(parent, name, ATTR_ACCESS, ANY_OPTIONS | REPARSE_OPTION)
+        fd = _nt_open(parent, name, ATTR_ACCESS, ANY_OPTIONS | REPARSE_OPTION, binary=False)
         try:
             return _stat_of(fd)
         finally:
@@ -511,31 +506,44 @@ class WindowsBackend:
     def walk(self, root: Handle, top: str, *, follow: bool) -> Iterator[Walk]:
         if follow:
             raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
-        stack: list[tuple[tuple[str, ...], Handle]] = [
-            ((top,), self.open_dir_at(root, top, follow=follow))
-        ]
-        current: Handle | None = None
+        # Depth-first, one frame per open directory, so the peak handle count is
+        # the depth of the tree, not its width: `os.fwalk` behaves the same way.
+        top_fd = self.open_dir_at(root, top, follow=follow)
+        dirnames, filenames = _enumerate(top_fd)
+        yield Walk((top,), dirnames, filenames, top_fd)
+        frames: list[_Frame] = [_Frame((top,), top_fd, iter(reversed(dirnames)))]
         try:
-            while stack:
-                relparts, fd = stack.pop()
-                current = fd
-                dirnames, filenames = _enumerate(fd)
-                yield Walk(relparts, dirnames, filenames, fd)
-                for name in reversed(dirnames):
-                    child = self.open_dir_at(fd, name, follow=follow)
-                    if _tag(msvcrt.get_osfhandle(child)).ReparseTag != 0:
+            while frames:
+                relparts, fd, names = frames[-1]
+                descended = False
+                for name in names:
+                    try:
+                        child = self.open_dir_at(fd, name, follow=follow)
+                    except OSError:
+                        # A directory this run cannot list is skipped, not fatal.
+                        continue
+                    try:
+                        tag = _tag(msvcrt.get_osfhandle(child))
+                    except BaseException:
+                        os.close(child)
+                        raise
+                    if tag.ReparseTag != 0:
                         os.close(child)
                         raise OSError(
                             errno.ELOOP,
                             f"{'/'.join((*relparts, name))}: a link appeared during the walk",
                         )
-                    stack.append(((*relparts, name), child))
+                    child_dirs, child_files = _enumerate(child)
+                    yield Walk((*relparts, name), child_dirs, child_files, child)
+                    frames.append(_Frame((*relparts, name), child, iter(reversed(child_dirs))))
+                    descended = True
+                    break
+                if descended:
+                    continue
                 os.close(fd)
-                current = None
+                frames.pop()
         finally:
-            if current is not None:
-                os.close(current)
-            for _parts, fd in stack:
+            for _relparts, fd, _names in frames:
                 os.close(fd)
 
     def close(self, handle: Handle) -> None:
