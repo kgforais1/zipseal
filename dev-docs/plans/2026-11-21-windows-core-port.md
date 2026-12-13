@@ -298,11 +298,15 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 
 - [ ] **1. Spike 2 (native).** Extend `tests/test_windows_spike.py` and run it
       on `windows-2025`, to answer what collection still needs:
-      - open masks: directories with `FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES
-        | SYNCHRONIZE` and `FILE_FLAG_BACKUP_SEMANTICS`, files with
-        `FILE_READ_ATTRIBUTES | SYNCHRONIZE`, all with `FILE_SHARE_READ |
-        FILE_SHARE_WRITE | FILE_SHARE_DELETE`, and
-        `FILE_FLAG_OPEN_REPARSE_POINT` when `follow=False`;
+      - open masks, per method: directories (`open_root`, `open_dir_at`) with
+        `FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE` and
+        `FILE_FLAG_BACKUP_SEMANTICS`; leaves (`open_leaf_at`,
+        `open_for_verify`) with `GENERIC_READ | FILE_READ_ATTRIBUTES |
+        SYNCHRONIZE`, because the collector reads from them later;
+        `create_exclusive` (Slice 4) with `GENERIC_WRITE | SYNCHRONIZE`,
+        `CREATE_NEW` and no sharing; every read open carries
+        `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`, and
+        `FILE_FLAG_OPEN_REPARSE_POINT` only when `follow=False`;
       - `msvcrt.open_osfhandle` on a **directory** handle (spike 1 proved file
         handles only), then that `os.close` releases it and reads/seeks fail
         on a directory as expected;
@@ -333,7 +337,9 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
       `msvcrt.open_osfhandle`; `set_blocking` is a no-op; `listdir`/`lexists`/
       `link`/`rename`/`unlink` use the Win32 calls (`os.link`, `MoveFileExW`).
       - `kind`: a reparse point with `follow=False` is `kind="link"`,
-        `is_reparse=True`; `follow=True` returns the target's kind.
+        `is_reparse=True`. The `follow=True` rule (return the target's
+        kind) is defined for Slice 3 and unreachable from the CLI in this
+        slice, because options reject `--follow-symlinks` on Windows.
       - `mode`: directories `0o755`; files `0o644`, or `0o444` when
         `FILE_ATTRIBUTE_READONLY`.
       - `mtime`: `ftLastWriteTime` to Unix seconds; zero and out-of-range times
@@ -351,7 +357,8 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
       `pyproject.toml`, deselected by default), covering the backend contract
       and the plan's Test list: junction and symlink rejection, identity across
       calls, `stat_at` raising `FileNotFoundError` and `create_exclusive` raising
-      `FileExistsError` per the `RtlNtStatusToDosError` mapping, cycle detection,
+      `FileExistsError` per the `RtlNtStatusToDosError` mapping, a hardlink
+      pair (both names collected, like POSIX), cycle detection,
       Unicode and long paths, output-inside-input
       through `stat_path`, walk paging, dot entries, live-`dirnames` pruning
       with handle closure on abandonment, a swapped component (TOCTOU),
@@ -395,6 +402,11 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 3. **`--follow-symlinks`:** rejected on Windows in options parsing
    (Decision 2). Implementing follow on Windows is Slice 3+ work.
 4. **`create_exclusive`:** refuses until Decision 4 (Slice 4).
+5. **Paths:** one prefix helper normalises absolute paths (`\\?\`, and
+   `\\?\UNC\` for UNC) for roots, `stat_path` and later outputs; relative
+   component names are never prefixed; components over 255 characters are a
+   filesystem error, and trailing dot or space components are rejected
+   rather than silently stripped.
 
 ### Risks for this slice
 
