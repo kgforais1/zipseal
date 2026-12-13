@@ -444,10 +444,11 @@ Run 49137018179 on `windows-2025`, 2026-12-13:
 - **A directory handle wraps to a CRT fd.** `os.read` on it fails, as expected,
   but `os.lseek` on it **succeeds** on this build; `os.set_blocking` remains
   unsupported (spike 1).
-- **A too-small buffer returns nothing usable.** It reports
-  `STATUS_BUFFER_OVERFLOW` with no complete entries, so the walk must grow the
-  buffer and restart the scan, or ask for one entry at a time with a buffer
-  sized to it. Growing while keeping the position is not enough.
+- **A full buffer ends with `NextEntryOffset == 0`, not overflow.** A small
+  buffer returns the entries that fit and `STATUS_SUCCESS`; the walk must keep
+  calling until `STATUS_NO_MORE_FILES`. `STATUS_BUFFER_OVERFLOW` only comes
+  back when not even one entry fits — a name longer than the buffer — and then
+  the buffer must grow. This is the paging strategy for `walk`.
 - **Full-buffer and single-entry enumeration both work**, with the position per
   handle and `RestartScan` only on the first call.
 - Attributes from enumeration classify directories (`FILE_ATTRIBUTE_DIRECTORY`)

@@ -388,30 +388,38 @@ def test_query_directory_single_entry_paging(tmp_path: Path) -> None:
         kernel32.CloseHandle(handle)
 
 
-def test_query_directory_overflow_grows_the_buffer(tmp_path: Path) -> None:
-    """A too-small buffer overflows and returns nothing usable.
+def test_query_directory_buffer_paging(tmp_path: Path) -> None:
+    """Small buffers return partial lists and the walk must keep calling.
 
-    That settles the enumeration strategy: grow and restart, or ask for one
-    entry at a time with a buffer sized to it.
+    A buffer that fills ends with `NextEntryOffset == 0` and
+    `STATUS_SUCCESS`, not `STATUS_BUFFER_OVERFLOW`; overflow only comes back
+    when not even one entry fits, which is a name longer than the buffer.
     """
     _requires_windows()
     (tmp_path / "dir").mkdir()
-    long_name = "long-" + "x" * 200 + ".txt"
+    long_name = "long-" + "y" * 400 + ".txt"
     (tmp_path / "dir" / long_name).write_text("x")
     handle = _open_dir(tmp_path / "dir")
     try:
         size = 128
-        buffer = ctypes.create_string_buffer(size)
-        status, written = _query_directory(handle, buffer, size, False, True)
-        assert status == STATUS_BUFFER_OVERFLOW, f"{status:#010x}"
-        assert not _complete_entries(buffer, written)
-
-        size = 4096
-        buffer = ctypes.create_string_buffer(size)
-        status, _written = _query_directory(handle, buffer, size, False, True)
-        assert status == STATUS_SUCCESS, f"{status:#010x}"
-        names = {name for name, _ in _entries(buffer, size)}
-        assert names == {".", "..", long_name}
+        seen: list[str] = []
+        restart = True
+        for _ in range(40):
+            buffer = ctypes.create_string_buffer(size)
+            status, written = _query_directory(handle, buffer, size, False, restart)
+            restart = False
+            if status == STATUS_NO_MORE_FILES:
+                break
+            if status == STATUS_BUFFER_OVERFLOW:
+                assert not _complete_entries(buffer, written)
+                assert size < 4096, "a name longer than the buffer overflows"
+                size *= 8
+                continue
+            assert status == STATUS_SUCCESS, f"NtQueryDirectoryFile {status:#010x}"
+            seen.extend(name for name, _ in _entries(buffer, size))
+        else:
+            raise AssertionError("enumeration never finished")
+        assert set(seen) == {".", "..", long_name}
     finally:
         kernel32.CloseHandle(handle)
 
