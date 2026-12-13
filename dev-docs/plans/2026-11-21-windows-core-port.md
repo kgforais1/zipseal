@@ -304,12 +304,15 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
         FILE_SHARE_WRITE | FILE_SHARE_DELETE`, and
         `FILE_FLAG_OPEN_REPARSE_POINT` when `follow=False`;
       - `msvcrt.open_osfhandle` on a **directory** handle (spike 1 proved file
-        handles only), then `os.read`/`os.lseek`/`os.fsync`;
+        handles only), then that `os.close` releases it and reads/seeks fail
+        on a directory as expected;
       - `NtQueryDirectoryFile` with `FileFullDirectoryInformation` on that
-        handle: buffer sizing and paging (`RestartScan` on the first call only,
-        position per handle, grow the buffer on `STATUS_BUFFER_OVERFLOW`, stop
-        on `NextEntryOffset == 0`), what a change during enumeration does, and
-        whether `.`/`..` come back;
+        handle: buffer sizing and paging — process entries until
+        `NextEntryOffset == 0`, then call again unless the status is
+        `STATUS_NO_MORE_FILES`; `STATUS_BUFFER_OVERFLOW` means more data is
+        pending and the buffer must grow; `RestartScan` on the first call
+        only; what a change during enumeration does, and whether
+        `.`/`..` come back;
       - `NtQueryInformationFile(FileAttributeTagInformation)`: attributes plus
         reparse tag from a handle, with `FileBasicInformation` for times;
       - `RtlNtStatusToDosError`, so the backend raises the stdlib subclasses;
@@ -335,8 +338,9 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
         `FILE_ATTRIBUTE_READONLY`.
       - `mtime`: `ftLastWriteTime` to Unix seconds; zero and out-of-range times
         follow `_clamp`.
-      - identity: `(volume serial, 64-bit index)`; fail closed on a zero serial
-        or two names sharing one identity.
+      - identity: `(volume serial, 64-bit index)`; fail closed on a zero serial.
+        A directory whose identity matches an ancestor is the cycle check
+        (`collect.py:219`); sibling hardlinks collect normally.
       - exceptions: `RtlNtStatusToDosError` mapped to `FileNotFoundError`,
         `FileExistsError` or `OSError`, because the collection paths branch on
         them.
@@ -346,19 +350,21 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 - [ ] **4. `tests/test_fs_windows.py`,** marked `windows` (registered in
       `pyproject.toml`, deselected by default), covering the backend contract
       and the plan's Test list: junction and symlink rejection, identity across
-      calls, cycle detection, Unicode and long paths, output-inside-input
+      calls, `stat_at` raising `FileNotFoundError` and `create_exclusive` raising
+      `FileExistsError` per the `RtlNtStatusToDosError` mapping, cycle detection,
+      Unicode and long paths, output-inside-input
       through `stat_path`, walk paging, dot entries, live-`dirnames` pruning
       with handle closure on abandonment, a swapped component (TOCTOU),
       `kind="other"`, and NTFS alternate data stream colon names.
 - [ ] **5. CI.** A `windows-2025` job running
       `uv run pytest tests/test_fs_windows.py tests/test_collect.py`, with a
-      `windows` marker registered in `pyproject.toml`. The full suite and its
-      triage belong to Slice 5: `chmod`/permission-bit tests, undecodable
-      names, symlink-privilege tests, and the existing suite's POSIX-only
-      assertions are listed there with a per-test rationale and
-      `xfail(strict=True)` where they must still fail. `tests/test_fs.py`
-      constructs `PosixBackend` directly, so it stays POSIX-only (deferred to
-      that triage as well).
+      `windows` marker registered in `pyproject.toml`. Because that job runs
+      `tests/test_collect.py`, its Windows-unsafe tests carry a per-test
+      `skipif(os.name == "nt")` or `xfail(strict=True)` in this slice:
+      `test_permission_bits_and_order` (mode synthesis), the symlink tests
+      (privilege) and `test_undecodable_names` (skipped on darwin today). The
+      full suite and its triage belong to Slice 5, and `tests/test_fs.py`
+      constructs `PosixBackend` directly, so it stays POSIX-only there.
 - [ ] **6. Docs.** `SPEC.md` status and §6.5, `AGENTS.md`,
       `CHANGELOG.dev.md`, and these boxes.
 
@@ -370,8 +376,10 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 - `open_leaf_at(follow=False)` on a reparse point opens the link itself;
   `follow=True` resolves it, and `collect`'s cycle check still compares
   identities.
-- `Handle` stays `int`; Win32 handles are wrapped with `msvcrt.open_osfhandle`
-  for I/O, as the spike established.
+- `Handle` stays `int`. Handles the collector sees are CRT fds wrapped with
+  `msvcrt.open_osfhandle`, so `close` is `os.close`; internal identity uses
+  `msvcrt.get_osfhandle` plus `GetFileInformationByHandle`, and
+  `os.stat`'s `st_dev`/`st_ino` are never consulted.
 - Decision 4 (ACLs) stays open: `create_exclusive(path, mode)` keeps the mode
   argument, and the Windows implementation must apply a restrictive ACL or
   refuse — not create a full-access file.
