@@ -333,7 +333,7 @@ def test_directory_handle_is_a_crt_fd_but_not_readable(tmp_path: Path) -> None:
 
 
 def test_query_directory_full_buffer(tmp_path: Path) -> None:
-    """One big buffer enumerates names and attributes; no dot entries come back."""
+    """One big buffer enumerates names and attributes; dot entries come back."""
     _requires_windows()
     (tmp_path / "dir").mkdir()
     (tmp_path / "dir" / "a.txt").write_text("x")
@@ -389,14 +389,18 @@ def test_query_directory_single_entry_paging(tmp_path: Path) -> None:
 
 
 def test_query_directory_buffer_paging(tmp_path: Path) -> None:
-    """Small buffers return partial lists and the walk must keep calling.
+    """Paging: partial lists, and keeping complete entries across an overflow.
 
-    A buffer that fills ends with `NextEntryOffset == 0` and
-    `STATUS_SUCCESS`, not `STATUS_BUFFER_OVERFLOW`; overflow only comes back
-    when not even one entry fits, which is a name longer than the buffer.
+    A buffer that fills ends the list with `NextEntryOffset == 0` and returns
+    `STATUS_SUCCESS`, so the walk keeps calling until `STATUS_NO_MORE_FILES`.
+    When a name does not fit, the call returns `STATUS_BUFFER_OVERFLOW` with
+    whatever entries did fit; those are kept and the walk grows the buffer
+    rather than restarting, which would repeat them.
     """
     _requires_windows()
     (tmp_path / "dir").mkdir()
+    for i in range(6):
+        (tmp_path / "dir" / f"s{i}.txt").write_text("x")
     long_name = "long-" + "y" * 400 + ".txt"
     (tmp_path / "dir" / long_name).write_text("x")
     handle = _open_dir(tmp_path / "dir")
@@ -404,6 +408,8 @@ def test_query_directory_buffer_paging(tmp_path: Path) -> None:
         size = 128
         seen: list[str] = []
         restart = True
+        overflows = 0
+        kept_from_overflow = 0
         for _ in range(40):
             buffer = ctypes.create_string_buffer(size)
             status, written = _query_directory(handle, buffer, size, False, restart)
@@ -411,15 +417,21 @@ def test_query_directory_buffer_paging(tmp_path: Path) -> None:
             if status == STATUS_NO_MORE_FILES:
                 break
             if status == STATUS_BUFFER_OVERFLOW:
-                assert not _complete_entries(buffer, written)
-                assert size < 4096, "a name longer than the buffer overflows"
+                overflows += 1
+                kept = _complete_entries(buffer, written)
+                kept_from_overflow += len(kept)
+                seen.extend(name for name, _ in kept)
                 size *= 8
                 continue
             assert status == STATUS_SUCCESS, f"NtQueryDirectoryFile {status:#010x}"
             seen.extend(name for name, _ in _entries(buffer, size))
         else:
             raise AssertionError("enumeration never finished")
-        assert set(seen) == {".", "..", long_name}
+        expected = {".", "..", long_name} | {f"s{i}.txt" for i in range(6)}
+        assert set(seen) == expected
+        assert len(seen) == len(expected)
+        assert overflows >= 1, "the long name never overflowed the buffer"
+        assert kept_from_overflow >= 1, "overflow returned no complete entries"
     finally:
         kernel32.CloseHandle(handle)
 
