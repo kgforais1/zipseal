@@ -383,6 +383,94 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 - [ ] **6. Docs.** `SPEC.md` status and §6.5, `AGENTS.md`,
       `CHANGELOG.dev.md`, and these boxes.
 
+### Chunk 2 design — `src/zipseal/fs_windows.py`
+
+Target: one module under 500 lines, importable only on Windows, with no
+change to shared code in this chunk (wiring is chunk 3).
+
+#### Layout
+
+| Part | Contents |
+|---|---|
+| Guard | `sys.platform == "win32"` check, `from __future__ import annotations`, `# pyright: reportPossiblyUnboundVariable=false` |
+| Constants | the access masks, attributes, dispositions, info classes and NTSTATUS values the probe settled |
+| Structures | `UNICODE_STRING`, `OBJECT_ATTRIBUTES`, `IO_STATUS_BLOCK`, `BY_HANDLE_FILE_INFORMATION`, `FILE_DIRECTORY_INFORMATION` (ends at `FileNameLength`, names at the fixed-part size), `FILE_BASIC_INFORMATION`, `FILE_ATTRIBUTE_TAG_INFORMATION` |
+| Private helpers | `_prefixed`, `_create_file`, `_nt_open`, `_win32_to_oserror`, `_stat_of`, `_enumerate` |
+| `WindowsBackend` | the protocol methods below |
+
+#### Method by method
+
+- `open_root(path)`: `\\?\`-prefixed `CreateFileW` with
+  `FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE` and
+  `BACKUP_SEMANTICS`, full sharing, wrapped with `open_osfhandle`; errors mapped.
+- `open_dir_at(parent, name, *, follow)`: `NtCreateFile` relative with the same
+  access, plus `FILE_FLAG_OPEN_REPARSE_POINT` when `follow=False`.
+- `open_leaf_at(parent, name, *, follow)`: `NtCreateFile` relative with
+  `GENERIC_READ | FILE_READ_ATTRIBUTES | SYNCHRONIZE`, plus
+  `FILE_FLAG_OPEN_REPARSE_POINT` when `follow=False`.
+- `stat_at(parent, name, *, follow)`: open the child by name with
+  `FILE_READ_ATTRIBUTES | SYNCHRONIZE` (plus the reparse flag when not
+  following), build the `Stat`, close. Symmetric with POSIX `os.stat`.
+- `fstat(handle)`: `msvcrt.get_osfhandle`, then
+  `GetFileInformationByHandle` (identity, size) and `NtQueryInformationFile`
+  for `FileAttributeTagInformation` (attributes, reparse tag) and
+  `FileBasicInformation` (times). Never `os.fstat`, whose `st_dev` is not the
+  serial.
+- `stat_path(path, *, follow=True)`: the same, opening by prefixed path, so the
+  identity matches `stat_at` and `fstat` exactly and `_OutputFilter` still
+  matches.
+- `close(handle)`: `os.close`.
+- `set_blocking(handle, blocking)`: no-op; the probe proved it unsupported.
+- Fail closed with a clear `NotImplementedError` naming the slice that lands
+  it: `open_for_verify`, `create_exclusive` (Decision 4), `read`, `pread`,
+  `write`, `rewind`, `fsync`, `listdir`, `lexists`, `link`, `rename`, `unlink`.
+
+#### Walk design
+
+- Open `top` under `root`, then keep a FIFO of `(relparts, handle)`.
+- For each directory, `_enumerate(fd)` returns `(dirnames, filenames)`, dropping
+  `.` and `..`, and puts `FILE_ATTRIBUTE_DIRECTORY` entries in `dirnames` —
+  reparse points included, so the caller's `stat_at(follow=False)` returns
+  `kind="link"` and prunes them.
+- Yield `Walk(relparts, dirnames, filenames, fd)`; `dirnames` is the live list,
+  so after the body resumes the walk opens each surviving name, pushes it, and
+  closes the directory's handle. The handle therefore closes when the walk
+  leaves the directory, and ancestors stay open while descending.
+- A `finally` closes every handle still held (the current one plus the pending
+  stack), so an early `close()` or an error cannot leak.
+- `_enumerate` paging, as the probe settled it: a 4096-byte buffer,
+  `RestartScan` on the first call only, `STATUS_SUCCESS` with
+  `NextEntryOffset == 0` ends that buffer and the loop continues,
+  `STATUS_NO_MORE_FILES` ends the directory, and `STATUS_BUFFER_OVERFLOW`
+  grows the buffer by 8 and continues from the position, never restarting,
+  keeping any complete entries already written.
+
+#### Stat synthesis
+
+- `kind`: `link` when `ReparseTag != 0`; otherwise `dir`, `file` or `other` from
+  the attributes.
+- `is_reparse`: `ReparseTag != 0`.
+- `mode`: directories `0o755`; files `0o644`, or `0o444` with
+  `FILE_ATTRIBUTE_READONLY`.
+- `mtime`: `FileBasicInformation.LastWriteTime` to Unix seconds; zero and
+  out-of-range values fall through `_clamp` unchanged.
+- `identity`: `(volume serial, file index)`; a zero serial is accepted within a
+  root.
+- `size`: from `BY_HANDLE_FILE_INFORMATION`.
+
+#### Errors
+
+- Every native failure maps `GetLastError` to `OSError(errno, ...)` using the
+  `errno` module's constants, so `FileNotFoundError`, `FileExistsError` and
+  `PermissionError` appear where the shared code branches on them. Windows has
+  no `ELOOP`, and no POSIX test in this slice depends on one.
+
+#### Not in this chunk
+
+- `get_backend()` wiring and the `--follow-symlinks` rejection (chunk 3),
+  `tests/test_fs_windows.py` (chunk 4), the `windows-2025` job (chunk 5) and
+  the docs pass (chunk 6).
+
 ### Interface notes for review
 
 - The walk yields names only. `collect` sorts the names and calls back into
