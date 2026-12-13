@@ -286,6 +286,84 @@ Run 48710735863 on `windows-2025`, 2026-12-11:
 
 Slice 1: 4–6 focused days, including the spike and the contract tests.
 
+## Slice 2 — Windows collection and walking
+
+Goal: a `WindowsBackend` in `src/zipseal/fs_windows.py` that answers the
+`Backend` protocol so `collect()` walks inputs on Windows with the safety
+properties `SPEC.md` §6.5 asks for, and a `windows-2025` CI job that runs the
+fast suite plus the Windows tests. The POSIX backend and the shared collector
+logic are unchanged.
+
+### Chunks (each a commit, each reviewed)
+
+- [ ] **1. Spike 2 (native).** Extend `tests/test_windows_spike.py` and run it
+      on `windows-2025` to answer what collection still needs:
+      - `NtQueryDirectoryFile` with `FileDirectoryInformation` or
+        `FileFullDirectoryInformation` on a held directory handle: do children
+        come back with names, attributes and reparse tags, and how must the
+        buffer be paged for a long directory?
+      - `NtQueryInformationFile(FileAttributeTagInformation)` on a handle:
+        attributes plus reparse tag without a path lookup, which is how
+        `kind = "link"` and `is_reparse` are decided for `follow=False`.
+      - Size and mtime from a handle (`GetFileInformationByHandle` size,
+        `GetFileInformationByHandle` or `FileBasicInformation` times).
+      - `CreateFileW` with the `\\?\` prefix on a long path and on non-ASCII
+        names.
+      Findings are recorded here; the probe stays a skipped, deselected test.
+- [ ] **2. `src/zipseal/fs_windows.py`.** The `Backend` protocol implemented
+      with `ctypes`: `open_root`/`open_dir_at`/`open_leaf_at` through
+      `NtCreateFile` with `OBJECT_ATTRIBUTES.RootDirectory` (roots by path),
+      `stat_at`/`fstat` from `GetFileInformationByHandle` plus the tag query,
+      `walk` from `NtQueryDirectoryFile` yielding a live `dirnames` list of
+      names, and `lexists`/`listdir`/`link`/`rename`/`unlink` through the Win32
+      equivalents (`os.link`, `MoveFileExW`).
+- [ ] **3. Wiring.** `get_backend()` returns it on `nt`; nothing else changes
+      and the POSIX path is untouched.
+- [ ] **4. Tests.** `tests/test_fs_windows.py`, marked `windows` and skipped
+      off Windows, covering the backend contract plus the plan's Test list:
+      junction and symlink rejection, identity across calls, cycle detection,
+      Unicode and long paths, and output-inside-input.
+- [ ] **5. CI.** A `windows-2025` job in `ci.yml` running the fast suite, with
+      the triage recorded in the plan: `chmod`/permission-bit tests, undecodable
+      names, symlink privilege and any other POSIX-only assertions are skipped
+      or adapted there, never silently dropped.
+- [ ] **6. Docs.** `SPEC.md` status and §6.5 note the Windows support,
+      `AGENTS.md`, `CHANGELOG.dev.md`, and this plan's boxes.
+
+### Interface notes for review
+
+- The walk yields names only. `collect` sorts the names and calls back into
+  `stat_at` for each one, so `Walk.relparts` is built by the collector from
+  the parent parts plus each name, exactly as on POSIX.
+- `open_leaf_at(follow=False)` on a reparse point opens the link itself;
+  `follow=True` resolves it, and `collect`'s cycle check still compares
+  identities.
+- `Handle` stays `int`; Win32 handles are wrapped with `msvcrt.open_osfhandle`
+  for I/O, as the spike established.
+- Decision 4 (ACLs) stays open: `create_exclusive(path, mode)` keeps the mode
+  argument, and the Windows implementation must apply a restrictive ACL or
+  refuse — not create a full-access file.
+
+### Open questions for review
+
+- Directory enumeration: `NtQueryDirectoryFile` on the held handle (preferred,
+  keeps the traversal descriptor-relative) versus `FindFirstFileW` on rebuilt
+  paths. Long-directory paging and restart semantics need to be pinned before
+  the code is written.
+- Reparse policy beyond symlinks and junctions: OneDrive placeholders, mount
+  points and unknown tags. Proposal: treat every reparse point as unsafe
+  (Decision 2) and skip with a warning unless `--follow-symlinks`.
+- The parent of an input is opened by path (no `dir_fd` equivalent), so the
+  POSIX analogue of "symlinks above the input resolve normally" needs an
+  explicit statement for Windows.
+- Long paths: which layers need the `\\?\` prefix (input paths, temp names,
+  final names), and how that interacts with the 255-character component limit.
+
+### Estimate
+
+3–5 focused days: spike 2 half a day, `fs_windows.py` a day and a half, tests
+and `windows-2025` triage a day, then the matrix.
+
 ## Phases
 
 - [x] Design/native spike; record findings here.
