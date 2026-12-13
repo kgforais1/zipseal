@@ -14,8 +14,8 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple
 
 from zipseal.fs import Handle, Stat, Walk
 
@@ -470,12 +470,19 @@ def _split(name: str, attrs: int, dirnames: list[str], filenames: list[str]) -> 
         filenames.append(name)
 
 
-class _Frame(NamedTuple):
-    """One directory frame of the walk: its parts, its handle and its names."""
+@dataclass
+class _Frame:
+    """One directory frame of the walk: its parts, its handle, and its names.
+
+    `names` is the live list the caller prunes in place, exactly as `os.fwalk`
+    passes it on; the pending children are read from it only when the walk
+    resumes, so a pruned name is never descended into.
+    """
 
     parts: tuple[str, ...]
     handle: Handle
-    names: Iterator[str]
+    names: list[str]
+    descended: set[str] = field(default_factory=set)
 
 
 class WindowsBackend:
@@ -525,20 +532,23 @@ class WindowsBackend:
         # Depth-first, one frame per open directory, so the peak handle count is
         # the depth of the tree, not its width: `os.fwalk` behaves the same way.
         top_fd = self.open_dir_at(root, top, follow=follow)
-        frames: list[_Frame] = [_Frame((top,), top_fd, iter(()))]
+        frames: list[_Frame] = [_Frame((top,), top_fd, [])]
         current: Handle | None = None
         try:
             dirnames, filenames = _enumerate(top_fd)
-            frames[0] = _Frame((top,), top_fd, iter(reversed(dirnames)))
+            frames[0].names = dirnames
             yield Walk((top,), dirnames, filenames, top_fd)
             while frames:
-                relparts, fd, names = frames[-1]
+                frame = frames[-1]
                 descended = False
-                for name in names:
+                for name in reversed(frame.names):
+                    if name in frame.descended:
+                        continue
                     try:
-                        child = self.open_dir_at(fd, name, follow=follow)
+                        child = self.open_dir_at(frame.handle, name, follow=follow)
                     except OSError:
                         # A directory this run cannot list is skipped, not fatal.
+                        frame.descended.add(name)
                         continue
                     current = child
                     try:
@@ -552,7 +562,7 @@ class WindowsBackend:
                         current = None
                         raise OSError(
                             errno.ELOOP,
-                            f"{'/'.join((*relparts, name))}: a link appeared during the walk",
+                            f"{'/'.join((*frame.parts, name))}: a link appeared during the walk",
                         )
                     try:
                         child_dirs, child_files = _enumerate(child)
@@ -560,20 +570,21 @@ class WindowsBackend:
                         os.close(child)
                         current = None
                         raise
-                    frames.append(_Frame((*relparts, name), child, iter(reversed(child_dirs))))
+                    frames.append(_Frame((*frame.parts, name), child, child_dirs))
                     current = None
-                    yield Walk((*relparts, name), child_dirs, child_files, child)
+                    frame.descended.add(name)
+                    yield Walk((*frame.parts, name), child_dirs, child_files, child)
                     descended = True
                     break
                 if descended:
                     continue
-                os.close(fd)
+                os.close(frame.handle)
                 frames.pop()
         finally:
             if current is not None:
                 os.close(current)
-            for _relparts, fd, _names in frames:
-                os.close(fd)
+            for frame in frames:
+                os.close(frame.handle)
 
     def close(self, handle: Handle) -> None:
         os.close(handle)
