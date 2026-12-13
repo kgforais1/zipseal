@@ -351,10 +351,14 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
       with handle closure on abandonment, a swapped component (TOCTOU),
       `kind="other"`, and NTFS alternate data stream colon names.
 - [ ] **5. CI.** A `windows-2025` job running
-      `uv run pytest tests/test_fs_windows.py tests/test_collect.py`. The full
-      suite and its triage belong to Slice 5: `chmod`/permission-bit tests,
-      undecodable names and symlink-privilege tests are listed there with a
-      per-test rationale and `xfail(strict=True)` where they must still fail.
+      `uv run pytest tests/test_fs_windows.py tests/test_collect.py`, with a
+      `windows` marker registered in `pyproject.toml`. The full suite and its
+      triage belong to Slice 5: `chmod`/permission-bit tests, undecodable
+      names, symlink-privilege tests, and the existing suite's POSIX-only
+      assertions are listed there with a per-test rationale and
+      `xfail(strict=True)` where they must still fail. `tests/test_fs.py`
+      constructs `PosixBackend` directly, so it stays POSIX-only (deferred to
+      that triage as well).
 - [ ] **6. Docs.** `SPEC.md` status and §6.5, `AGENTS.md`,
       `CHANGELOG.dev.md`, and these boxes.
 
