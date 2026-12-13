@@ -288,53 +288,81 @@ Slice 1: 4–6 focused days, including the spike and the contract tests.
 
 ## Slice 2 — Windows collection and walking
 
-Goal: a `WindowsBackend` in `src/zipseal/fs_windows.py` that answers the
-`Backend` protocol so `collect()` walks inputs on Windows with the safety
-properties `SPEC.md` §6.5 asks for, and a `windows-2025` CI job that runs the
-fast suite plus the Windows tests. The POSIX backend and the shared collector
-logic are unchanged.
+Goal: a `WindowsBackend` in `src/zipseal/fs_windows.py` that answers the whole
+`Backend` protocol so `collect()` walks inputs on Windows with the properties
+`SPEC.md` §6.5 asks for, and a `windows-2025` job that runs the collection
+tests. Methods that belong to later slices fail closed rather than
+half-working. The POSIX backend and the shared collector logic are unchanged.
 
 ### Chunks (each a commit, each reviewed)
 
 - [ ] **1. Spike 2 (native).** Extend `tests/test_windows_spike.py` and run it
-      on `windows-2025` to answer what collection still needs:
-      - `NtQueryDirectoryFile` with `FileDirectoryInformation` or
-        `FileFullDirectoryInformation` on a held directory handle: do children
-        come back with names, attributes and reparse tags, and how must the
-        buffer be paged for a long directory?
-      - `NtQueryInformationFile(FileAttributeTagInformation)` on a handle:
-        attributes plus reparse tag without a path lookup, which is how
-        `kind = "link"` and `is_reparse` are decided for `follow=False`.
-      - Size and mtime from a handle (`GetFileInformationByHandle` size,
-        `GetFileInformationByHandle` or `FileBasicInformation` times).
-      - `CreateFileW` with the `\\?\` prefix on a long path and on non-ASCII
-        names.
-      Findings are recorded here; the probe stays a skipped, deselected test.
-- [ ] **2. `src/zipseal/fs_windows.py`.** The `Backend` protocol implemented
-      with `ctypes`: `open_root`/`open_dir_at`/`open_leaf_at` through
-      `NtCreateFile` with `OBJECT_ATTRIBUTES.RootDirectory` (roots by path),
-      `stat_at`/`fstat` from `GetFileInformationByHandle` plus the tag query,
-      `walk` from `NtQueryDirectoryFile` yielding a live `dirnames` list of
-      names, and `lexists`/`listdir`/`link`/`rename`/`unlink` through the Win32
-      equivalents (`os.link`, `MoveFileExW`).
-- [ ] **3. Wiring.** `get_backend()` returns it on `nt`; nothing else changes
-      and the POSIX path is untouched.
-- [ ] **4. Tests.** `tests/test_fs_windows.py`, marked `windows` and skipped
-      off Windows, covering the backend contract plus the plan's Test list:
-      junction and symlink rejection, identity across calls, cycle detection,
-      Unicode and long paths, and output-inside-input.
-- [ ] **5. CI.** A `windows-2025` job in `ci.yml` running the fast suite, with
-      the triage recorded in the plan: `chmod`/permission-bit tests, undecodable
-      names, symlink privilege and any other POSIX-only assertions are skipped
-      or adapted there, never silently dropped.
-- [ ] **6. Docs.** `SPEC.md` status and §6.5 note the Windows support,
-      `AGENTS.md`, `CHANGELOG.dev.md`, and this plan's boxes.
+      on `windows-2025`, to answer what collection still needs:
+      - open masks: directories with `FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES
+        | SYNCHRONIZE` and `FILE_FLAG_BACKUP_SEMANTICS`, files with
+        `FILE_READ_ATTRIBUTES | SYNCHRONIZE`, all with `FILE_SHARE_READ |
+        FILE_SHARE_WRITE | FILE_SHARE_DELETE`, and
+        `FILE_FLAG_OPEN_REPARSE_POINT` when `follow=False`;
+      - `msvcrt.open_osfhandle` on a **directory** handle (spike 1 proved file
+        handles only), then `os.read`/`os.lseek`/`os.fsync`;
+      - `NtQueryDirectoryFile` with `FileFullDirectoryInformation` on that
+        handle: buffer sizing and paging (`RestartScan` on the first call only,
+        position per handle, grow the buffer on `STATUS_BUFFER_OVERFLOW`, stop
+        on `NextEntryOffset == 0`), what a change during enumeration does, and
+        whether `.`/`..` come back;
+      - `NtQueryInformationFile(FileAttributeTagInformation)`: attributes plus
+        reparse tag from a handle, with `FileBasicInformation` for times;
+      - `RtlNtStatusToDosError`, so the backend raises the stdlib subclasses;
+      - `CreateFileW` with the `\\?\` prefix on a long path, on non-ASCII
+        names, and `\\?\UNC\` for a UNC path.
+      Findings are recorded here; the probe stays a deselected, skipped test.
+- [ ] **2. `src/zipseal/fs_windows.py`,** implementing the whole protocol:
+      opens through `NtCreateFile` (roots and `stat_path` through `CreateFileW`
+      with the prefix helper); `stat_at`/`fstat`/`stat_path` from
+      `GetFileInformationByHandle` plus the attribute/tag query, never
+      `os.stat` (its `st_dev` is not the serial, per spike 1); `walk` from
+      `NtQueryDirectoryFile`, buffering one directory's names into the live
+      `dirnames` list, holding ancestor handles while descending, and closing
+      everything on exhaustion, error or `close()`; `open_for_verify` and
+      `create_exclusive` fail closed — `create_exclusive` refuses until the
+      Decision-4 ACL exists, because a full-access file is not acceptable;
+      `read`/`pread`/`write`/`rewind`/`fsync`/`close` go through
+      `msvcrt.open_osfhandle`; `set_blocking` is a no-op; `listdir`/`lexists`/
+      `link`/`rename`/`unlink` use the Win32 calls (`os.link`, `MoveFileExW`).
+      - `kind`: a reparse point with `follow=False` is `kind="link"`,
+        `is_reparse=True`; `follow=True` returns the target's kind.
+      - `mode`: directories `0o755`; files `0o644`, or `0o444` when
+        `FILE_ATTRIBUTE_READONLY`.
+      - `mtime`: `ftLastWriteTime` to Unix seconds; zero and out-of-range times
+        follow `_clamp`.
+      - identity: `(volume serial, 64-bit index)`; fail closed on a zero serial
+        or two names sharing one identity.
+      - exceptions: `RtlNtStatusToDosError` mapped to `FileNotFoundError`,
+        `FileExistsError` or `OSError`, because the collection paths branch on
+        them.
+- [ ] **3. Wiring.** `get_backend()` returns it on `nt`; `--follow-symlinks` is
+      rejected on Windows in options parsing (Decision 2); nothing shared
+      changes.
+- [ ] **4. `tests/test_fs_windows.py`,** marked `windows` (registered in
+      `pyproject.toml`, deselected by default), covering the backend contract
+      and the plan's Test list: junction and symlink rejection, identity across
+      calls, cycle detection, Unicode and long paths, output-inside-input
+      through `stat_path`, walk paging, dot entries, live-`dirnames` pruning
+      with handle closure on abandonment, a swapped component (TOCTOU),
+      `kind="other"`, and NTFS alternate data stream colon names.
+- [ ] **5. CI.** A `windows-2025` job running
+      `uv run pytest tests/test_fs_windows.py tests/test_collect.py`. The full
+      suite and its triage belong to Slice 5: `chmod`/permission-bit tests,
+      undecodable names and symlink-privilege tests are listed there with a
+      per-test rationale and `xfail(strict=True)` where they must still fail.
+- [ ] **6. Docs.** `SPEC.md` status and §6.5, `AGENTS.md`,
+      `CHANGELOG.dev.md`, and these boxes.
 
 ### Interface notes for review
 
 - The walk yields names only. `collect` sorts the names and calls back into
-  `stat_at` for each one, so `Walk.relparts` is built by the collector from
-  the parent parts plus each name, exactly as on POSIX.
+  `stat_at` for each one, so `Walk.relparts` is built by the collector from the
+  parent parts plus each name, exactly as on POSIX.
 - `open_leaf_at(follow=False)` on a reparse point opens the link itself;
   `follow=True` resolves it, and `collect`'s cycle check still compares
   identities.
@@ -344,25 +372,35 @@ logic are unchanged.
   argument, and the Windows implementation must apply a restrictive ACL or
   refuse — not create a full-access file.
 
-### Open questions for review
+### Open questions for review — proposals
 
-- Directory enumeration: `NtQueryDirectoryFile` on the held handle (preferred,
-  keeps the traversal descriptor-relative) versus `FindFirstFileW` on rebuilt
-  paths. Long-directory paging and restart semantics need to be pinned before
-  the code is written.
-- Reparse policy beyond symlinks and junctions: OneDrive placeholders, mount
-  points and unknown tags. Proposal: treat every reparse point as unsafe
-  (Decision 2) and skip with a warning unless `--follow-symlinks`.
-- The parent of an input is opened by path (no `dir_fd` equivalent), so the
-  POSIX analogue of "symlinks above the input resolve normally" needs an
-  explicit statement for Windows.
-- Long paths: which layers need the `\\?\` prefix (input paths, temp names,
-  final names), and how that interacts with the 255-character component limit.
+1. **Enumeration:** `NtQueryDirectoryFile` on the held handle (decided).
+   `FindFirstFileW` is rejected because it needs full paths and would give up
+   descriptor-relative traversal.
+2. **Reparse points above an input:** the input's parent is opened by path, so
+   reparse points above the input resolve, matching POSIX's "symlinks above the
+   input resolve normally". From the input down, reparse points are unsafe.
+3. **`--follow-symlinks`:** rejected on Windows in options parsing
+   (Decision 2). Implementing follow on Windows is Slice 3+ work.
+4. **`create_exclusive`:** refuses until Decision 4 (Slice 4).
+
+### Risks for this slice
+
+- Defender and other AV tools lock enumerated files intermittently. Opens use
+  full sharing, and a locked file is a warning-skip, never a silent inclusion.
+- OneDrive placeholders are reparse points, so before hydration they are
+  skipped as unsafe and cannot be archived; record this as a known limitation.
+- UNC/SMB identity can be degenerate; the identity is still compared, and
+  duplicates fail closed.
+- ReFS 128-bit file ids truncate to 64 bits here, so two ids could collide;
+  an identity collision fails closed.
+- CRT fd limits: the collector holds one fd per ancestor, bounded by the walk's
+  lifetime.
 
 ### Estimate
 
 3–5 focused days: spike 2 half a day, `fs_windows.py` a day and a half, tests
-and `windows-2025` triage a day, then the matrix.
+and the CI job a day, then review.
 
 ## Phases
 
