@@ -198,7 +198,14 @@ POSIX = PosixBackend()
 
 
 def get_backend() -> Backend:
-    """Return the backend for this platform; Windows lands in a later slice."""
+    """Return the backend for this platform.
+
+    The Windows backend covers collection only; sources, verification, output
+    and publication still raise `NotImplementedError`, so a run that reaches
+    one fails loudly rather than half-working.
+    """
     if os.name == "nt":  # pragma: no cover - exercised on Windows only
-        raise NotImplementedError("the Windows filesystem backend is not implemented yet")
+        from zipseal.fs_windows import WindowsBackend
+
+        return WindowsBackend()
     return POSIX
