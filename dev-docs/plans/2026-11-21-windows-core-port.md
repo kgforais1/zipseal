@@ -400,22 +400,32 @@ change to shared code in this chunk (wiring is chunk 3).
 
 #### Method by method
 
-- `open_root(path)`: `\\?\`-prefixed `CreateFileW` with
-  `FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE` and
-  `BACKUP_SEMANTICS`, full sharing, wrapped with `open_osfhandle`; errors mapped.
-- `open_dir_at(parent, name, *, follow)`: `NtCreateFile` relative with the same
-  access, plus `FILE_FLAG_OPEN_REPARSE_POINT` when `follow=False`.
-- `open_leaf_at(parent, name, *, follow)`: `NtCreateFile` relative with
-  `GENERIC_READ | FILE_READ_ATTRIBUTES | SYNCHRONIZE`, plus
-  `FILE_FLAG_OPEN_REPARSE_POINT` when `follow=False`.
-- `stat_at(parent, name, *, follow)`: open the child by name with
-  `FILE_READ_ATTRIBUTES | SYNCHRONIZE` (plus the reparse flag when not
-  following), build the `Stat`, close. Symmetric with POSIX `os.stat`.
+`NtCreateFile` needs the whole row, not just the access mask, so each call is
+specified as (access, disposition, `CreateOptions`, share,
+`OBJECT_ATTRIBUTES.Attributes`):
+
+| Method | Access | Disposition | CreateOptions | Share |
+|---|---|---|---|---|
+| `open_root` | `FILE_LIST_DIRECTORY \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_REPARSE_POINT` | full |
+| `open_dir_at` | same | `FILE_OPEN` | `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
+| `open_leaf_at` | `GENERIC_READ \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_NON_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
+| `stat_at` | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_REPARSE_POINT` when not following, `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT` when following | full |
+
+`OBJECT_ATTRIBUTES.Attributes` is `OBJ_CASE_INSENSITIVE` (as in the probe), and
+every handle is wrapped with `msvcrt.open_osfhandle`: directories with
+`os.O_RDONLY`, leaves with `os.O_RDONLY | os.O_BINARY`. If the wrap fails, the
+raw handle is closed before the error propagates, so no handle is leaked.
+
+- `open_root(path)`: `\\?\`-prefixed `CreateFileW` with the `open_root` row
+  above; errors mapped.
 - `fstat(handle)`: `msvcrt.get_osfhandle`, then
   `GetFileInformationByHandle` (identity, size) and `NtQueryInformationFile`
   for `FileAttributeTagInformation` (attributes, reparse tag) and
   `FileBasicInformation` (times). Never `os.fstat`, whose `st_dev` is not the
   serial.
+- `follow=True` raises `NotImplementedError` in this slice: Decision 2 rejects
+  `--follow-symlinks` on Windows, and a half-implemented follow is worse than
+  none. Slice 3 implements it, with tests.
 - `stat_path(path, *, follow=True)`: the same, opening by prefixed path, so the
   identity matches `stat_at` and `fstat` exactly and `_OutputFilter` still
   matches.
@@ -427,11 +437,19 @@ change to shared code in this chunk (wiring is chunk 3).
 
 #### Walk design
 
-- Open `top` under `root`, then keep a FIFO of `(relparts, handle)`.
-- For each directory, `_enumerate(fd)` returns `(dirnames, filenames)`, dropping
-  `.` and `..`, and puts `FILE_ATTRIBUTE_DIRECTORY` entries in `dirnames` —
-  reparse points included, so the caller's `stat_at(follow=False)` returns
-  `kind="link"` and prunes them.
+- Open `top` under `root`, then keep a **DFS stack** of
+  `(relparts, handle)`, matching `os.fwalk`'s order; children are pushed in
+  reverse so the sorted names come out in order. A FIFO would hold every
+  sibling's handle open at once.
+- `_enumerate(fd)` returns `(dirnames, filenames)`, dropping `.` and `..`, and
+  puts `FILE_ATTRIBUTE_DIRECTORY` entries in `dirnames`. An entry with
+  `FILE_ATTRIBUTE_REPARSE_POINT` is **never** a dirname: it is returned as a
+  filename, so the caller's `stat_at(follow=False)` reports `kind="link"`, warns
+  and skips it — visible, not silent.
+- After the body resumes, the walk opens each surviving name, and for each
+  child it queries `FileAttributeTagInformation`: a reparse tag that appeared
+  since enumeration re-classifies that name as a filename (close the handle, do
+  not descend), so a swap cannot turn into traversal.
 - Yield `Walk(relparts, dirnames, filenames, fd)`; `dirnames` is the live list,
   so after the body resumes the walk opens each surviving name, pushes it, and
   closes the directory's handle. The handle therefore closes when the walk
@@ -442,8 +460,10 @@ change to shared code in this chunk (wiring is chunk 3).
   `RestartScan` on the first call only, `STATUS_SUCCESS` with
   `NextEntryOffset == 0` ends that buffer and the loop continues,
   `STATUS_NO_MORE_FILES` ends the directory, and `STATUS_BUFFER_OVERFLOW`
-  grows the buffer by 8 and continues from the position, never restarting,
-  keeping any complete entries already written.
+  grows the buffer by 8 and continues from the position, never restarting.
+  Parsing is bounded by `IO_STATUS_BLOCK.Information`, not the buffer size, so
+  stale bytes are never read as entries; on overflow only the complete entries
+  within `Information` are kept; growth is capped, and a cap hit fails closed.
 
 #### Stat synthesis
 
@@ -454,16 +474,24 @@ change to shared code in this chunk (wiring is chunk 3).
   `FILE_ATTRIBUTE_READONLY`.
 - `mtime`: `FileBasicInformation.LastWriteTime` to Unix seconds; zero and
   out-of-range values fall through `_clamp` unchanged.
-- `identity`: `(volume serial, file index)`; a zero serial is accepted within a
-  root.
+- `identity`: `(volume serial, file index)`; a zero serial fails closed with an
+  `OSError`, because `_OutputFilter` and the cycle check compare identities
+  across roots and a degenerate volume would make two different files look
+  alike.
 - `size`: from `BY_HANDLE_FILE_INFORMATION`.
 
 #### Errors
 
-- Every native failure maps `GetLastError` to `OSError(errno, ...)` using the
-  `errno` module's constants, so `FileNotFoundError`, `FileExistsError` and
-  `PermissionError` appear where the shared code branches on them. Windows has
-  no `ELOOP`, and no POSIX test in this slice depends on one.
+- `Nt*` functions return NTSTATUS and set no last error, so each one goes
+  through `RtlNtStatusToDosError` first; `Win32` calls go through
+  `ctypes.WinError`. The DOS error then becomes `OSError(errno, ...)` using the
+  `errno` module's constants, with an explicit table:
+  `ERROR_FILE_NOT_FOUND` (2) and `ERROR_PATH_NOT_FOUND` (3) to
+  `FileNotFoundError`, `ERROR_ALREADY_EXISTS` (183) to `FileExistsError`, and
+  `ERROR_ACCESS_DENIED` (5) to `PermissionError`.
+  Everything the shared code branches on therefore raises the same subclass it
+  sees on POSIX. Windows has no `ELOOP`, and no POSIX test in this slice
+  depends on one.
 
 #### Not in this chunk
 
