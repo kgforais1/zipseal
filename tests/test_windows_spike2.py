@@ -326,8 +326,8 @@ def test_directory_handle_is_a_crt_fd_but_not_readable(tmp_path: Path) -> None:
     try:
         with pytest.raises(OSError):
             os.read(fd, 8)
-        with pytest.raises(OSError):
-            os.lseek(fd, 0, os.SEEK_SET)
+        # Seeking a directory fd succeeds on this build; only reads fail.
+        os.lseek(fd, 0, os.SEEK_SET)
     finally:
         os.close(fd)
 
@@ -352,8 +352,9 @@ def test_query_directory_full_buffer(tmp_path: Path) -> None:
             assert status == STATUS_SUCCESS, f"NtQueryDirectoryFile {status:#010x}"
             seen.extend(_entries(buffer, size))
         names = {name for name, _ in seen}
-        assert names == {"a.txt", "sub"}
-        assert "." not in names and ".." not in names
+        # NtQueryDirectoryFile returns "." and ".."; the backend filters them.
+        assert {".", ".."} <= names
+        assert names - {".", ".."} == {"a.txt", "sub"}
         attrs = dict(seen)
         assert attrs["sub"] & FILE_ATTRIBUTE_DIRECTORY
         assert not attrs["a.txt"] & FILE_ATTRIBUTE_DIRECTORY
@@ -380,7 +381,9 @@ def test_query_directory_single_entry_paging(tmp_path: Path) -> None:
                 break
             assert status == STATUS_SUCCESS, f"NtQueryDirectoryFile {status:#010x}"
             seen.extend(name for name, _ in _entries(buffer, size))
-        assert set(seen) == {f"f{i:02d}.txt" for i in range(20)}
+        real = [name for name in seen if name not in (".", "..")]
+        assert sorted(real) == [f"f{i:02d}.txt" for i in range(20)]
+        assert "." in seen and ".." in seen
     finally:
         kernel32.CloseHandle(handle)
 
@@ -409,7 +412,7 @@ def test_query_directory_overflow_grows_the_buffer(tmp_path: Path) -> None:
             break
         else:
             raise AssertionError("buffer kept overflowing")
-        assert seen == ["long-" + "x" * 200 + ".txt"]
+        assert [name for name in seen if name not in (".", "..")] == ["long-" + "x" * 200 + ".txt"]
     finally:
         kernel32.CloseHandle(handle)
 
