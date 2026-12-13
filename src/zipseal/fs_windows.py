@@ -194,6 +194,11 @@ kernel32.CreateFileW.argtypes = [
 ]
 kernel32.CloseHandle.restype = wintypes.BOOL
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+kernel32.GetFileInformationByHandle.argtypes = [
+    wintypes.HANDLE,
+    ctypes.POINTER(BY_HANDLE_FILE_INFORMATION),
+]
 ntdll.NtCreateFile.restype = wintypes.ULONG
 ntdll.NtCreateFile.argtypes = [
     ctypes.POINTER(wintypes.HANDLE),
@@ -234,14 +239,25 @@ ntdll.RtlNtStatusToDosError.restype = wintypes.ULONG
 ntdll.RtlNtStatusToDosError.argtypes = [wintypes.ULONG]
 
 
+NS = chr(92)  # a single backslash, for the Win32 path prefix
+NT_PREFIX = NS + NS + "?" + NS
+UNC_PREFIX = NS + NS + "?" + NS + "UNC" + NS
+
+
 def _prefixed(path: Path) -> str:
-    """Absolute paths go through the `\\\\?\\` (or `\\\\?\\UNC\\`) namespace."""
+    r"""Return the path in the Win32 `\\?\` (or `\\?\UNC\`) namespace.
+
+    The prefix applies to absolute paths only, so a relative path is made
+    absolute against the working directory first.
+    """
     text = str(path)
-    if text.startswith("\\\\?\\"):
+    if text.startswith(NT_PREFIX):
         return text
-    if text.startswith("\\\\"):
-        return "\\\\?\\UNC\\" + text[2:]
-    return "\\\\?\\" + text
+    if text.startswith(NS + NS):
+        return UNC_PREFIX + text[2:]
+    if not path.is_absolute():
+        path = Path(os.path.abspath(path))
+    return NT_PREFIX + str(path)
 
 
 def _raise(code: int, path: Path | None) -> OSError:
