@@ -554,7 +554,8 @@ class WindowsBackend:
                     try:
                         child = self.open_dir_at(frame.handle, name, follow=follow)
                     except OSError:
-                        # A directory this run cannot list is skipped, not fatal.
+                        # A directory this run cannot list is skipped, not
+                        # fatal: os.fwalk does the same with onerror=None.
                         frame.descended.add(name)
                         continue
                     current = child
