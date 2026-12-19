@@ -276,12 +276,13 @@ def test_walk_abandonment_closes_the_current_handle(tree: Path, backend: Windows
     handle = backend.open_root(tree)
     try:
         walker = backend.walk(handle, "tree", follow=False)
-        first = next(walker)
+        handles = [next(walker).handle, next(walker).handle]
         close = getattr(walker, "close", None)
         assert close is not None
         close()
-        with pytest.raises(OSError):
-            backend.fstat(first.handle)
+        for held in handles:
+            with pytest.raises(OSError):
+                backend.fstat(held)
     finally:
         backend.close(handle)
 

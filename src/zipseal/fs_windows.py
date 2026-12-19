@@ -100,6 +100,14 @@ class WindowsBackend:
         # Depth-first, one frame per open directory, so the peak handle count is
         # the depth of the tree, not its width: `os.fwalk` behaves the same way.
         top_fd = self.open_dir_at(root, top, follow=follow)
+        try:
+            top_tag = _tag(msvcrt.get_osfhandle(top_fd))
+        except BaseException:
+            os.close(top_fd)
+            raise
+        if top_tag.ReparseTag != 0:
+            os.close(top_fd)
+            raise OSError(errno.ELOOP, f"{top}: a link appeared during the walk")
         frames: list[_Frame] = [_Frame((top,), top_fd, [])]
         current: Handle | None = None
         try:

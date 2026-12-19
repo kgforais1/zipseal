@@ -16,6 +16,7 @@ import ctypes
 import os
 import stat
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -567,9 +568,9 @@ def test_unc_path_with_prefix() -> None:
     if not share:
         pytest.skip("no UNC share configured (set ZIPSEAL_UNC_SHARE)")
     # Own directory per run, so nothing pre-existing on the share is touched.
-    owned = Path(share) / f"zipseal-spike-{os.getpid()}"
-    owned.mkdir(exist_ok=False)
+    owned = Path(tempfile.mkdtemp(prefix="zipseal-spike-", dir=share))
     inside = owned / "probe.txt"
+    created = False
     try:
         prefixed = "\\\\?\\UNC\\" + str(inside).removeprefix("\\\\")
         handle = kernel32.CreateFileW(
@@ -583,11 +584,12 @@ def test_unc_path_with_prefix() -> None:
         )
         if handle in (None, INVALID_HANDLE_VALUE):
             raise ctypes.WinError(ctypes.get_last_error())
+        created = True
         kernel32.CloseHandle(handle)
         assert inside.exists()
     finally:
         # Only what this test created.
-        if inside.exists():
+        if created and inside.exists():
             inside.unlink()
         owned.rmdir()
 

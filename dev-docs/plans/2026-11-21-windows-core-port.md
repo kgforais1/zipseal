@@ -364,16 +364,17 @@ the directory empty and losing its contents. That applies to every platform.
       rejected on Windows in options parsing (Decision 2); the one shared
       change is the file-to-directory abort described above.
 - [x] **4. `tests/test_fs_windows.py`,** marked `windows` (registered in
-      `pyproject.toml`, deselected by default), covering the backend contract
-      and the plan's Test list: junction and symlink rejection, identity across
-      calls, `stat_at` raising `FileNotFoundError`, an `NtCreateFile`
-      `CREATE_NEW` collision raising `FileExistsError` per the
-      `RtlNtStatusToDosError` mapping, `create_exclusive` refusing, a hardlink
-      pair (both names collected, like POSIX), cycle detection,
-      Unicode and long paths, output-inside-input
-      through `stat_path`, walk paging, dot entries, live-`dirnames` pruning
-      with handle closure on abandonment, a swapped component (TOCTOU),
-      `kind="other"`, and NTFS alternate data stream colon names.
+      `pyproject.toml`; skipped off Windows, and the `check-windows` job runs
+      the file explicitly), covering the backend contract and the plan's Test
+      list: junction and symlink rejection, identity across
+      calls, `stat_at` raising `FileNotFoundError`, `create_exclusive`
+      refusing (the `NtCreateFile` `CREATE_NEW` collision mapping is proved by
+      spike 2), a hardlink pair (both names collected, like POSIX), a
+      junction cycle skipped not followed, Unicode and long paths,
+      output-inside-input through `stat_path`, walk paging, dot entries in
+      both lists, live-`dirnames` pruning with handle closure on abandonment,
+      a swapped component (TOCTOU), the `_kind` mapping including `other`,
+      and NTFS alternate data stream colon names.
 - [x] **5. CI.** A `windows-2025` job running
       `uv run pytest tests/test_fs_windows.py tests/test_collect.py`, with a
       `windows` marker registered in `pyproject.toml`. Because that job runs

@@ -43,10 +43,6 @@ def make(root: Path, files: dict[str, str]) -> None:
         p.write_text(text)
 
 
-@pytest.mark.skipif(
-    os.name == "nt",
-    reason="the chain asserts os.stat's st_dev, which on Windows is not the volume serial",
-)
 def test_folder_keeps_top_name_and_file_goes_to_root(tmp_path: Path) -> None:
     make(tmp_path, {"reports/q3.txt": "a", "reports/sub/deep.txt": "bb", "notes.txt": "c"})
     with run([tmp_path / "reports", tmp_path / "notes.txt"], tmp_path)[0] as c:
@@ -55,10 +51,12 @@ def test_folder_keeps_top_name_and_file_goes_to_root(tmp_path: Path) -> None:
         assert deep.relparts == ("reports", "sub", "deep.txt")
         assert deep.size == 2
         assert len(deep.chain) == 3
-        assert deep.chain[-1] == (
-            os.stat(tmp_path / "reports/sub/deep.txt").st_dev,
-            os.stat(tmp_path / "reports/sub/deep.txt").st_ino,
-        )
+        if os.name != "nt":
+            # Windows identity is the backend's (serial, index), not st_dev.
+            assert deep.chain[-1] == (
+                os.stat(tmp_path / "reports/sub/deep.txt").st_dev,
+                os.stat(tmp_path / "reports/sub/deep.txt").st_ino,
+            )
 
 
 def test_relative_and_dot_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
