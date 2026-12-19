@@ -269,10 +269,11 @@ def test_undecodable_names(tmp_path: Path) -> None:
 def test_file_that_became_a_folder_fails_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from zipseal.fs import POSIX, Stat
+    from zipseal.fs import Stat, get_backend
 
     make(tmp_path, {"d/a.txt": "x"})
-    real = POSIX.stat_at
+    backend = get_backend()
+    real = backend.stat_at
 
     def became_dir(self, parent, name, *, follow):  # type: ignore[no-untyped-def]
         found = real(parent, name, follow=follow)
@@ -287,7 +288,7 @@ def test_file_that_became_a_folder_fails_closed(
             )
         return found
 
-    monkeypatch.setattr(type(POSIX), "stat_at", became_dir)
+    monkeypatch.setattr(type(backend), "stat_at", became_dir)
     with pytest.raises(InputError, match="changed from a file into a folder"):
         run([tmp_path / "d"], tmp_path)
 
