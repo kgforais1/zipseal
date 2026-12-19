@@ -261,7 +261,12 @@ def _prefixed(path: Path) -> str:
 
 
 def _raise(code: int, path: Path | None) -> OSError:
-    """Turn a Win32 code into the errno-carrying OSError shared code expects."""
+    """Turn a Win32 code into the errno-carrying OSError shared code expects.
+
+    `OSError(errno, ...)` returns the right subclass for the errno (for
+    example `FileNotFoundError` for ENOENT), which is the contract the shared
+    code branches on.
+    """
     number = _ERRNO.get(code, errno.EIO)
     filename = str(path) if path is not None else None
     return OSError(number, os.strerror(number), filename, code)

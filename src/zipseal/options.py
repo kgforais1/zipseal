@@ -11,13 +11,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from zipseal.errors import UsageError
+
 DEFAULT_EXCLUDES = (".DS_Store", "._*", "Thumbs.db")
 
 
 def _check_follow(follow_symlinks: bool) -> None:
     """`--follow-symlinks` needs the Windows backend, which lands in slice 3."""
     if follow_symlinks and os.name == "nt":  # pragma: no cover - Windows only
-        raise NotImplementedError(
+        raise UsageError(
             "--follow-symlinks is not implemented on Windows yet; "
             "symlinks are skipped (the plan's Decision 2)"
         )

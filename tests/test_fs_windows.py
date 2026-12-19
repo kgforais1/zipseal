@@ -188,8 +188,15 @@ def test_collect_skips_symlinks_with_a_warning(tree: Path) -> None:
 
 
 def test_collect_unicode_names(tree: Path) -> None:
+    import unicodedata
+
+    make(tree, {"tree/naïve.txt": "x", "tree/日本語/notes.txt": "y"})
     c, _ = run([tree / "tree"], tree)
-    assert sorted(names(c)) == ["tree/a.txt", "tree/sub/b.txt"]
+    found = sorted(names(c))
+    assert "tree/naïve.txt" in found
+    assert "tree/日本語/notes.txt" in found
+    for name in found:
+        assert unicodedata.is_normalized("NFC", name), name
 
 
 def test_collect_long_paths(tree: Path) -> None:
@@ -209,12 +216,14 @@ def test_collect_output_inside_input_is_skipped(tree: Path) -> None:
     assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
 
 
-def test_ads_colon_name_is_not_separate_entry(tree: Path, backend: WindowsBackend) -> None:
+def test_ads_colon_name_is_not_separate_entry(
+    tree: Path, backend: WindowsBackend, root_handle: Handle
+) -> None:
     """An ADS write creates the base file; enumeration returns the base only."""
     ads = tree / "tree" / "data.txt:stream"
     with open(ads, "w", encoding="utf-8") as fh:
         fh.write("hidden")
-    found = backend.stat_at(backend.open_root(tree / "tree"), "data.txt", follow=False)
+    found = backend.stat_at(root_handle, "data.txt", follow=False)
     assert found.kind == "file"
 
 
@@ -261,7 +270,9 @@ def test_hardlink_pair_is_collected(tree: Path, backend: WindowsBackend) -> None
 
 
 def test_options_reject_follow_on_windows(tmp_path: Path) -> None:
-    with pytest.raises(NotImplementedError):
+    from zipseal.errors import UsageError
+
+    with pytest.raises(UsageError):
         Options(paths=[tmp_path], output=tmp_path / "b.zip", follow_symlinks=True)
     Options(paths=[tmp_path], output=tmp_path / "b.zip")  # default is fine
 
