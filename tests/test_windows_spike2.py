@@ -29,13 +29,13 @@ if sys.platform == "win32":
     import msvcrt
     from ctypes import wintypes
 
-    from zipseal.fs_windows import (
+    from zipseal._winapi import (
         FILE_ATTRIBUTE_TAG_INFORMATION as FILE_ATTRIBUTE_TAG_INFORMATION_,
     )
-    from zipseal.fs_windows import (
+    from zipseal._winapi import (
         FILE_BASIC_INFORMATION as FILE_BASIC_INFORMATION_,
     )
-    from zipseal.fs_windows import (
+    from zipseal._winapi import (
         FILE_DIRECTORY_INFORMATION_,
         IO_STATUS_BLOCK,
         OBJECT_ATTRIBUTES,
@@ -480,8 +480,11 @@ def test_relative_directory_open_options(tmp_path: Path) -> None:
             try:
                 size = 4096
                 buffer = ctypes.create_string_buffer(size)
-                status, _written = _query_directory(fd, buffer, size, False, True)
-                names = [name for name, _ in _entries(buffer, size)]
+                status, written = _query_directory(
+                    msvcrt.get_osfhandle(fd), buffer, size, False, True
+                )
+                assert status == STATUS_SUCCESS, f"{label} list: {status:#010x}"
+                names = [name for name, _ in _entries(buffer, written)]
             finally:
                 os.close(fd)
             print(f"{label} enumerated: {sorted(n for n in names if n not in ('.', '..'))}")
@@ -566,7 +569,7 @@ def test_unc_path_with_prefix() -> None:
     inside = Path(share) / "zipseal-spike.txt"
     if inside.exists():
         inside.unlink()
-    prefixed = "\\\\?\\UNC\\" + str(inside).removeprefix("\\")
+    prefixed = "\\\\?\\UNC\\" + str(inside).removeprefix("\\\\")
     handle = kernel32.CreateFileW(
         prefixed,
         GENERIC_WRITE,

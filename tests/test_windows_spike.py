@@ -38,7 +38,7 @@ if sys.platform == "win32":
     import msvcrt
     from ctypes import wintypes
 
-    from zipseal.fs_windows import (
+    from zipseal._winapi import (
         BY_HANDLE_FILE_INFORMATION,
         IO_STATUS_BLOCK,
         OBJECT_ATTRIBUTES,

@@ -212,8 +212,31 @@ def test_collect_long_paths(tree: Path) -> None:
 
 def test_collect_output_inside_input_is_skipped(tree: Path) -> None:
     out = tree / "tree" / "bundle.zip"
+    out.write_text("an earlier run's output")
     c, _ = run([tree / "tree"], tree, output=out)
+    assert "tree/bundle.zip" not in names(c)
     assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
+
+
+def test_junction_cycle_is_skipped_not_followed(tree: Path) -> None:
+    junction(tree / "tree" / "sub" / "back", tree / "tree")
+    c, warn = run([tree / "tree"], tree)
+    assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
+    assert warn.count("skipping symlink") == 1
+
+
+def test_kind_mapping_covers_every_kind() -> None:
+    from zipseal._winapi import (
+        FILE_ATTRIBUTE_DIRECTORY,
+        FILE_ATTRIBUTE_REPARSE_POINT,
+        _kind,
+    )
+
+    assert _kind(0, 0) == "file"
+    assert _kind(FILE_ATTRIBUTE_DIRECTORY, 0) == "dir"
+    assert _kind(FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT, 0xA0000003) == "link"
+    assert _kind(FILE_ATTRIBUTE_REPARSE_POINT, 0xA000000C) == "link"
+    assert _kind(0x40, 0) == "other"  # FILE_ATTRIBUTE_DEVICE
 
 
 def test_ads_colon_name_is_not_separate_entry(
@@ -225,6 +248,9 @@ def test_ads_colon_name_is_not_separate_entry(
         fh.write("hidden")
     found = backend.stat_at(root_handle, "data.txt", follow=False)
     assert found.kind == "file"
+    c, _ = run([tree / "tree"], tree)
+    assert "tree/data.txt" in names(c)
+    assert not any(":stream" in name for name in names(c))
 
 
 def test_file_swapped_for_junction_changes_the_identity(
@@ -288,6 +314,8 @@ def test_dot_entries_are_filtered(tree: Path, backend: WindowsBackend) -> None:
         first = next(walker)
         assert "." not in first.dirnames
         assert ".." not in first.dirnames
+        assert "." not in first.filenames
+        assert ".." not in first.filenames
         assert "sub" in first.dirnames
         assert "a.txt" in first.filenames
         close = getattr(walker, "close", None)
