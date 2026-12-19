@@ -6,11 +6,22 @@ exposes. Nothing here can carry a password: the core takes one through the
 `get_password` callback instead.
 """
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 DEFAULT_EXCLUDES = (".DS_Store", "._*", "Thumbs.db")
+
+
+def _check_follow(follow_symlinks: bool) -> None:
+    """`--follow-symlinks` needs the Windows backend, which lands in slice 3."""
+    if follow_symlinks and os.name == "nt":  # pragma: no cover - Windows only
+        raise NotImplementedError(
+            "--follow-symlinks is not implemented on Windows yet; "
+            "symlinks are skipped (the plan's Decision 2)"
+        )
+
 
 Order = Literal["path", "size"]
 
@@ -38,6 +49,9 @@ class Options:
     no_verify: bool = False
     force: bool = False
     dry_run: bool = False
+
+    def __post_init__(self) -> None:
+        _check_follow(self.follow_symlinks)
 
     def all_excludes(self) -> list[str]:
         """Globs for `collect`: the defaults first, then the caller's."""
