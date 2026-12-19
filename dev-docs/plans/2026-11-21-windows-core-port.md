@@ -349,9 +349,9 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
         `FILE_ATTRIBUTE_READONLY`.
       - `mtime`: `ftLastWriteTime` to Unix seconds; zero and out-of-range times
         follow `_clamp`.
-      - identity: `(volume serial, 64-bit index)`; a zero serial fails closed
-        with an `OSError`, matching the design, because a degenerate volume
-        makes two different files share one identity. A directory whose
+      - identity: `(volume serial, 64-bit index)`; a zero serial or a zero
+        file index fails closed with an `OSError`, because either would make
+        two different files share one identity. A directory whose
         identity matches an ancestor is the cycle check (`collect.py:219`);
         sibling hardlinks collect normally.
       - exceptions: `RtlNtStatusToDosError` mapped to `FileNotFoundError`,
@@ -511,7 +511,7 @@ is:
   `FILE_ATTRIBUTE_READONLY`.
 - `mtime`: `FileBasicInformation.LastWriteTime` to Unix seconds; zero and
   out-of-range values fall through `_clamp` unchanged.
-- `identity`: `(volume serial, file index)`; a zero serial fails closed with an
+- `identity`: `(volume serial, file index)`; a zero serial or index fails closed with an
   `OSError`, because `_OutputFilter` and the cycle check compare identities
   across roots and a degenerate volume would make two different files look
   alike.
