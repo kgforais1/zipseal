@@ -292,7 +292,10 @@ Goal: a `WindowsBackend` in `src/zipseal/fs_windows.py` that answers the whole
 `Backend` protocol so `collect()` walks inputs on Windows with the properties
 `SPEC.md` §6.5 asks for, and a `windows-2025` job that runs the collection
 tests. Methods that belong to later slices fail closed rather than
-half-working. The POSIX backend and the shared collector logic are unchanged.
+half-working. The POSIX backend is unchanged. Shared collector logic changes
+in one deliberate way: when a name listed as a file is a directory by the time
+it is stat'ed, `collect` now aborts with an `InputError` instead of archiving
+the directory empty and losing its contents. That applies to every platform.
 
 ### Chunks (each a commit, each reviewed)
 
@@ -358,7 +361,7 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
         `FileExistsError` or `OSError`, because the collection paths branch on
         them.
 - [x] **3. Wiring.** `get_backend()` returns it on `nt`; `--follow-symlinks` is
-      rejected on Windows in options parsing (Decision 2); nothing shared
+      rejected on Windows in options parsing (Decision 2); no other shared
       changes.
 - [x] **4. `tests/test_fs_windows.py`,** marked `windows` (registered in
       `pyproject.toml`, deselected by default), covering the backend contract

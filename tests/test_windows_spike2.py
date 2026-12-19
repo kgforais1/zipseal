@@ -566,27 +566,30 @@ def test_unc_path_with_prefix() -> None:
     share = os.environ.get("ZIPSEAL_UNC_SHARE")
     if not share:
         pytest.skip("no UNC share configured (set ZIPSEAL_UNC_SHARE)")
-    inside = Path(share) / "zipseal-spike.txt"
-    if inside.exists():
-        inside.unlink()
-    prefixed = "\\\\?\\UNC\\" + str(inside).removeprefix("\\\\")
-    handle = kernel32.CreateFileW(
-        prefixed,
-        GENERIC_WRITE,
-        0,
-        None,
-        2,  # CREATE_NEW
-        FILE_ATTRIBUTE_NORMAL,
-        None,
-    )
-    if handle in (None, INVALID_HANDLE_VALUE):
-        raise ctypes.WinError(ctypes.get_last_error())
-    kernel32.CloseHandle(handle)
+    # Own directory per run, so nothing pre-existing on the share is touched.
+    owned = Path(share) / f"zipseal-spike-{os.getpid()}"
+    owned.mkdir(exist_ok=False)
+    inside = owned / "probe.txt"
     try:
+        prefixed = "\\\\?\\UNC\\" + str(inside).removeprefix("\\\\")
+        handle = kernel32.CreateFileW(
+            prefixed,
+            GENERIC_WRITE,
+            0,
+            None,
+            2,  # CREATE_NEW, so an existing file is never reused
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+        if handle in (None, INVALID_HANDLE_VALUE):
+            raise ctypes.WinError(ctypes.get_last_error())
+        kernel32.CloseHandle(handle)
         assert inside.exists()
     finally:
+        # Only what this test created.
         if inside.exists():
             inside.unlink()
+        owned.rmdir()
 
 
 def test_reparse_tag_for_a_symlink(tmp_path: Path) -> None:

@@ -155,9 +155,9 @@ def test_create_exclusive_refuses_until_the_acl_decision(
 
 
 def test_collect_walks_the_tree(tree: Path) -> None:
-    c, _ = run([tree / "tree"], tree)
     # Folders with contents are not entries; only files and empty folders are.
-    assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
+    with run([tree / "tree"], tree)[0] as c:
+        assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
 
 
 def test_collect_pages_a_wide_directory(tree: Path) -> None:
@@ -165,15 +165,16 @@ def test_collect_pages_a_wide_directory(tree: Path) -> None:
     d.mkdir()
     for i in range(200):
         (d / f"w{i:03d}.txt").write_text("x")
-    c, _ = run([d], tree)
-    assert len(names(c)) == 200
+    with run([d], tree)[0] as c:
+        assert len(names(c)) == 200
 
 
 def test_collect_skips_junctions_with_a_warning(tree: Path) -> None:
     junction(tree / "tree" / "junc", tree / "tree" / "sub")
     c, warn = run([tree / "tree"], tree)
     # The junction itself is skipped, and its contents are never walked.
-    assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
+    with c:
+        assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
     assert warn.count("skipping symlink") == 1
 
 
@@ -183,7 +184,8 @@ def test_collect_skips_symlinks_with_a_warning(tree: Path) -> None:
     except OSError as exc:
         pytest.skip(f"symlink needs privilege: {exc}")
     c, warn = run([tree / "tree"], tree)
-    assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
+    with c:
+        assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
     assert warn.count("skipping symlink") == 1
 
 
@@ -191,8 +193,8 @@ def test_collect_unicode_names(tree: Path) -> None:
     import unicodedata
 
     make(tree, {"tree/naïve.txt": "x", "tree/日本語/notes.txt": "y"})
-    c, _ = run([tree / "tree"], tree)
-    found = sorted(names(c))
+    with run([tree / "tree"], tree)[0] as c:
+        found = sorted(names(c))
     assert "tree/naïve.txt" in found
     assert "tree/日本語/notes.txt" in found
     for name in found:
@@ -205,23 +207,24 @@ def test_collect_long_paths(tree: Path) -> None:
         deep = deep / f"level-{i:02d}-with-padding"
         deep.mkdir()
     (deep / "deep.txt").write_text("x")
-    c, _ = run([tree / "tree"], tree)
     deep_arc = "tree/" + "/".join(f"level-{i:02d}-with-padding" for i in range(12))
-    assert f"{deep_arc}/deep.txt" in names(c)
+    with run([tree / "tree"], tree)[0] as c:
+        assert f"{deep_arc}/deep.txt" in names(c)
 
 
 def test_collect_output_inside_input_is_skipped(tree: Path) -> None:
     out = tree / "tree" / "bundle.zip"
     out.write_text("an earlier run's output")
-    c, _ = run([tree / "tree"], tree, output=out)
-    assert "tree/bundle.zip" not in names(c)
-    assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
+    with run([tree / "tree"], tree, output=out)[0] as c:
+        assert "tree/bundle.zip" not in names(c)
+        assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
 
 
 def test_junction_cycle_is_skipped_not_followed(tree: Path) -> None:
     junction(tree / "tree" / "sub" / "back", tree / "tree")
     c, warn = run([tree / "tree"], tree)
-    assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
+    with c:
+        assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
     assert warn.count("skipping symlink") == 1
 
 
@@ -248,9 +251,9 @@ def test_ads_colon_name_is_not_separate_entry(
         fh.write("hidden")
     found = backend.stat_at(root_handle, "data.txt", follow=False)
     assert found.kind == "file"
-    c, _ = run([tree / "tree"], tree)
-    assert "tree/data.txt" in names(c)
-    assert not any(":stream" in name for name in names(c))
+    with run([tree / "tree"], tree)[0] as c:
+        assert "tree/data.txt" in names(c)
+        assert not any(":stream" in name for name in names(c))
 
 
 def test_file_swapped_for_junction_changes_the_identity(
@@ -286,13 +289,13 @@ def test_walk_abandonment_closes_the_current_handle(tree: Path, backend: Windows
 def test_hardlink_pair_is_collected(tree: Path, backend: WindowsBackend) -> None:
     make(tree, {"tree/one.txt": "x"})
     os.link(tree / "tree" / "one.txt", tree / "tree" / "two.txt")
-    c, _ = run([tree / "tree"], tree)
-    assert names(c) == [
-        "tree/a.txt",
-        "tree/one.txt",
-        "tree/sub/b.txt",
-        "tree/two.txt",
-    ]
+    with run([tree / "tree"], tree)[0] as c:
+        assert names(c) == [
+            "tree/a.txt",
+            "tree/one.txt",
+            "tree/sub/b.txt",
+            "tree/two.txt",
+        ]
 
 
 def test_options_reject_follow_on_windows(tmp_path: Path) -> None:
