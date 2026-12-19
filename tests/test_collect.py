@@ -266,6 +266,32 @@ def test_undecodable_names(tmp_path: Path) -> None:
         run([d], tmp_path)
 
 
+def test_file_that_became_a_folder_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zipseal.fs import POSIX, Stat
+
+    make(tmp_path, {"d/a.txt": "x"})
+    real = POSIX.stat_at
+
+    def became_dir(self, parent, name, *, follow):  # type: ignore[no-untyped-def]
+        found = real(parent, name, follow=follow)
+        if name == "a.txt":
+            return Stat(
+                identity=found.identity,
+                kind="dir",
+                is_reparse=False,
+                mode=found.mode,
+                size=0,
+                mtime=found.mtime,
+            )
+        return found
+
+    monkeypatch.setattr(type(POSIX), "stat_at", became_dir)
+    with pytest.raises(InputError, match="changed from a file into a folder"):
+        run([tmp_path / "d"], tmp_path)
+
+
 def test_collision_file_and_folder_share_a_name(tmp_path: Path) -> None:
     make(tmp_path, {"a/Docs": "a file", "b/docs/x.txt": "inside a folder"})
     with pytest.raises(InputError, match="a file and a folder share a name"):

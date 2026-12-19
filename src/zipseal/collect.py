@@ -218,6 +218,13 @@ class _Walker:
                     if kind == "dir":
                         if st.identity in chain:
                             raise InputError(f"{display}: symlink cycle back to a parent folder")
+                        if name not in entry.dirnames:
+                            # It was listed as a file and is a folder now; the
+                            # walk would never descend into it, losing its
+                            # contents silently.
+                            raise InputError(
+                                f"{display}: changed from a file into a folder during collection"
+                            )
                         chains[parts] = child_chain
                         dir_stats[parts] = st
                         keep_dirs.append(name)
