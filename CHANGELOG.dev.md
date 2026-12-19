@@ -130,6 +130,18 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- `src/zipseal/fs_windows.py` (with the native declarations in
+  `src/zipseal/_winapi.py`) implements the collection path of the backend on
+  Windows: relative `NtCreateFile` opens from held directory handles,
+  handle-based identity, `NtQueryDirectoryFile` walking with the live
+  `dirnames` list, and reparse points never descended. `get_backend()` selects
+  it on Windows, and `--follow-symlinks` raises a `UsageError` there. The
+  remaining methods fail closed until their slices. `tests/test_fs_windows.py`
+  covers it on the new `windows-2025` job. The spike probes share the native
+  declarations with the backend.
+- Collection now fails closed when a name listed as a file is a folder by the
+  time it is stat'ed, instead of archiving the folder empty and losing its
+  contents. This is shared code and applies to every platform.
 - `ci.yml` gains `check-windows`: a `windows-2025` job running
   `tests/test_fs_windows.py` and `tests/test_collect.py` on pushes to `main`
   and on pull requests, so the new Windows backend is exercised. Windows-unsafe
