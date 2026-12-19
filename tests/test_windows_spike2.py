@@ -77,57 +77,6 @@ if sys.platform == "win32":
     STATUS_OBJECT_PATH_NOT_FOUND = 0xC000003A
     STATUS_PENDING = 0x00000103
 
-    kernel32.CreateFileW.restype = wintypes.HANDLE
-    kernel32.CreateFileW.argtypes = [
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.HANDLE,
-    ]
-    kernel32.CloseHandle.restype = wintypes.BOOL
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    ntdll.NtQueryDirectoryFile.restype = wintypes.ULONG
-    ntdll.NtQueryDirectoryFile.argtypes = [
-        wintypes.HANDLE,
-        wintypes.HANDLE,
-        wintypes.LPVOID,
-        wintypes.LPVOID,
-        ctypes.POINTER(IO_STATUS_BLOCK),
-        ctypes.c_void_p,
-        wintypes.ULONG,
-        wintypes.ULONG,
-        wintypes.BOOLEAN,
-        ctypes.c_void_p,
-        wintypes.BOOLEAN,
-    ]
-    ntdll.NtQueryInformationFile.restype = wintypes.ULONG
-    ntdll.NtQueryInformationFile.argtypes = [
-        wintypes.HANDLE,
-        ctypes.POINTER(IO_STATUS_BLOCK),
-        ctypes.c_void_p,
-        wintypes.ULONG,
-        wintypes.ULONG,
-    ]
-    ntdll.RtlNtStatusToDosError.restype = wintypes.ULONG
-    ntdll.RtlNtStatusToDosError.argtypes = [wintypes.ULONG]
-    ntdll.NtCreateFile.restype = wintypes.ULONG
-    ntdll.NtCreateFile.argtypes = [
-        ctypes.POINTER(wintypes.HANDLE),
-        wintypes.ULONG,
-        ctypes.POINTER(OBJECT_ATTRIBUTES),
-        ctypes.POINTER(IO_STATUS_BLOCK),
-        ctypes.POINTER(ctypes.c_longlong),
-        wintypes.ULONG,
-        wintypes.ULONG,
-        wintypes.ULONG,
-        wintypes.ULONG,
-        wintypes.LPVOID,
-        wintypes.ULONG,
-    ]
-
     DIR_ACCESS = FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE
     FULL_SHARE = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
     # FileName follows the fixed part as `FileNameLength` bytes of text.
