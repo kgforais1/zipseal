@@ -360,7 +360,7 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 - [ ] **3. Wiring.** `get_backend()` returns it on `nt`; `--follow-symlinks` is
       rejected on Windows in options parsing (Decision 2); nothing shared
       changes.
-- [ ] **4. `tests/test_fs_windows.py`,** marked `windows` (registered in
+- [x] **4. `tests/test_fs_windows.py`,** marked `windows` (registered in
       `pyproject.toml`, deselected by default), covering the backend contract
       and the plan's Test list: junction and symlink rejection, identity across
       calls, `stat_at` raising `FileNotFoundError`, an `NtCreateFile`
@@ -371,7 +371,7 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
       through `stat_path`, walk paging, dot entries, live-`dirnames` pruning
       with handle closure on abandonment, a swapped component (TOCTOU),
       `kind="other"`, and NTFS alternate data stream colon names.
-- [ ] **5. CI.** A `windows-2025` job running
+- [x] **5. CI.** A `windows-2025` job running
       `uv run pytest tests/test_fs_windows.py tests/test_collect.py`, with a
       `windows` marker registered in `pyproject.toml`. Because that job runs
       `tests/test_collect.py`, its Windows-unsafe tests carry a per-test
