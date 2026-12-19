@@ -207,7 +207,7 @@ def test_collect_walks_the_tree(tree: Path) -> None:
 
 
 def test_collect_pages_a_wide_directory(tree: Path) -> None:
-    d = tree / "tree"
+    d = tree / "wide"
     d.mkdir()
     for i in range(200):
         (d / f"w{i:03d}.txt").write_text("x")
@@ -218,18 +218,18 @@ def test_collect_pages_a_wide_directory(tree: Path) -> None:
 def test_collect_skips_junctions_with_a_warning(tree: Path) -> None:
     junction(tree / "tree" / "junc", tree / "tree" / "sub")
     c, warn = run([tree / "tree"], tree)
-    # The junction is never a dirname, so its contents are never walked either.
-    assert names(c) == ["tree/sub/b.txt"]
+    # The junction itself is skipped, and its contents are never walked.
+    assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
     assert warn.count("skipping symlink") == 1
 
 
 def test_collect_skips_symlinks_with_a_warning(tree: Path) -> None:
     try:
-        _symlink(tree / "tree" / "link", tree / "tree" / "a.txt", to_dir=False)
+        (tree / "tree" / "link").symlink_to(tree / "tree" / "a.txt")
     except OSError as exc:
         pytest.skip(f"symlink needs privilege: {exc}")
     c, warn = run([tree / "tree"], tree)
-    assert names(c) == ["tree/a.txt"]
+    assert names(c) == ["tree/a.txt", "tree/sub/b.txt"]
     assert warn.count("skipping symlink") == 1
 
 
@@ -302,7 +302,12 @@ def test_hardlink_pair_is_collected(tree: Path, backend: WindowsBackend) -> None
     make(tree, {"tree/one.txt": "x"})
     os.link(tree / "tree" / "one.txt", tree / "tree" / "two.txt")
     c, _ = run([tree / "tree"], tree)
-    assert names(c) == ["tree/one.txt", "tree/two.txt"]
+    assert names(c) == [
+        "tree/a.txt",
+        "tree/one.txt",
+        "tree/sub/b.txt",
+        "tree/two.txt",
+    ]
 
 
 def test_options_reject_follow_on_windows(tmp_path: Path) -> None:
@@ -313,3 +318,38 @@ def test_options_reject_follow_on_windows(tmp_path: Path) -> None:
 
 def _symlink(link: Path, target: Path, *, to_dir: bool) -> None:
     link.symlink_to(target, target_is_directory=to_dir)
+
+
+def test_dot_entries_are_filtered(tree: Path, backend: WindowsBackend) -> None:
+    handle = backend.open_root(tree)
+    try:
+        walker = backend.walk(handle, "tree", follow=False)
+        first = next(walker)
+        assert "." not in first.dirnames
+        assert ".." not in first.dirnames
+        assert "sub" in first.dirnames
+        assert "a.txt" in first.filenames
+        close = getattr(walker, "close", None)
+        assert close is not None
+        close()
+    finally:
+        backend.close(handle)
+
+
+def test_dirnames_pruning_skips_children(tree: Path, backend: WindowsBackend) -> None:
+    handle = backend.open_root(tree)
+    try:
+        walker = backend.walk(handle, "tree", follow=False)
+        first = next(walker)
+        pruned = [name for name in first.dirnames if name != "sub"]
+        first.dirnames[:] = pruned
+        walked: list[str] = []
+        for entry in walker:
+            walked.append("/".join(entry.relparts))
+        close = getattr(walker, "close", None)
+        if close is not None:
+            close()
+        assert walked == [] or "tree/sub" not in walked
+        assert not any(parts[1] == "sub" for parts in walked)
+    finally:
+        backend.close(handle)
