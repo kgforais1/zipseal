@@ -276,12 +276,12 @@ def test_walk_rejects_a_top_directory_replaced_by_a_junction(
     tree: Path, backend: WindowsBackend
 ) -> None:
     import errno
-    import shutil
 
     handle = backend.open_root(tree)
     try:
-        shutil.rmtree(tree / "tree")
-        junction(tree / "tree", tree / "sub")
+        # Keep the target: a dangling junction could fail with ENOENT instead.
+        (tree / "tree").rename(tree / "moved")
+        junction(tree / "tree", tree / "moved")
         with pytest.raises(OSError) as excinfo:
             list(backend.walk(handle, "tree", follow=False))
         assert excinfo.value.errno == errno.ELOOP
