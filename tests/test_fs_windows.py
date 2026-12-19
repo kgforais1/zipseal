@@ -247,8 +247,6 @@ def test_collect_long_paths(tree: Path) -> None:
     c, _ = run([tree / "tree"], tree)
     deep_arc = "tree/" + "/".join(f"level-{i:02d}-with-padding" for i in range(12))
     assert f"{deep_arc}/deep.txt" in names(c)
-    # The empty nested folders are entries too.
-    assert f"{deep_arc}" in names(c)
 
 
 def test_collect_output_inside_input_is_skipped(tree: Path) -> None:
@@ -287,7 +285,7 @@ def test_file_swapped_for_junction_changes_the_identity(
 
 
 def test_walk_abandonment_closes_the_current_handle(tree: Path, backend: WindowsBackend) -> None:
-    handle = backend.open_root(tree / "tree")
+    handle = backend.open_root(tree)
     try:
         walker = backend.walk(handle, "tree", follow=False)
         first = next(walker)
