@@ -29,8 +29,20 @@ if sys.platform == "win32":
     import msvcrt
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    ntdll = ctypes.WinDLL("ntdll")
+    from zipseal.fs_windows import (
+        FILE_ATTRIBUTE_TAG_INFORMATION as FILE_ATTRIBUTE_TAG_INFORMATION_,
+    )
+    from zipseal.fs_windows import (
+        FILE_BASIC_INFORMATION as FILE_BASIC_INFORMATION_,
+    )
+    from zipseal.fs_windows import (
+        FILE_DIRECTORY_INFORMATION_,
+        IO_STATUS_BLOCK,
+        OBJECT_ATTRIBUTES,
+        UNICODE_STRING,
+        kernel32,
+        ntdll,
+    )
 
     INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
     FILE_LIST_DIRECTORY = 0x00000001
@@ -64,81 +76,6 @@ if sys.platform == "win32":
     STATUS_OBJECT_NAME_COLLISION = 0xC0000035
     STATUS_OBJECT_PATH_NOT_FOUND = 0xC000003A
     STATUS_PENDING = 0x00000103
-
-    class UNICODE_STRING(ctypes.Structure):
-        _fields_ = [
-            ("Length", wintypes.USHORT),
-            ("MaximumLength", wintypes.USHORT),
-            ("Buffer", wintypes.LPWSTR),
-        ]
-
-    class OBJECT_ATTRIBUTES(ctypes.Structure):
-        _fields_ = [
-            ("Length", wintypes.ULONG),
-            ("RootDirectory", wintypes.HANDLE),
-            ("ObjectName", ctypes.POINTER(UNICODE_STRING)),
-            ("Attributes", wintypes.ULONG),
-            ("SecurityDescriptor", wintypes.LPVOID),
-            ("SecurityQualityOfService", wintypes.LPVOID),
-        ]
-
-    class IO_STATUS_BLOCK(ctypes.Structure):
-        class _Value(ctypes.Union):
-            _fields_ = [
-                ("Status", wintypes.LONG),
-                ("Pointer", wintypes.LPVOID),
-            ]
-
-        _anonymous_ = ("value",)
-        _fields_ = [
-            ("value", _Value),
-            ("Information", ctypes.c_size_t),
-        ]
-
-    class BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
-        _fields_ = [
-            ("dwFileAttributes", wintypes.DWORD),
-            ("ftCreationTime", wintypes.FILETIME),
-            ("ftLastAccessTime", wintypes.FILETIME),
-            ("ftLastWriteTime", wintypes.FILETIME),
-            ("dwVolumeSerialNumber", wintypes.DWORD),
-            ("nFileSizeHigh", wintypes.DWORD),
-            ("nFileSizeLow", wintypes.DWORD),
-            ("nNumberOfLinks", wintypes.DWORD),
-            ("nFileIndexHigh", wintypes.DWORD),
-            ("nFileIndexLow", wintypes.DWORD),
-        ]
-
-    class FILE_BASIC_INFORMATION_(ctypes.Structure):
-        _fields_ = [
-            ("CreationTime", ctypes.c_longlong),
-            ("LastAccessTime", ctypes.c_longlong),
-            ("LastWriteTime", ctypes.c_longlong),
-            ("ChangeTime", ctypes.c_longlong),
-            ("FileAttributes", wintypes.ULONG),
-        ]
-
-    class FILE_ATTRIBUTE_TAG_INFORMATION_(ctypes.Structure):
-        _fields_ = [
-            ("FileAttributes", wintypes.ULONG),
-            ("ReparseTag", wintypes.ULONG),
-        ]
-
-    class FILE_DIRECTORY_INFORMATION_(ctypes.Structure):
-        """Only the fixed part; FileName is variable length at the end."""
-
-        _fields_ = [
-            ("NextEntryOffset", wintypes.ULONG),
-            ("FileIndex", wintypes.ULONG),
-            ("CreationTime", ctypes.c_longlong),
-            ("LastAccessTime", ctypes.c_longlong),
-            ("LastWriteTime", ctypes.c_longlong),
-            ("ChangeTime", ctypes.c_longlong),
-            ("EndOfFile", ctypes.c_longlong),
-            ("AllocationSize", ctypes.c_longlong),
-            ("FileAttributes", wintypes.ULONG),
-            ("FileNameLength", wintypes.ULONG),
-        ]
 
     kernel32.CreateFileW.restype = wintypes.HANDLE
     kernel32.CreateFileW.argtypes = [
