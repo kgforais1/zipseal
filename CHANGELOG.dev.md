@@ -131,10 +131,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 ### Changed
 
 - `ci.yml` gains `check-windows`: a `windows-2025` job running
-  `tests/test_fs_windows.py` and `tests/test_collect.py`, so the new Windows
-  backend is exercised on every push. Windows-unsafe `test_collect.py` cases
-  (mode synthesis, symlinks, undecodable names) carry per-test skips with
-  reasons.
+  `tests/test_fs_windows.py` and `tests/test_collect.py` on pushes to `main`
+  and on pull requests, so the new Windows backend is exercised. Windows-unsafe
+  `test_collect.py` cases (mode synthesis, symlinks, special files, undecodable
+  names) carry per-test `skipif`s with reasons.
 - The filesystem operations used by collection, source opening, verification
   and output moved behind `src/zipseal/fs.py`: a `Backend` protocol with
   opaque handles and identities, and the POSIX implementation. Behaviour is

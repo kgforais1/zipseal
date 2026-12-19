@@ -71,7 +71,7 @@ markers = [
     "sevenzip: needs the 7zz binary; skipped when it is missing.",
     "gui: needs a real Tk display. Run with -m gui.",
     "windows_spike: needs a windows-2025 runner; run by the windows-spike workflow.",
-    "windows: needs a windows-2025 runner; run by the check-windows job.",
+    "windows: needs a windows-2025 runner; skipped off Windows, run by the check-windows job.",
 ]
 
 [tool.basedpyright]

@@ -495,12 +495,14 @@ class WindowsBackend:
         )
 
     def open_dir_at(self, parent: Handle, name: str, *, follow: bool) -> Handle:
-        options = DIR_OPTIONS if follow else DIR_OPTIONS | REPARSE_OPTION
-        return _nt_open(parent, name, DIR_ACCESS, options, binary=False)
+        if follow:
+            raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
+        return _nt_open(parent, name, DIR_ACCESS, DIR_OPTIONS | REPARSE_OPTION, binary=False)
 
     def open_leaf_at(self, parent: Handle, name: str, *, follow: bool) -> Handle:
-        options = LEAF_OPTIONS if follow else LEAF_OPTIONS | REPARSE_OPTION
-        return _nt_open(parent, name, LEAF_ACCESS, options, binary=True)
+        if follow:
+            raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
+        return _nt_open(parent, name, LEAF_ACCESS, LEAF_OPTIONS | REPARSE_OPTION, binary=True)
 
     def stat_at(self, parent: Handle, name: str, *, follow: bool) -> Stat:
         if follow:

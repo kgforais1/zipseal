@@ -296,7 +296,7 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
 
 ### Chunks (each a commit, each reviewed)
 
-- [ ] **1. Spike 2 (native).** Extend `tests/test_windows_spike.py` and run it
+- [x] **1. Spike 2 (native).** Extend `tests/test_windows_spike.py` and run it
       on `windows-2025`, to answer what collection still needs:
       - open masks, per method: directories (`open_root`, `open_dir_at`) with
         `FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE` and
@@ -323,7 +323,7 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
       - `CreateFileW` with the `\\?\` prefix on a long path, on non-ASCII
         names, and `\\?\UNC\` for a UNC path.
       Findings are recorded here; the probe stays a deselected, skipped test.
-- [ ] **2. `src/zipseal/fs_windows.py`,** implementing the whole protocol:
+- [x] **2. `src/zipseal/fs_windows.py`,** implementing the whole protocol:
       opens through `NtCreateFile` (roots and `stat_path` through `CreateFileW`
       with the prefix helper); `stat_at`/`fstat`/`stat_path` from
       `GetFileInformationByHandle` plus the attribute/tag query, never
@@ -357,10 +357,10 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
       - exceptions: `RtlNtStatusToDosError` mapped to `FileNotFoundError`,
         `FileExistsError` or `OSError`, because the collection paths branch on
         them.
-- [ ] **3. Wiring.** `get_backend()` returns it on `nt`; `--follow-symlinks` is
+- [x] **3. Wiring.** `get_backend()` returns it on `nt`; `--follow-symlinks` is
       rejected on Windows in options parsing (Decision 2); nothing shared
       changes.
-- [x] **4. `tests/test_fs_windows.py`,** marked `windows` (registered in
+- [ ] **4. `tests/test_fs_windows.py`,** marked `windows` (registered in
       `pyproject.toml`, deselected by default), covering the backend contract
       and the plan's Test list: junction and symlink rejection, identity across
       calls, `stat_at` raising `FileNotFoundError`, an `NtCreateFile`
@@ -371,15 +371,18 @@ half-working. The POSIX backend and the shared collector logic are unchanged.
       through `stat_path`, walk paging, dot entries, live-`dirnames` pruning
       with handle closure on abandonment, a swapped component (TOCTOU),
       `kind="other"`, and NTFS alternate data stream colon names.
-- [x] **5. CI.** A `windows-2025` job running
+- [ ] **5. CI.** A `windows-2025` job running
       `uv run pytest tests/test_fs_windows.py tests/test_collect.py`, with a
       `windows` marker registered in `pyproject.toml`. Because that job runs
       `tests/test_collect.py`, its Windows-unsafe tests carry a per-test
-      `skipif(os.name == "nt")` or `xfail(strict=True)` in this slice:
+      `skipif(os.name == "nt")` in this slice:
       `test_permission_bits_and_order` (mode synthesis), the symlink tests
-      (privilege) and `test_undecodable_names` (skipped on darwin today). The
-      full suite and its triage belong to Slice 5, and `tests/test_fs.py`
-      constructs `PosixBackend` directly, so it stays POSIX-only there.
+      (privilege, and follow rejection), `test_special_files_skipped` (no
+      `os.mkfifo`), `test_undecodable_names` (NTFS cannot hold the bytes) and
+      `test_folder_keeps_top_name` (its chain asserts `os.stat`'s `st_dev`).
+      The full suite and its remaining triage belong to Slice 5, and
+      `tests/test_fs.py` constructs `PosixBackend` directly, so it stays
+      POSIX-only there.
 - [ ] **6. Docs.** `SPEC.md` status and §6.5, `AGENTS.md`,
       `CHANGELOG.dev.md`, and these boxes.
 

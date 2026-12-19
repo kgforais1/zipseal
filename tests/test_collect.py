@@ -43,6 +43,10 @@ def make(root: Path, files: dict[str, str]) -> None:
         p.write_text(text)
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="the chain asserts os.stat's st_dev, which on Windows is not the volume serial",
+)
 def test_folder_keeps_top_name_and_file_goes_to_root(tmp_path: Path) -> None:
     make(tmp_path, {"reports/q3.txt": "a", "reports/sub/deep.txt": "bb", "notes.txt": "c"})
     with run([tmp_path / "reports", tmp_path / "notes.txt"], tmp_path)[0] as c:
@@ -99,6 +103,10 @@ def test_empty_folders_are_entries(tmp_path: Path) -> None:
         assert names(c) == ["solo/"]
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="symlink creation needs privilege; junction cases live in test_fs_windows.py",
+)
 def test_symlinks_skipped_by_default(tmp_path: Path) -> None:
     make(tmp_path, {"d/real.txt": "x", "elsewhere/t.txt": "y"})
     (tmp_path / "d/link.txt").symlink_to(tmp_path / "d/real.txt")
@@ -110,6 +118,10 @@ def test_symlinks_skipped_by_default(tmp_path: Path) -> None:
     assert warn.count("skipping symlink") == 3
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="follow is rejected on Windows (plan Decision 2; lands in slice 3)",
+)
 def test_symlinks_followed(tmp_path: Path) -> None:
     make(tmp_path, {"d/real.txt": "x", "elsewhere/t.txt": "y"})
     (tmp_path / "d/link.txt").symlink_to(tmp_path / "d/real.txt")
@@ -119,6 +131,10 @@ def test_symlinks_followed(tmp_path: Path) -> None:
         assert names(c) == ["d/link.txt", "d/linkdir/t.txt", "d/real.txt", "rootlink/t.txt"]
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="follow is rejected on Windows; the junction case lives in test_fs_windows.py",
+)
 def test_symlink_cycle_fails(tmp_path: Path) -> None:
     make(tmp_path, {"d/sub/a.txt": "x"})
     (tmp_path / "d/sub/back").symlink_to(tmp_path / "d")
@@ -126,6 +142,7 @@ def test_symlink_cycle_fails(tmp_path: Path) -> None:
         run([tmp_path / "d"], tmp_path, follow=True)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="os.mkfifo does not exist on Windows")
 def test_special_files_skipped(tmp_path: Path) -> None:
     make(tmp_path, {"d/a.txt": "x"})
     os.mkfifo(tmp_path / "d/pipe")
@@ -214,6 +231,10 @@ def test_timestamps_clamped(tmp_path: Path) -> None:
     assert warn.count("outside the zip range") == 2
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="the Windows backend synthesises 0o644/0o755 modes from attributes",
+)
 def test_permission_bits_and_order(tmp_path: Path) -> None:
     make(tmp_path, {"d/b.sh": "", "d/a.txt": ""})
     (tmp_path / "d/b.sh").chmod(0o755)
@@ -233,7 +254,10 @@ def test_roots_closed(tmp_path: Path) -> None:
             backend.fstat(handle)
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="APFS rejects non-UTF-8 names")
+@pytest.mark.skipif(
+    sys.platform in ("darwin", "win32"),
+    reason="APFS rejects non-UTF-8 names; NTFS cannot hold them either",
+)
 def test_undecodable_names(tmp_path: Path) -> None:
     d = tmp_path / "d"
     d.mkdir()
