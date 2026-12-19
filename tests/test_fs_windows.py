@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from test_collect import make, names, run  # type: ignore[import]
 
+from zipseal.fs import Handle
 from zipseal.options import Options
 
 if sys.platform == "win32":
@@ -43,6 +44,14 @@ def backend() -> WindowsBackend:
     from zipseal.fs_windows import WindowsBackend
 
     return WindowsBackend()
+
+
+@pytest.fixture
+def root_handle(tree: Path, backend: WindowsBackend):
+    """An open root handle that closes itself after the test."""
+    handle = backend.open_root(tree / "tree")
+    yield handle
+    backend.close(handle)
 
 
 @pytest.fixture
@@ -74,67 +83,47 @@ def test_open_root_stat_at_fstat_and_stat_path_agree(tree: Path, backend: Window
     assert at.mode == by_handle.mode == by_path.mode
 
 
-def test_open_dir_at_rejects_file(tree: Path, backend: WindowsBackend) -> None:
-    handle = backend.open_root(tree / "tree")
-    try:
-        with pytest.raises(OSError):
-            backend.open_dir_at(handle, "a.txt", follow=False)
-    finally:
-        backend.close(handle)
+def test_open_dir_at_rejects_file(backend: WindowsBackend, root_handle: Handle) -> None:
+    with pytest.raises(OSError):
+        backend.open_dir_at(root_handle, "a.txt", follow=False)
 
 
-def test_open_leaf_at_rejects_directory(tree: Path, backend: WindowsBackend) -> None:
-    handle = backend.open_root(tree / "tree")
-    try:
-        with pytest.raises(OSError):
-            backend.open_leaf_at(handle, "sub", follow=False)
-    finally:
-        backend.close(handle)
+def test_open_leaf_at_rejects_directory(backend: WindowsBackend, root_handle: Handle) -> None:
+    with pytest.raises(OSError):
+        backend.open_leaf_at(root_handle, "sub", follow=False)
 
 
-def test_symlink_is_link_kind(tree: Path, backend: WindowsBackend) -> None:
+def test_symlink_is_link_kind(tree: Path, backend: WindowsBackend, root_handle: Handle) -> None:
     link = tree / "tree" / "link"
     try:
         _symlink(link, tree / "tree" / "a.txt", to_dir=False)
     except OSError as exc:
         pytest.skip(f"symlink needs privilege: {exc}")
-    handle = backend.open_root(tree / "tree")
-    try:
-        found = backend.stat_at(handle, "link", follow=False)
-        assert found.kind == "link"
-        assert found.is_reparse
-        target = backend.stat_at(handle, "a.txt", follow=False)
-        assert found.identity != target.identity
-    finally:
-        backend.close(handle)
+    found = backend.stat_at(root_handle, "link", follow=False)
+    assert found.kind == "link"
+    assert found.is_reparse
+    target = backend.stat_at(root_handle, "a.txt", follow=False)
+    assert found.identity != target.identity
 
 
-def test_junction_is_link_kind(tree: Path, backend: WindowsBackend) -> None:
+def test_junction_is_link_kind(tree: Path, backend: WindowsBackend, root_handle: Handle) -> None:
     junction(tree / "tree" / "junc", tree / "tree" / "sub")
-    handle = backend.open_root(tree / "tree")
-    try:
-        found = backend.stat_at(handle, "junc", follow=False)
-        assert found.kind == "link"
-        assert found.is_reparse
-        target = backend.stat_at(handle, "sub", follow=False)
-        assert found.identity != target.identity
-    finally:
-        backend.close(handle)
+    found = backend.stat_at(root_handle, "junc", follow=False)
+    assert found.kind == "link"
+    assert found.is_reparse
+    target = backend.stat_at(root_handle, "sub", follow=False)
+    assert found.identity != target.identity
 
 
-def test_follow_true_raises_not_implemented(tree: Path, backend: WindowsBackend) -> None:
-    handle = backend.open_root(tree / "tree")
-    try:
-        with pytest.raises(NotImplementedError):
-            backend.stat_at(handle, "a.txt", follow=True)
-        with pytest.raises(NotImplementedError):
-            backend.open_dir_at(handle, "sub", follow=True)
-        with pytest.raises(NotImplementedError):
-            backend.open_leaf_at(handle, "a.txt", follow=True)
-        with pytest.raises(NotImplementedError):
-            list(backend.walk(handle, "tree", follow=True))
-    finally:
-        backend.close(handle)
+def test_follow_true_raises_not_implemented(backend: WindowsBackend, root_handle: Handle) -> None:
+    with pytest.raises(NotImplementedError):
+        backend.stat_at(root_handle, "a.txt", follow=True)
+    with pytest.raises(NotImplementedError):
+        backend.open_dir_at(root_handle, "sub", follow=True)
+    with pytest.raises(NotImplementedError):
+        backend.open_leaf_at(root_handle, "a.txt", follow=True)
+    with pytest.raises(NotImplementedError):
+        list(backend.walk(root_handle, "tree", follow=True))
 
 
 def test_stat_path_follows_by_default(tree: Path, backend: WindowsBackend) -> None:
@@ -148,15 +137,13 @@ def test_stat_path_follows_by_default(tree: Path, backend: WindowsBackend) -> No
     assert strict.is_reparse
 
 
-def test_missing_path_raises_file_not_found(tree: Path, backend: WindowsBackend) -> None:
+def test_missing_path_raises_file_not_found(
+    tree: Path, backend: WindowsBackend, root_handle: Handle
+) -> None:
     with pytest.raises(FileNotFoundError):
         backend.stat_path(tree / "missing.txt")
-    handle = backend.open_root(tree / "tree")
-    try:
-        with pytest.raises(FileNotFoundError):
-            backend.stat_at(handle, "missing", follow=False)
-    finally:
-        backend.close(handle)
+    with pytest.raises(FileNotFoundError):
+        backend.stat_at(root_handle, "missing", follow=False)
 
 
 def test_create_exclusive_refuses_until_the_acl_decision(
@@ -232,23 +219,19 @@ def test_ads_colon_name_is_not_separate_entry(tree: Path, backend: WindowsBacken
 
 
 def test_file_swapped_for_junction_changes_the_identity(
-    tree: Path, backend: WindowsBackend
+    tree: Path, backend: WindowsBackend, root_handle: Handle
 ) -> None:
     path = tree / "tree" / "swap.txt"
     path.write_text("x")
     # The parent handle is held across the swap, which is the race the
     # backend has to survive.
-    handle = backend.open_root(tree / "tree")
-    try:
-        first = backend.stat_at(handle, "swap.txt", follow=False)
-        path.unlink()
-        junction(path, tree / "tree" / "sub")
-        second = backend.stat_at(handle, "swap.txt", follow=False)
-        assert second.kind == "link"
-        assert second.is_reparse
-        assert second.identity != first.identity
-    finally:
-        backend.close(handle)
+    first = backend.stat_at(root_handle, "swap.txt", follow=False)
+    path.unlink()
+    junction(path, tree / "tree" / "sub")
+    second = backend.stat_at(root_handle, "swap.txt", follow=False)
+    assert second.kind == "link"
+    assert second.is_reparse
+    assert second.identity != first.identity
 
 
 def test_walk_abandonment_closes_the_current_handle(tree: Path, backend: WindowsBackend) -> None:
