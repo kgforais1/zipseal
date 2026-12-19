@@ -361,8 +361,8 @@ the directory empty and losing its contents. That applies to every platform.
         `FileExistsError` or `OSError`, because the collection paths branch on
         them.
 - [x] **3. Wiring.** `get_backend()` returns it on `nt`; `--follow-symlinks` is
-      rejected on Windows in options parsing (Decision 2); no other shared
-      changes.
+      rejected on Windows in options parsing (Decision 2); the one shared
+      change is the file-to-directory abort described above.
 - [x] **4. `tests/test_fs_windows.py`,** marked `windows` (registered in
       `pyproject.toml`, deselected by default), covering the backend contract
       and the plan's Test list: junction and symlink rejection, identity across
