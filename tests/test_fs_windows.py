@@ -272,6 +272,23 @@ def test_file_swapped_for_junction_changes_the_identity(
     assert second.identity != first.identity
 
 
+def test_walk_rejects_a_top_directory_replaced_by_a_junction(
+    tree: Path, backend: WindowsBackend
+) -> None:
+    import errno
+    import shutil
+
+    handle = backend.open_root(tree)
+    try:
+        shutil.rmtree(tree / "tree")
+        junction(tree / "tree", tree / "sub")
+        with pytest.raises(OSError) as excinfo:
+            list(backend.walk(handle, "tree", follow=False))
+        assert excinfo.value.errno == errno.ELOOP
+    finally:
+        backend.close(handle)
+
+
 def test_walk_abandonment_closes_the_current_handle(tree: Path, backend: WindowsBackend) -> None:
     handle = backend.open_root(tree)
     try:
