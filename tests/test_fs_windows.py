@@ -10,15 +10,14 @@ module-level `skipif`; the `check-windows` job runs the file explicitly on
 
 from __future__ import annotations
 
-import io
 import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from test_collect import make, names, run  # type: ignore[import]
 
-from zipseal.collect import Collection, collect
 from zipseal.options import Options
 
 if sys.platform == "win32":
@@ -28,38 +27,6 @@ pytestmark = [
     pytest.mark.windows,
     pytest.mark.skipif(sys.platform != "win32", reason="Windows only"),
 ]
-
-DEFAULT_EXCLUDES = [".DS_Store", "._*", "Thumbs.db"]
-
-
-def run(
-    paths: list[Path],
-    tmp_path: Path,
-    *,
-    excludes: list[str] | None = None,
-    follow: bool = False,
-    output: Path | None = None,
-) -> tuple[Collection, str]:
-    warn = io.StringIO()
-    c = collect(
-        paths,
-        excludes=DEFAULT_EXCLUDES if excludes is None else excludes,
-        follow_symlinks=follow,
-        output=output or tmp_path / "out" / "bundle.zip",
-        warn=warn,
-    )
-    return c, warn.getvalue()
-
-
-def names(c: Collection) -> list[str]:
-    return [e.arcname for e in c.entries]
-
-
-def make(root: Path, files: dict[str, str]) -> None:
-    for rel, text in files.items():
-        p = root / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text)
 
 
 def junction(link: Path, target: Path) -> None:
