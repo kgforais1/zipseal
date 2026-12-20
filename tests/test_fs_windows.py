@@ -324,7 +324,10 @@ def test_read_is_binary_and_exact(tree: Path, backend: WindowsBackend) -> None:
     try:
         fd = backend.open_leaf_at(handle, "crlf.bin", follow=False)
         try:
-            assert backend.read(fd, 64) == b"a\r\nb\r\n"
+            # A shorter request is honoured exactly, which is what read_chunks
+            # relies on to cap itself at size + 1.
+            assert backend.read(fd, 3) == b"a\r\n"
+            assert backend.read(fd, 64) == b"b\r\n"
             assert backend.read(fd, 64) == b""
         finally:
             backend.close(fd)

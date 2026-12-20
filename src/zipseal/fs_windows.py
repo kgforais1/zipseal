@@ -1,6 +1,6 @@
-"""Windows filesystem backend for the collection path (Windows port, slice 2).
+"""Windows filesystem backend (Windows port, slices 2-3).
 
-Collection and walking only. Everything the later slices own raises
+Collection, walking and source reads. Everything the later slices own raises
 `NotImplementedError` naming its slice, so the Windows backend never
 half-works. The native declarations live in `_winapi.py`; every number there
 was settled by the spikes, and the findings live in
