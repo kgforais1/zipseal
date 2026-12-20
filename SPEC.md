@@ -314,7 +314,7 @@ delegates that file to `7zz -v`.
 The OS primitives behind these guarantees live in `src/zipseal/fs.py`, an
 internal backend with opaque handles and identities. The POSIX implementation
 ships today and covers the whole archive path. The Windows implementation
-(`src/zipseal/fs_windows.py`) covers collection and walking; sources,
+(`src/zipseal/fs_windows.py`) covers collection, walking and source reads;
 verification, output and publication still raise there, so the Windows app
 remains deferred until those land.
 

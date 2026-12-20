@@ -200,9 +200,9 @@ POSIX = PosixBackend()
 def get_backend() -> Backend:
     """Return the backend for this platform.
 
-    The Windows backend covers collection only; sources, verification, output
-    and publication still raise `NotImplementedError`, so a run that reaches
-    one fails loudly rather than half-working.
+    The Windows backend covers collection, walking and source reads;
+    verification, output and publication still raise `NotImplementedError`, so
+    a run that reaches one fails loudly rather than half-working.
     """
     if os.name == "nt":  # pragma: no cover - exercised on Windows only
         from zipseal.fs_windows import WindowsBackend
