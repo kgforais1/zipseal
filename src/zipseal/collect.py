@@ -235,6 +235,10 @@ class _Walker:
                     else:
                         self._add(root, parts, st, child_chain)
                 entry.dirnames[:] = [d for d in entry.dirnames if d in keep_dirs]
+        except OSError as exc:
+            # A raw OSError would escape main as a traceback; name the input
+            # the way add_input does, without ever including file contents.
+            raise InputError(f"{top}: {exc.strerror}") from None
         finally:
             close = getattr(walker, "close", None)
             if close is not None:

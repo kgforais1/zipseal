@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from test_collect import make, names, run  # type: ignore[import]
 
+from zipseal.errors import InputError
 from zipseal.fs import Handle
 from zipseal.options import Options
 
@@ -287,6 +288,8 @@ def test_walk_rejects_a_top_directory_replaced_by_a_junction(
         assert excinfo.value.errno == errno.ELOOP
     finally:
         backend.close(handle)
+    with pytest.raises(InputError, match="tree: Too many levels"):
+        run([tree / "tree"], tree)
 
 
 def test_walk_abandonment_closes_the_current_handle(tree: Path, backend: WindowsBackend) -> None:

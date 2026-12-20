@@ -264,6 +264,23 @@ def test_undecodable_names(tmp_path: Path) -> None:
         run([d], tmp_path)
 
 
+def test_walk_error_becomes_an_input_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import errno
+
+    from zipseal.fs import get_backend
+
+    make(tmp_path, {"d/a.txt": "x"})
+    backend = get_backend()
+
+    def failing(self, root, top, *, follow):  # type: ignore[no-untyped-def]
+        raise OSError(errno.ELOOP, os.strerror(errno.ELOOP))
+        yield  # pragma: no cover - a generator that never yields
+
+    monkeypatch.setattr(type(backend), "walk", failing)
+    with pytest.raises(InputError, match="d: Too many levels of symbolic links"):
+        run([tmp_path / "d"], tmp_path)
+
+
 def test_file_that_became_a_folder_fails_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
