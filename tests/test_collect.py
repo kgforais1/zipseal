@@ -291,6 +291,32 @@ def test_file_that_became_a_folder_fails_closed(
         run([tmp_path / "d"], tmp_path)
 
 
+def test_directory_replaced_during_walk_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zipseal.fs import Stat, get_backend
+
+    make(tmp_path, {"d/a.txt": "x"})
+    backend = get_backend()
+    real = backend.fstat
+
+    def shifted(self, handle):  # type: ignore[no-untyped-def]
+        found = real(handle)
+        serial, index = found.identity
+        return Stat(
+            identity=(serial, index + 1),
+            kind=found.kind,
+            is_reparse=found.is_reparse,
+            mode=found.mode,
+            size=found.size,
+            mtime=found.mtime,
+        )
+
+    monkeypatch.setattr(type(backend), "fstat", shifted)
+    with pytest.raises(InputError, match="changed during collection"):
+        run([tmp_path / "d"], tmp_path)
+
+
 def test_collision_file_and_folder_share_a_name(tmp_path: Path) -> None:
     make(tmp_path, {"a/Docs": "a file", "b/docs/x.txt": "inside a folder"})
     with pytest.raises(InputError, match="a file and a folder share a name"):

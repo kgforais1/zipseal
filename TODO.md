@@ -37,11 +37,6 @@ An item that needs more than a few lines of thought gets a plan in
   `report` and round-trip wrongly. The collision check only folds case today.
   Do it in `collect._check_collisions` (shared, so it also covers a macOS
   archive opened on Windows), with a clear error.
-- Detect a directory replaced between `collect`'s `stat_at` and the walk's
-  descent on both backends: the walk reopens by name and records the old
-  identity in the ancestor chain, so a swap could archive the replacement's
-  contents under the old path. Compare the opened handle's identity with the
-  recorded one before yielding, and fail closed on a mismatch.
 - Bound or cancel directory enumeration on a disconnected UNC share:
   `NtQueryDirectoryFile` waits synchronously on the SMB server, so collection
   can hang for the OS retry period. A cancellable wait or a preflight

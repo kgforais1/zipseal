@@ -196,6 +196,10 @@ class _Walker:
                 relparts = entry.relparts
                 chain = chains[relparts]
                 here = self.collection.backend.fstat(entry.handle).identity
+                if here != chain[-1]:
+                    # The directory was swapped between stat and descent; its
+                    # children would carry the old identity in their chains.
+                    raise InputError(f"{'/'.join(relparts)}: changed during collection")
                 keep_dirs: list[str] = []
                 for name in sorted(entry.dirnames + entry.filenames):
                     parts = (*relparts, name)
