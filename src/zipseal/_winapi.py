@@ -458,6 +458,7 @@ def _enumerate(fd: Handle) -> tuple[list[str], list[str]]:
 
 def _entries_in(buffer: ctypes.Array, written: int) -> Iterator[tuple[str, int]]:
     """Yield whole entries inside what was actually written."""
+    written = min(written, ctypes.sizeof(buffer))
     offset = 0
     while offset + NAME_OFFSET <= written:
         entry = ctypes.cast(
