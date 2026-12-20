@@ -638,6 +638,46 @@ Run 49137018179 on `windows-2025`, 2026-12-13:
 3–5 focused days: spike 2 half a day, `fs_windows.py` a day and a half, tests
 and the CI job a day, then review.
 
+## Slice 3 — Windows source opening and race tests
+
+Goal: `sources.open_source` and `read_chunks` work on Windows through the
+backend, with the same fail-closed identity checks as POSIX, and the races are
+tested on `windows-2025`.
+
+### Chunks (each a commit, each reviewed)
+
+- [ ] **1. Byte I/O in the backend.** `read` is `os.read` on the CRT fd (opened
+      `O_BINARY` for leaves). `pread` is emulated on Windows, which has no
+      `os.pread`: save the position with `os.lseek(..., SEEK_CUR)`, seek to the
+      offset, read, and restore the position in a `finally`. Document that it is
+      not atomic, which is safe because a part handle has one reader.
+      `tests/test_fs.py` gets the POSIX cases (already covered) and
+      `test_fs_windows.py` gets Windows read/pread cases.
+- [ ] **2. Source tests on Windows.** In `test_fs_windows.py`: collect a tree,
+      then for every entry `open_source` + `read_chunks` and compare the bytes
+      with the file on disk; a file swapped for a junction between collection
+      and opening is refused with "changed since it was collected"; a parent
+      folder swapped is refused the same way; a file grown or shrunk after
+      collection is refused; and a directory entry opened as a source is
+      refused by type.
+- [ ] **3. CI.** `check-windows` keeps running `test_fs_windows.py` and
+      `test_collect.py`; no new job is needed.
+- [ ] **4. Docs and ticks.** `SPEC.md` §6.5 already says Windows collection is
+      implemented; extend the sentence to source opening when it is true.
+      `CHANGELOG.dev.md` entry, and these boxes.
+
+### Notes
+
+- `set_blocking` is a no-op on Windows (spike 1), so `open_source` cannot rely
+  on it; the leaf stays blocking, which is what the reads want.
+- `open_for_verify` stays fail-closed: verification on Windows is Slice 4.
+- `--follow-symlinks` is still rejected on Windows, so `open_source` only ever
+  sees `follow=False`.
+
+### Estimate
+
+1–2 focused days.
+
 ## Phases
 
 - [x] Design/native spike; record findings here.
