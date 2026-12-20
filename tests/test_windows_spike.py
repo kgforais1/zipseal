@@ -38,8 +38,14 @@ if sys.platform == "win32":
     import msvcrt
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    ntdll = ctypes.WinDLL("ntdll")
+    from zipseal._winapi import (
+        BY_HANDLE_FILE_INFORMATION,
+        IO_STATUS_BLOCK,
+        OBJECT_ATTRIBUTES,
+        UNICODE_STRING,
+        kernel32,
+        ntdll,
+    )
 
     INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
     FILE_READ_ATTRIBUTES = 0x0080
@@ -62,67 +68,8 @@ if sys.platform == "win32":
     IO_REPARSE_TAG_SYMLINK = getattr(stat, "IO_REPARSE_TAG_SYMLINK", 0xA000000C)
     IO_REPARSE_TAG_MOUNT_POINT = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
 
-    class UNICODE_STRING(ctypes.Structure):
-        _fields_ = [
-            ("Length", wintypes.USHORT),
-            ("MaximumLength", wintypes.USHORT),
-            ("Buffer", wintypes.LPWSTR),
-        ]
-
-    class OBJECT_ATTRIBUTES(ctypes.Structure):
-        _fields_ = [
-            ("Length", wintypes.ULONG),
-            ("RootDirectory", wintypes.HANDLE),
-            ("ObjectName", ctypes.POINTER(UNICODE_STRING)),
-            ("Attributes", wintypes.ULONG),
-            ("SecurityDescriptor", wintypes.LPVOID),
-            ("SecurityQualityOfService", wintypes.LPVOID),
-        ]
-
-    class IO_STATUS_BLOCK(ctypes.Structure):
-        class _Value(ctypes.Union):
-            _fields_ = [
-                ("Status", wintypes.LONG),
-                ("Pointer", wintypes.LPVOID),
-            ]
-
-        _anonymous_ = ("value",)
-        _fields_ = [
-            ("value", _Value),
-            ("Information", ctypes.c_size_t),
-        ]
-
-    class BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
-        _fields_ = [
-            ("dwFileAttributes", wintypes.DWORD),
-            ("ftCreationTime", wintypes.FILETIME),
-            ("ftLastAccessTime", wintypes.FILETIME),
-            ("ftLastWriteTime", wintypes.FILETIME),
-            ("dwVolumeSerialNumber", wintypes.DWORD),
-            ("nFileSizeHigh", wintypes.DWORD),
-            ("nFileSizeLow", wintypes.DWORD),
-            ("nNumberOfLinks", wintypes.DWORD),
-            ("nFileIndexHigh", wintypes.DWORD),
-            ("nFileIndexLow", wintypes.DWORD),
-        ]
-
-    kernel32.CreateFileW.restype = wintypes.HANDLE
-    kernel32.CreateFileW.argtypes = [
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.HANDLE,
-    ]
     kernel32.GetFileAttributesW.restype = wintypes.DWORD
     kernel32.GetFileAttributesW.argtypes = [wintypes.LPCWSTR]
-    kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
-    kernel32.GetFileInformationByHandle.argtypes = [
-        wintypes.HANDLE,
-        ctypes.POINTER(BY_HANDLE_FILE_INFORMATION),
-    ]
     kernel32.CloseHandle.restype = wintypes.BOOL
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.MoveFileExW.restype = wintypes.BOOL
@@ -130,20 +77,6 @@ if sys.platform == "win32":
         wintypes.LPCWSTR,
         wintypes.LPCWSTR,
         wintypes.DWORD,
-    ]
-    ntdll.NtCreateFile.restype = wintypes.LONG
-    ntdll.NtCreateFile.argtypes = [
-        ctypes.POINTER(wintypes.HANDLE),
-        wintypes.ULONG,
-        ctypes.POINTER(OBJECT_ATTRIBUTES),
-        ctypes.POINTER(IO_STATUS_BLOCK),
-        ctypes.POINTER(ctypes.c_longlong),
-        wintypes.ULONG,
-        wintypes.ULONG,
-        wintypes.ULONG,
-        wintypes.ULONG,
-        wintypes.LPVOID,
-        wintypes.ULONG,
     ]
 
     def _create_file(

@@ -184,18 +184,23 @@ class _Walker:
             if not _excluded(name, name, self.excludes):
                 self._add(parent, (name,), st, (st.identity,))
         elif kind == "dir":
-            self._walk_dir(parent, name, st)
+            self._walk_dir(parent, name, st, absolute)
 
-    def _walk_dir(self, root: Handle, top: str, top_st: Stat) -> None:
+    def _walk_dir(self, root: Handle, top: str, top_st: Stat, input_path: Path) -> None:
         chains: dict[tuple[str, ...], tuple[StatId, ...]] = {(top,): (top_st.identity,)}
         dir_stats: dict[tuple[str, ...], Stat] = {(top,): top_st}
         has_children: set[tuple[str, ...]] = set()
-        walker = self.collection.backend.walk(root, top, follow=self.follow)
+        walker = None
         try:
+            walker = self.collection.backend.walk(root, top, follow=self.follow)
             for entry in walker:
                 relparts = entry.relparts
                 chain = chains[relparts]
                 here = self.collection.backend.fstat(entry.handle).identity
+                if here != chain[-1]:
+                    # The directory was swapped between stat and descent; its
+                    # children would carry the old identity in their chains.
+                    raise InputError(f"{'/'.join(relparts)}: changed during collection")
                 keep_dirs: list[str] = []
                 for name in sorted(entry.dirnames + entry.filenames):
                     parts = (*relparts, name)
@@ -218,12 +223,23 @@ class _Walker:
                     if kind == "dir":
                         if st.identity in chain:
                             raise InputError(f"{display}: symlink cycle back to a parent folder")
+                        if name not in entry.dirnames:
+                            # It was listed as a file and is a folder now; the
+                            # walk would never descend into it, losing its
+                            # contents silently.
+                            raise InputError(
+                                f"{display}: changed from a file into a folder during collection"
+                            )
                         chains[parts] = child_chain
                         dir_stats[parts] = st
                         keep_dirs.append(name)
                     else:
                         self._add(root, parts, st, child_chain)
                 entry.dirnames[:] = [d for d in entry.dirnames if d in keep_dirs]
+        except OSError as exc:
+            # A raw OSError would escape main as a traceback; name the input
+            # the way add_input does, without ever including file contents.
+            raise InputError(f"{input_path}: {exc.strerror}") from None
         finally:
             close = getattr(walker, "close", None)
             if close is not None:

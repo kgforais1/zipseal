@@ -286,11 +286,363 @@ Run 48710735863 on `windows-2025`, 2026-12-11:
 
 Slice 1: 4–6 focused days, including the spike and the contract tests.
 
+## Slice 2 — Windows collection and walking
+
+Goal: a `WindowsBackend` in `src/zipseal/fs_windows.py` that answers the whole
+`Backend` protocol so `collect()` walks inputs on Windows with the properties
+`SPEC.md` §6.5 asks for, and a `windows-2025` job that runs the collection
+tests. Methods that belong to later slices fail closed rather than
+half-working. The POSIX backend is unchanged. Shared collector logic changes
+in one deliberate way: when a name listed as a file is a directory by the time
+it is stat'ed, `collect` now aborts with an `InputError` instead of archiving
+the directory empty and losing its contents. That applies to every platform.
+
+### Chunks (each a commit, each reviewed)
+
+- [x] **1. Spike 2 (native).** Extend `tests/test_windows_spike.py` and run it
+      on `windows-2025`, to answer what collection still needs:
+      - open masks, per method: directories (`open_root`, `open_dir_at`) with
+        `FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE` and
+        `FILE_FLAG_BACKUP_SEMANTICS`; leaves (`open_leaf_at`,
+        `open_for_verify`) with `GENERIC_READ | FILE_READ_ATTRIBUTES |
+        SYNCHRONIZE`, because the collector reads from them later;
+        `create_exclusive` (Slice 4) with `GENERIC_WRITE | SYNCHRONIZE`,
+        `CREATE_NEW` and no sharing; every read open carries
+        `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`, and
+        `FILE_FLAG_OPEN_REPARSE_POINT` only when `follow=False`;
+      - `msvcrt.open_osfhandle` on a **directory** handle (spike 1 proved file
+        handles only), then that `os.close` releases it and reads/seeks fail
+        on a directory as expected;
+      - `NtQueryDirectoryFile` with `FileFullDirectoryInformation` on that
+        handle: buffer sizing and paging — process entries until
+        `NextEntryOffset == 0`, then call again unless the status is
+        `STATUS_NO_MORE_FILES`; `STATUS_BUFFER_OVERFLOW` means more data is
+        pending and the buffer must grow; `RestartScan` on the first call
+        only; what a change during enumeration does, and whether
+        `.`/`..` come back;
+      - `NtQueryInformationFile(FileAttributeTagInformation)`: attributes plus
+        reparse tag from a handle, with `FileBasicInformation` for times;
+      - `RtlNtStatusToDosError`, so the backend raises the stdlib subclasses;
+      - `CreateFileW` with the `\\?\` prefix on a long path, on non-ASCII
+        names, and `\\?\UNC\` for a UNC path.
+      Findings are recorded here; the probe stays a deselected, skipped test.
+- [x] **2. `src/zipseal/fs_windows.py`,** implementing the whole protocol:
+      opens through `NtCreateFile` (roots and `stat_path` through `CreateFileW`
+      with the prefix helper); `stat_at`/`fstat`/`stat_path` from
+      `GetFileInformationByHandle` plus the attribute/tag query, never
+      `os.stat` (its `st_dev` is not the serial, per spike 1); `walk` from
+      `NtQueryDirectoryFile`, buffering one directory's names into the live
+      `dirnames` list — skipping `.` and `..`, and sending only
+      `FILE_ATTRIBUTE_DIRECTORY` entries to `dirnames` — holding ancestor
+      handles while descending, and closing everything on exhaustion, error
+      or `close()`; `open_for_verify` and
+      `create_exclusive` fail closed — `create_exclusive` refuses until the
+      Decision-4 ACL exists, because a full-access file is not acceptable;
+      every handle is wrapped once at open, so `read`/`write`/`fsync`/`close`
+      are `os.read`/`os.write`/`os.fsync`/`os.close`, and `rewind` is
+      `os.lseek(0)`; `pread` is emulated as `os.lseek` + `os.read` (not
+      atomic, but each part handle is private); `set_blocking` is a no-op;
+      `listdir`/`lexists`/
+      `link`/`rename`/`unlink` use the Win32 calls (`os.link`, `MoveFileExW`).
+      - `kind`: a reparse point with `follow=False` is `kind="link"`,
+        `is_reparse=True`. The `follow=True` rule (return the target's
+        kind) is defined for Slice 3 and unreachable from the CLI in this
+        slice, because options reject `--follow-symlinks` on Windows.
+      - `mode`: directories `0o755`; files `0o644`, or `0o444` when
+        `FILE_ATTRIBUTE_READONLY`.
+      - `mtime`: `ftLastWriteTime` to Unix seconds; zero and out-of-range times
+        follow `_clamp`.
+      - identity: `(volume serial, 64-bit index)`; a zero serial or a zero
+        file index fails closed with an `OSError`, because either would make
+        two different files share one identity. A directory whose
+        identity matches an ancestor is the cycle check (`collect.py:219`);
+        sibling hardlinks collect normally.
+      - exceptions: `RtlNtStatusToDosError` mapped to `FileNotFoundError`,
+        `FileExistsError` or `OSError`, because the collection paths branch on
+        them.
+- [x] **3. Wiring.** `get_backend()` returns it on `nt`; `--follow-symlinks` is
+      rejected on Windows in options parsing (Decision 2); the one shared
+      change is the file-to-directory abort described above.
+- [x] **4. `tests/test_fs_windows.py`,** marked `windows` (registered in
+      `pyproject.toml`; skipped off Windows, and the `check-windows` job runs
+      the file explicitly), covering the backend contract and the plan's Test
+      list: junction and symlink rejection, identity across
+      calls, `stat_at` raising `FileNotFoundError`, `create_exclusive`
+      refusing (the `NtCreateFile` `CREATE_NEW` collision mapping is proved by
+      spike 2), a hardlink pair (both names collected, like POSIX), a
+      junction cycle skipped not followed, Unicode and long paths,
+      output-inside-input through `stat_path`, walk paging, dot entries in
+      both lists, live-`dirnames` pruning with handle closure on abandonment,
+      a swapped component (TOCTOU), the `_kind` mapping including `other`,
+      and NTFS alternate data stream colon names.
+- [x] **5. CI.** A `windows-2025` job running
+      `uv run pytest tests/test_fs_windows.py tests/test_collect.py`, with a
+      `windows` marker registered in `pyproject.toml`. Because that job runs
+      `tests/test_collect.py`, its Windows-unsafe tests carry a per-test
+      `skipif(os.name == "nt")` in this slice:
+      `test_permission_bits_and_order` (mode synthesis), the symlink tests
+      (privilege, and follow rejection), `test_special_files_skipped` (no
+      `os.mkfifo`), `test_undecodable_names` (NTFS cannot hold the bytes) and
+      `test_folder_keeps_top_name` (its chain asserts `os.stat`'s `st_dev`).
+      The full suite and its remaining triage belong to Slice 5, and
+      `tests/test_fs.py` constructs `PosixBackend` directly, so it stays
+      POSIX-only there.
+- [x] **6. Docs.** `SPEC.md` status and §6.5, `AGENTS.md`,
+      `CHANGELOG.dev.md`, and these boxes.
+
+### Chunk 2 design — `src/zipseal/fs_windows.py`
+
+Target: one module under 500 lines, importable only on Windows, with no
+change to shared code in this chunk (wiring is chunk 3).
+
+#### Layout
+
+| Part | Contents |
+|---|---|
+| Guard | `sys.platform == "win32"` check, `from __future__ import annotations`, `# pyright: reportPossiblyUnboundVariable=false` |
+| Constants | the access masks, attributes, dispositions, info classes and NTSTATUS values the probe settled |
+| Structures | `UNICODE_STRING`, `OBJECT_ATTRIBUTES`, `IO_STATUS_BLOCK`, `BY_HANDLE_FILE_INFORMATION`, `FILE_DIRECTORY_INFORMATION` (ends at `FileNameLength`, names at the fixed-part size), `FILE_BASIC_INFORMATION`, `FILE_ATTRIBUTE_TAG_INFORMATION` |
+| Private helpers | `_prefixed`, `_create_file`, `_nt_open`, `_win32_to_oserror`, `_stat_of`, `_enumerate` |
+| `WindowsBackend` | the protocol methods below |
+
+#### Method by method
+
+`NtCreateFile` and `CreateFileW` do not share flags, so each call is specified
+in its own vocabulary. `NtCreateFile` rows give (access, disposition,
+`CreateOptions`, share, `OBJECT_ATTRIBUTES.Attributes`):
+
+| Method | Access | Disposition | CreateOptions | Share |
+|---|---|---|---|---|
+| `open_dir_at` | same | `FILE_OPEN` | `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
+| `open_leaf_at` | `GENERIC_READ \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_NON_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
+| `stat_at` (`follow=False`) | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_FOR_BACKUP_INTENT \| FILE_OPEN_REPARSE_POINT` (no type flag: the child may be a file or a directory) | full |
+
+`OBJECT_ATTRIBUTES.Attributes` is `OBJ_CASE_INSENSITIVE` (as in the probe), and
+every handle is wrapped with `msvcrt.open_osfhandle`: directories with
+`os.O_RDONLY`, leaves with `os.O_RDONLY | os.O_BINARY`. If the wrap fails, the
+raw handle is closed before the error propagates, so no handle is leaked.
+
+`CreateFileW` needs `FILE_FLAG_*` values instead, so `open_root` and
+`stat_path` are:
+
+| Method | Access | `dwFlagsAndAttributes` | Share |
+|---|---|---|---|
+| `open_root` | `FILE_LIST_DIRECTORY \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_FLAG_BACKUP_SEMANTICS` | full |
+| `stat_path` (`follow=True` and `follow=False`) | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_FLAG_BACKUP_SEMANTICS`, plus `FILE_FLAG_OPEN_REPARSE_POINT` only when `follow=False` | full |
+
+`stat_path(follow=True)` therefore works (the protocol default, used by
+`_OutputFilter` and the pipeline size check, both of which open a path that
+may be a directory), and it reports the identity of whatever the path resolves
+to. `stat_at`, `open_dir_at`, `open_leaf_at` and `walk` do raise
+`NotImplementedError` for `follow=True` in this slice.
+
+**The probe gap is closed** (run 49149645334, `windows-2025`): a child opened
+relatively can be a file or a directory with `none`,
+`FILE_OPEN_FOR_BACKUP_INTENT` or
+`FILE_OPEN_FOR_BACKUP_INTENT | FILE_SYNCHRONOUS_IO_NONALERT` in `CreateOptions`,
+and all three also list the directory. `FILE_DIRECTORY_FILE` fails a
+**file** child with `STATUS_NOT_A_DIRECTORY` (`0xc0000103`), so the final table
+is:
+
+| Method | Access | Disposition | CreateOptions | Share |
+|---|---|---|---|---|
+| `open_dir_at` | `FILE_LIST_DIRECTORY \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
+| `open_leaf_at` | `GENERIC_READ \| FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_NON_DIRECTORY_FILE \| FILE_SYNCHRONOUS_IO_NONALERT`, plus `FILE_OPEN_REPARSE_POINT` when `follow=False` | full |
+| `stat_at` (type unknown) | `FILE_READ_ATTRIBUTES \| SYNCHRONIZE` | `FILE_OPEN` | `FILE_OPEN_FOR_BACKUP_INTENT \| FILE_SYNCHRONOUS_IO_NONALERT \| FILE_OPEN_REPARSE_POINT` | full |
+
+- `open_root(path)`: `\\?\`-prefixed `CreateFileW` with the `open_root` row
+  above; errors mapped.
+- `fstat(handle)`: `msvcrt.get_osfhandle`, then
+  `GetFileInformationByHandle` (identity, size) and `NtQueryInformationFile`
+  for `FileAttributeTagInformation` (attributes, reparse tag) and
+  `FileBasicInformation` (times). Never `os.fstat`, whose `st_dev` is not the
+  serial.
+- `follow=True` raises `NotImplementedError` in this slice on
+  `stat_at`, `open_dir_at`, `open_leaf_at` and `walk`: Decision 2 rejects
+  `--follow-symlinks` on Windows, and a half-implemented follow is worse than
+  none. `stat_path(follow=True)` stays available because `_OutputFilter` and
+  the pipeline size check need it. Slice 3 implements follow, with tests.
+- `stat_path(path, *, follow=True)`: the same, opening by prefixed path, so the
+  identity matches `stat_at` and `fstat` exactly and `_OutputFilter` still
+  matches.
+- `close(handle)`: `os.close`.
+- `set_blocking(handle, blocking)`: no-op; the probe proved it unsupported.
+- Fail closed with a clear `NotImplementedError` naming the slice that lands
+  it: `open_for_verify`, `create_exclusive` (Decision 4), `read`, `pread`,
+  `write`, `rewind`, `fsync`, `listdir`, `lexists`, `link`, `rename`, `unlink`.
+
+#### Walk design
+
+- Open `top` under `root`, then keep a **DFS stack** of
+  `(relparts, handle)`, matching `os.fwalk`'s order; children are pushed in
+  reverse so the sorted names come out in order. A handle stays on the stack
+  while its subtree is open and closes when the stack pops it, so ancestors
+  stay open exactly as `os.fwalk` keeps them. A FIFO would hold every
+  sibling's handle open at once.
+- `_enumerate(fd)` returns `(dirnames, filenames)`, dropping `.` and `..`, and
+  puts `FILE_ATTRIBUTE_DIRECTORY` entries in `dirnames`. An entry with
+  `FILE_ATTRIBUTE_REPARSE_POINT` is **never** a dirname: it is returned as a
+  filename, so the caller's `stat_at(follow=False)` reports `kind="link"`, warns
+  and skips it — visible, not silent.
+- After the body resumes, the walk opens each surviving name and pushes it;
+  the directory's own handle stays on the stack until its subtree is done, so
+  ancestors stay open while descending and close in `finally`-guarded pops.
+- For each child just opened, the walk queries `FileAttributeTagInformation`.
+  A reparse tag that appeared since enumeration **fails closed** with an
+  `OSError`, rather than being re-classified: `collect` has already recorded
+  the name as a directory, so silently demoting it would write an empty
+  directory entry instead of the real one.
+- A `finally` closes every handle still held (the current one plus the pending
+  stack), so an early `close()` or an error cannot leak.
+- A child that cannot be opened (locked, access denied) is skipped, not fatal:
+  `os.fwalk` ignores a directory it cannot list, and so does this walk.
+- `_enumerate` paging, as the probe settled it: a 4096-byte buffer,
+  `RestartScan` on the first call only, `STATUS_SUCCESS` with
+  `NextEntryOffset == 0` ends that buffer and the loop continues,
+  `STATUS_NO_MORE_FILES` ends the directory, and `STATUS_BUFFER_OVERFLOW`
+  grows the buffer (doubling, so a 255-character name needs a handful of
+  retries, not hundreds) and continues from the position, never restarting.
+  Parsing is bounded by `IO_STATUS_BLOCK.Information`, not the buffer size, so
+  stale bytes are never read as entries; on overflow only the complete entries
+  within `Information` are kept; growth is capped, and a cap hit fails closed.
+
+#### Stat synthesis
+
+- `kind`: `link` when `ReparseTag != 0`; otherwise `dir`, `file` or `other` from
+  the attributes.
+- `is_reparse`: `ReparseTag != 0`.
+- `mode`: directories `0o755`; files `0o644`, or `0o444` with
+  `FILE_ATTRIBUTE_READONLY`.
+- `mtime`: `FileBasicInformation.LastWriteTime` to Unix seconds; zero and
+  out-of-range values fall through `_clamp` unchanged.
+- `identity`: `(volume serial, file index)`; a zero serial or index fails closed with an
+  `OSError`, because `_OutputFilter` and the cycle check compare identities
+  across roots and a degenerate volume would make two different files look
+  alike.
+- `size`: from `BY_HANDLE_FILE_INFORMATION`.
+
+#### Errors
+
+- `Nt*` functions return NTSTATUS and set no last error, so each one goes
+  through `RtlNtStatusToDosError` first; `Win32` calls go through
+  `ctypes.WinError`. The DOS error then becomes `OSError(errno, ...)` using the
+  `errno` module's constants, with an explicit table:
+  `ERROR_FILE_NOT_FOUND` (2) and `ERROR_PATH_NOT_FOUND` (3) to
+  `FileNotFoundError`, `ERROR_FILE_EXISTS` (80) and
+  `ERROR_ALREADY_EXISTS` (183) to `FileExistsError`,
+  `ERROR_ACCESS_DENIED` (5) and `ERROR_SHARING_VIOLATION` (32) to
+  `PermissionError`, `ERROR_DIRECTORY` (267) to `NotADirectoryError`, and
+  `ERROR_INVALID_NAME` (123) to `OSError` (EINVAL).
+  Everything the shared code branches on therefore raises the same subclass it
+  sees on POSIX. Windows has no `ELOOP`, and no POSIX test in this slice
+  depends on one.
+
+#### Not in this chunk
+
+- `get_backend()` wiring and the `--follow-symlinks` rejection (chunk 3),
+  `tests/test_fs_windows.py` (chunk 4), the `windows-2025` job (chunk 5) and
+  the docs pass (chunk 6).
+
+### Interface notes for review
+
+- The walk yields names only. `collect` sorts the names and calls back into
+  `stat_at` for each one, so `Walk.relparts` is built by the collector from the
+  parent parts plus each name, exactly as on POSIX.
+- `open_leaf_at(follow=False)` on a reparse point opens the link itself.
+  Following (`follow=True`) is Slice 3 and unreachable from the CLI in this
+  slice; `collect`'s cycle check still compares identities either way.
+- `Handle` stays `int`. Handles the collector sees are CRT fds wrapped with
+  `msvcrt.open_osfhandle`, so `close` is `os.close`; internal identity uses
+  `msvcrt.get_osfhandle` plus `GetFileInformationByHandle`, and
+  `os.stat`'s `st_dev`/`st_ino` are never consulted.
+- Decision 4 (ACLs) stays open: `create_exclusive(path, mode)` keeps the mode
+  argument, and the Windows implementation must apply a restrictive ACL or
+  refuse — not create a full-access file.
+
+### Open questions for review — proposals
+
+1. **Enumeration:** `NtQueryDirectoryFile` on the held handle (decided).
+   `FindFirstFileW` is rejected because it needs full paths and would give up
+   descriptor-relative traversal.
+2. **Reparse points above an input:** the input's parent is opened by path, so
+   reparse points above the input resolve, matching POSIX's "symlinks above the
+   input resolve normally". From the input down, reparse points are unsafe.
+3. **`--follow-symlinks`:** rejected on Windows in options parsing
+   (Decision 2). Implementing follow on Windows is Slice 3+ work.
+4. **`create_exclusive`:** refuses until Decision 4 (Slice 4).
+5. **Paths:** one prefix helper normalises absolute paths (`\\?\`, and
+   `\\?\UNC\` for UNC) for roots, `stat_path` and later outputs; relative
+   component names are never prefixed; components over 255 characters are a
+   filesystem error, and trailing dot or space components are rejected
+   rather than silently stripped.
+
+### Risks for this slice
+
+- Defender and other AV tools lock enumerated files intermittently. Opens use
+  full sharing, and a locked file is a warning-skip, never a silent inclusion.
+- OneDrive placeholders are reparse points, so before hydration they are
+  skipped as unsafe and cannot be archived; record this as a known limitation.
+- UNC/SMB identity can be degenerate. A zero volume serial fails closed rather
+  than being accepted, because a degenerate volume makes two different files
+  share one identity; a directory identity matching an ancestor still fails
+  closed, and sibling hardlinks collect normally.
+- ReFS 128-bit file ids truncate to 64 bits here, so two ids could collide.
+  A collision between two file names is tolerated (as POSIX tolerates
+  hardlinks); a directory identity matching an ancestor fails closed.
+- CRT fd limits: the collector holds one fd per ancestor, bounded by the walk's
+  lifetime.
+
+### Spike 2 findings
+
+Run 49137018179 on `windows-2025`, 2026-12-13:
+
+- **Enumeration returns `.` and `..`, and a paged enumeration can consume
+  both while returning only one.** They are filtered by the caller, so the
+  backend only has to drop them; nothing else may depend on them.
+  `NtQueryDirectoryFile` with
+  `FileDirectoryInformation` (class 1) returns the dot entries first, so the
+  backend filters them. Everything else matches the plan.
+- **`FileDirectoryInformation` ends at `FileNameLength`** — no `EaSize` — and
+  `FileName` starts at the fixed-part size (64 bytes). Names parsed correctly
+  at that offset on the runner.
+- **A directory handle wraps to a CRT fd.** `os.read` on it fails, as expected,
+  but `os.lseek` on it **succeeds** on this build; `os.set_blocking` remains
+  unsupported (spike 1).
+- **A full buffer ends with `NextEntryOffset == 0`, not overflow.** A buffer
+  that fills returns the entries that fit with `STATUS_SUCCESS`, so the walk
+  keeps calling until `STATUS_NO_MORE_FILES`. `STATUS_BUFFER_OVERFLOW` comes
+  back when the next entry does not fit, and on this build it carries nothing
+  usable, so the walk grows the buffer and continues from the position —
+  never restarting, which would repeat entries. Should a different build
+  return complete entries on overflow, they are kept instead. This is the
+  paging strategy for `walk`.
+- **Full-buffer and single-entry enumeration both work**, with the position per
+  handle and `RestartScan` only on the first call.
+- Attributes from enumeration classify directories (`FILE_ATTRIBUTE_DIRECTORY`)
+  and files; the reparse tag still comes from
+  `NtQueryInformationFile(FileAttributeTagInformation)`, and times from
+  `FileBasicInformation`, matching `os.lstat().st_reparse_tag` and
+  `os.stat().st_mtime`.
+- `RtlNtStatusToDosError` maps the not-found, collision and path-not-found
+  statuses to 2, 183 and 3; `NtCreateFile` with `FILE_CREATE` relative to a
+  held directory handle creates and reports a collision as 183.
+- Components over 255 characters are refused by the filesystem
+  (`OSError` EINVAL), which confirms Open Question 5: they must surface
+  as an error, not be silently shortened.
+- Long paths and non-ASCII names open with the `\\?\` prefix. The
+  `\\?\UNC\` case is skipped in CI because no share is configured
+  (`ZIPSEAL_UNC_SHARE`).
+
+### Estimate
+
+3–5 focused days: spike 2 half a day, `fs_windows.py` a day and a half, tests
+and the CI job a day, then review.
+
 ## Phases
 
 - [x] Design/native spike; record findings here.
 - [x] Backend interface + opaque root handles; POSIX backend unchanged.
-- [ ] Windows collection/walking; reparse defaults; identity checks.
+- [x] Windows collection/walking; reparse defaults; identity checks.
 - [ ] Windows source opening and race tests.
 - [ ] Windows output create/verify/reopen; ACL decision; publication.
 - [ ] Windows tests: archive variants, replacement races, reparse points,

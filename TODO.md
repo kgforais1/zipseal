@@ -32,6 +32,15 @@ An item that needs more than a few lines of thought gets a plan in
   PR #26 is the draft build half; see
   [the plan](dev-docs/plans/2026-11-21-windows-core-port.md) and
   [the investigation](dev-docs/investigations/2026-11-21-windows-core-portability.md).
+- Reject archive path components that end in a dot or a space on Windows:
+  extraction normalises them, so a name like `report.` can collide with
+  `report` and round-trip wrongly. The collision check only folds case today.
+  Do it in `collect._check_collisions` (shared, so it also covers a macOS
+  archive opened on Windows), with a clear error.
+- Bound or cancel directory enumeration on a disconnected UNC share:
+  `NtQueryDirectoryFile` waits synchronously on the SMB server, so collection
+  can hang for the OS retry period. A cancellable wait or a preflight
+  reachability probe would give a bounded failure.
 - Make the CLI exit with a clear "Windows is not supported yet" message
   instead of raising `AttributeError` from the POSIX-only filesystem layer
   when a Windows user tries to create an archive. The README now states the
