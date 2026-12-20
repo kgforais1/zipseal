@@ -175,22 +175,22 @@ class WindowsBackend:
     # ---- later slices -------------------------------------------------
 
     def open_for_verify(self, path: Path) -> Handle:
-        raise NotImplementedError("verification on Windows lands in slice 3")
+        raise NotImplementedError("verification on Windows lands in slice 4")
 
     def create_exclusive(self, path: Path, mode: int) -> Handle:
         raise NotImplementedError("the Windows ACL decision (Decision 4) lands in slice 4")
 
     def read(self, handle: Handle, size: int) -> bytes:
-        raise NotImplementedError("reading sources on Windows lands in slice 3")
+        return os.read(handle, size)
 
     def pread(self, handle: Handle, size: int, offset: int) -> bytes:
-        raise NotImplementedError("reading sources on Windows lands in slice 3")
+        raise NotImplementedError("verification on Windows lands in slice 4")
 
     def write(self, handle: Handle, data: bytes | memoryview) -> int:
         raise NotImplementedError("writing parts on Windows lands in slice 4")
 
     def rewind(self, handle: Handle) -> None:
-        raise NotImplementedError("writing parts on Windows lands in slice 4")
+        raise NotImplementedError("verification on Windows lands in slice 4")
 
     def fsync(self, handle: Handle) -> None:
         raise NotImplementedError("writing parts on Windows lands in slice 4")

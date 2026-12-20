@@ -316,6 +316,35 @@ def test_hardlink_pair_is_collected(tree: Path, backend: WindowsBackend) -> None
         ]
 
 
+def test_read_is_binary_and_exact(tree: Path, backend: WindowsBackend) -> None:
+    """Reads return the bytes as stored: no CRLF translation, exact length."""
+    path = tree / "tree" / "crlf.bin"
+    path.write_bytes(b"a\r\nb\r\n")
+    handle = backend.open_root(tree / "tree")
+    try:
+        fd = backend.open_leaf_at(handle, "crlf.bin", follow=False)
+        try:
+            assert backend.read(fd, 64) == b"a\r\nb\r\n"
+            assert backend.read(fd, 64) == b""
+        finally:
+            backend.close(fd)
+    finally:
+        backend.close(handle)
+
+
+def test_pread_fails_closed_until_slice_4(tree: Path, backend: WindowsBackend) -> None:
+    handle = backend.open_root(tree / "tree")
+    try:
+        fd = backend.open_leaf_at(handle, "a.txt", follow=False)
+        try:
+            with pytest.raises(NotImplementedError):
+                backend.pread(fd, 1, 0)
+        finally:
+            backend.close(fd)
+    finally:
+        backend.close(handle)
+
+
 def test_options_reject_follow_on_windows(tmp_path: Path) -> None:
     from zipseal.errors import UsageError
 
