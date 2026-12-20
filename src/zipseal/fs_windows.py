@@ -122,7 +122,11 @@ class WindowsBackend:
                 for name in frame.pending:
                     try:
                         child = self.open_dir_at(frame.handle, name, follow=follow)
-                    except OSError:
+                    except OSError as exc:
+                        if exc.errno == errno.ENOTDIR:
+                            # The caller recorded a directory and it is not one
+                            # now: a swap, which must fail closed, not vanish.
+                            raise
                         # A directory this run cannot list is skipped, not
                         # fatal: os.fwalk does the same with onerror=None.
                         continue
