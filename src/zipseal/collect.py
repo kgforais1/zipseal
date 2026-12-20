@@ -184,14 +184,15 @@ class _Walker:
             if not _excluded(name, name, self.excludes):
                 self._add(parent, (name,), st, (st.identity,))
         elif kind == "dir":
-            self._walk_dir(parent, name, st)
+            self._walk_dir(parent, name, st, absolute)
 
-    def _walk_dir(self, root: Handle, top: str, top_st: Stat) -> None:
+    def _walk_dir(self, root: Handle, top: str, top_st: Stat, input_path: Path) -> None:
         chains: dict[tuple[str, ...], tuple[StatId, ...]] = {(top,): (top_st.identity,)}
         dir_stats: dict[tuple[str, ...], Stat] = {(top,): top_st}
         has_children: set[tuple[str, ...]] = set()
-        walker = self.collection.backend.walk(root, top, follow=self.follow)
+        walker = None
         try:
+            walker = self.collection.backend.walk(root, top, follow=self.follow)
             for entry in walker:
                 relparts = entry.relparts
                 chain = chains[relparts]
@@ -238,7 +239,7 @@ class _Walker:
         except OSError as exc:
             # A raw OSError would escape main as a traceback; name the input
             # the way add_input does, without ever including file contents.
-            raise InputError(f"{top}: {exc.strerror}") from None
+            raise InputError(f"{input_path}: {exc.strerror}") from None
         finally:
             close = getattr(walker, "close", None)
             if close is not None:

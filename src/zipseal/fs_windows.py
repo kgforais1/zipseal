@@ -107,7 +107,7 @@ class WindowsBackend:
             raise
         if top_tag.ReparseTag != 0:
             os.close(top_fd)
-            raise OSError(errno.ELOOP, f"{top}: a link appeared during the walk")
+            raise OSError(errno.ELOOP, "a link appeared during the walk")
         frames: list[_Frame] = [_Frame((top,), top_fd, [])]
         current: Handle | None = None
         try:
@@ -142,7 +142,7 @@ class WindowsBackend:
                         current = None
                         raise OSError(
                             errno.ELOOP,
-                            f"{'/'.join((*frame.parts, name))}: a link appeared during the walk",
+                            f"a link appeared during the walk at {'/'.join((*frame.parts, name))}",
                         )
                     try:
                         child_dirs, child_files = _enumerate(child)
