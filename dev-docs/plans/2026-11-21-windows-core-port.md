@@ -646,25 +646,33 @@ tested on `windows-2025`.
 
 ### Chunks (each a commit, each reviewed)
 
-- [ ] **1. Byte I/O in the backend.** `read` is `os.read` on the CRT fd (opened
-      `O_BINARY` for leaves). `pread` is emulated on Windows, which has no
-      `os.pread`: save the position with `os.lseek(..., SEEK_CUR)`, seek to the
-      offset, read, and restore the position in a `finally`. Document that it is
-      not atomic, which is safe because a part handle has one reader.
-      `tests/test_fs.py` gets the POSIX cases (already covered) and
-      `test_fs_windows.py` gets Windows read/pread cases.
-- [ ] **2. Source tests on Windows.** In `test_fs_windows.py`: collect a tree,
+- [ ] **1. Byte I/O in the backend.** `read` is `os.read` on the CRT fd (leaves
+      are opened `O_BINARY`). `pread` and `rewind` stay fail-closed: their only
+      caller is verification, which is Slice 4, and `pread` is emulated there
+      as save-seek-read-restore (Windows has no `os.pread`), documented as
+      single-threaded rather than single-reader because `verify` reads
+      sequentially and then `zipcheck` preads the same fd.
+- [ ] **2. POSIX-source invariants.** In `test_single_archive.py` (the shared
+      `read_chunks` path, so it runs everywhere): a file that grows during
+      iteration is refused and no post-collection byte reaches `update`,
+      including growth by exactly one byte; a file that shrinks is refused; a
+      file truncated to the same size with different content still fails
+      verification (already covered) and the size check is exercised from the
+      `update` callback after the first chunk.
+- [ ] **3. Source tests on Windows.** In `test_fs_windows.py`: collect a tree,
       then for every entry `open_source` + `read_chunks` and compare the bytes
-      with the file on disk; a file swapped for a junction between collection
-      and opening is refused with "changed since it was collected"; a parent
-      folder swapped is refused the same way; a file grown or shrunk after
-      collection is refused; and a directory entry opened as a source is
-      refused by type.
-- [ ] **3. CI.** `check-windows` keeps running `test_fs_windows.py` and
+      with the disk; a file swapped for a junction between collection and
+      opening is refused with "changed since it was collected"; a parent folder
+      swapped is refused the same way; a file replaced by a reparse object is
+      refused (the type check's reachable case); a directory entry as a source
+      is refused at open (`FILE_NON_DIRECTORY_FILE`) with the generic changed
+      message; and repeated failed opens leave the CRT fd count unchanged.
+- [ ] **4. CI.** `check-windows` keeps running `test_fs_windows.py` and
       `test_collect.py`; no new job is needed.
-- [ ] **4. Docs and ticks.** `SPEC.md` §6.5 already says Windows collection is
-      implemented; extend the sentence to source opening when it is true.
-      `CHANGELOG.dev.md` entry, and these boxes.
+- [ ] **5. Docs and ticks.** `SPEC.md` §6.5 now says source opening on Windows
+      is implemented (it still says sources fail closed); `get_backend`'s and
+      `fs_windows`'s docstrings and the "lands in slice 3" messages are
+      updated; `CHANGELOG.dev.md` entry, and these boxes.
 
 ### Notes
 
@@ -673,10 +681,12 @@ tested on `windows-2025`.
 - `open_for_verify` stays fail-closed: verification on Windows is Slice 4.
 - `--follow-symlinks` is still rejected on Windows, so `open_source` only ever
   sees `follow=False`.
+- No device/named-pipe swap test: NTFS has no such directory entries, and the
+  rooted `NtCreateFile` opens never reinterpret DOS device names.
 
 ### Estimate
 
-1–2 focused days.
+1–2 focused days, mostly Windows-only CI iteration.
 
 ## Phases
 
