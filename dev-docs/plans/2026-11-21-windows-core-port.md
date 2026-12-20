@@ -642,7 +642,7 @@ and the CI job a day, then review.
 
 - [x] Design/native spike; record findings here.
 - [x] Backend interface + opaque root handles; POSIX backend unchanged.
-- [ ] Windows collection/walking; reparse defaults; identity checks.
+- [x] Windows collection/walking; reparse defaults; identity checks.
 - [ ] Windows source opening and race tests.
 - [ ] Windows output create/verify/reopen; ACL decision; publication.
 - [ ] Windows tests: archive variants, replacement races, reparse points,
