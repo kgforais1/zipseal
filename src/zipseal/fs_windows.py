@@ -52,7 +52,8 @@ class _Frame:
 
 
 class WindowsBackend:
-    """The collection-path backend. Later slices raise `NotImplementedError`."""
+    """Collection, walking and source reads; later slices raise
+    `NotImplementedError`."""
 
     def open_root(self, path: Path) -> Handle:
         return _wrap(
