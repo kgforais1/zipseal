@@ -334,8 +334,10 @@ remains deferred until those land.
   directory on the path to it, plus each file's size. Reading starts from a
   directory descriptor held since collection. It opens the path one
   component at a time and `fstat`s each one against the record before going
-  further. The leaf is opened with `O_NONBLOCK`, so a file swapped for a FIFO
-  is rejected by type instead of blocking the open. The writer also counts
+  further. On POSIX the leaf is opened with `O_NONBLOCK`, so a file swapped
+  for a FIFO is rejected by type instead of blocking the open; Windows has
+  no `O_NONBLOCK` or `set_blocking`, so the leaf is opened blocking and a
+  swap is caught by the identity and type checks. The writer also counts
   the bytes it reads. A swapped file or folder, a file replaced by a symlink
   or FIFO, or a size change all fail.
 - Traversal has two policies. The folder that holds each input is opened

@@ -17,7 +17,7 @@ DEFAULT_EXCLUDES = (".DS_Store", "._*", "Thumbs.db")
 
 
 def _check_follow(follow_symlinks: bool) -> None:
-    """`--follow-symlinks` needs the Windows backend, which lands in slice 3."""
+    """`--follow-symlinks` is not supported on Windows (plan Decision 2)."""
     if follow_symlinks and os.name == "nt":  # pragma: no cover - Windows only
         raise UsageError(
             "--follow-symlinks is not supported on Windows yet; symlinks and junctions are skipped"

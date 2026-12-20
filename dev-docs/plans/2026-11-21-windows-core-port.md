@@ -346,8 +346,8 @@ the directory empty and losing its contents. That applies to every platform.
       `link`/`rename`/`unlink` use the Win32 calls (`os.link`, `MoveFileExW`).
       - `kind`: a reparse point with `follow=False` is `kind="link"`,
         `is_reparse=True`. The `follow=True` rule (return the target's
-        kind) is defined for Slice 3 and unreachable from the CLI in this
-        slice, because options reject `--follow-symlinks` on Windows.
+        kind) is defined for a later slice and unreachable from the CLI,
+        because options reject `--follow-symlinks` on Windows.
       - `mode`: directories `0o755`; files `0o644`, or `0o444` when
         `FILE_ATTRIBUTE_READONLY`.
       - `mtime`: `ftLastWriteTime` to Unix seconds; zero and out-of-range times
@@ -461,7 +461,7 @@ is:
   `stat_at`, `open_dir_at`, `open_leaf_at` and `walk`: Decision 2 rejects
   `--follow-symlinks` on Windows, and a half-implemented follow is worse than
   none. `stat_path(follow=True)` stays available because `_OutputFilter` and
-  the pipeline size check need it. Slice 3 implements follow, with tests.
+  the pipeline size check need it. Follow on Windows is later work.
 - `stat_path(path, *, follow=True)`: the same, opening by prefixed path, so the
   identity matches `stat_at` and `fstat` exactly and `_OutputFilter` still
   matches.
@@ -549,8 +549,8 @@ is:
   `stat_at` for each one, so `Walk.relparts` is built by the collector from the
   parent parts plus each name, exactly as on POSIX.
 - `open_leaf_at(follow=False)` on a reparse point opens the link itself.
-  Following (`follow=True`) is Slice 3 and unreachable from the CLI in this
-  slice; `collect`'s cycle check still compares identities either way.
+  Following (`follow=True`) is not supported on Windows yet and unreachable
+  from the CLI; `collect`'s cycle check still compares identities either way.
 - `Handle` stays `int`. Handles the collector sees are CRT fds wrapped with
   `msvcrt.open_osfhandle`, so `close` is `os.close`; internal identity uses
   `msvcrt.get_osfhandle` plus `GetFileInformationByHandle`, and
@@ -568,7 +568,7 @@ is:
    reparse points above the input resolve, matching POSIX's "symlinks above the
    input resolve normally". From the input down, reparse points are unsafe.
 3. **`--follow-symlinks`:** rejected on Windows in options parsing
-   (Decision 2). Implementing follow on Windows is Slice 3+ work.
+   (Decision 2). Implementing follow on Windows is later work.
 4. **`create_exclusive`:** refuses until Decision 4 (Slice 4).
 5. **Paths:** one prefix helper normalises absolute paths (`\\?\`, and
    `\\?\UNC\` for UNC) for roots, `stat_path` and later outputs; relative

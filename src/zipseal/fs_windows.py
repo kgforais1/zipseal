@@ -62,17 +62,17 @@ class WindowsBackend:
 
     def open_dir_at(self, parent: Handle, name: str, *, follow: bool) -> Handle:
         if follow:
-            raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
+            raise NotImplementedError("following symlinks is not supported on Windows")
         return _nt_open(parent, name, DIR_ACCESS, DIR_OPTIONS | REPARSE_OPTION, binary=False)
 
     def open_leaf_at(self, parent: Handle, name: str, *, follow: bool) -> Handle:
         if follow:
-            raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
+            raise NotImplementedError("following symlinks is not supported on Windows")
         return _nt_open(parent, name, LEAF_ACCESS, LEAF_OPTIONS | REPARSE_OPTION, binary=True)
 
     def stat_at(self, parent: Handle, name: str, *, follow: bool) -> Stat:
         if follow:
-            raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
+            raise NotImplementedError("following symlinks is not supported on Windows")
         fd = _nt_open(parent, name, ATTR_ACCESS, ANY_OPTIONS | REPARSE_OPTION, binary=False)
         try:
             return _stat_of(fd)
@@ -96,7 +96,7 @@ class WindowsBackend:
 
     def walk(self, root: Handle, top: str, *, follow: bool) -> Iterator[Walk]:
         if follow:
-            raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
+            raise NotImplementedError("following symlinks is not supported on Windows")
         # Depth-first, one frame per open directory, so the peak handle count is
         # the depth of the tree, not its width: `os.fwalk` behaves the same way.
         top_fd = self.open_dir_at(root, top, follow=follow)

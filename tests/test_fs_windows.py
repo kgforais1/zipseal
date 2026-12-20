@@ -1,6 +1,7 @@
 """Windows backend contract tests, run by the `windows-2025` job.
 
-Collection only, matching slice 2: the later-slice methods fail closed, and
+Collection and source reads (slices 2-3): the later-slice methods fail
+closed, and
 the collection-level tests mirror `tests/test_collect.py`'s expectations with
 Windows semantics (junctions instead of symlink-to-dir, mode synthesis, no
 undecodable names). Collected in the default suites but skipped off Windows by the
@@ -337,13 +338,15 @@ def test_read_is_binary_and_exact(tree: Path, backend: WindowsBackend) -> None:
         backend.close(handle)
 
 
-def test_pread_fails_closed_until_slice_4(tree: Path, backend: WindowsBackend) -> None:
+def test_pread_and_rewind_fail_closed_until_slice_4(tree: Path, backend: WindowsBackend) -> None:
     handle = backend.open_root(tree / "tree")
     try:
         fd = backend.open_leaf_at(handle, "a.txt", follow=False)
         try:
             with pytest.raises(NotImplementedError):
                 backend.pread(fd, 1, 0)
+            with pytest.raises(NotImplementedError):
+                backend.rewind(fd)
         finally:
             backend.close(fd)
     finally:
@@ -393,7 +396,8 @@ def test_source_swapped_for_junction_is_refused(tree: Path) -> None:
         entry = next(e for e in c.entries if e.arcname == "tree/a.txt")
         (tree / "tree" / "a.txt").unlink()
         junction(tree / "tree" / "a.txt", tree / "tree" / "sub")
-        with pytest.raises(WriteError, match="the file or a folder above it changed"):
+        # Either the leaf open refuses the junction or the identity check does.
+        with pytest.raises(WriteError, match="changed since it was collected"):
             for _chunk in read_chunks(c, entry, lambda _chunk: None):
                 pass
 
@@ -437,7 +441,7 @@ def test_failed_source_opens_leak_no_handles(tree: Path) -> None:
                     pass
         before = _handle_count()
         for _ in range(20):
-            with pytest.raises(WriteError):
+            with pytest.raises(WriteError, match="a folder above it changed"):
                 for _chunk in read_chunks(c, entry, lambda _chunk: None):
                     pass
         after = _handle_count()
