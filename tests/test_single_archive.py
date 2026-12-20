@@ -164,11 +164,12 @@ def test_growth_during_read_is_refused(tree: Path, tmp_path: Path) -> None:
                 with open(tree / "a.txt", "ab") as fh:
                     fh.write(b"x")
 
+        yielded: list[bytes] = []
         with pytest.raises(WriteError, match="file size changed"):
-            for _ in read_chunks(c, entry, update):
-                pass
+            for chunk in read_chunks(c, entry, update):
+                yielded.append(chunk)
         # The byte appended after collection never reaches the caller.
-        assert received == [b"hello\n"]
+        assert yielded == received == [b"hello\n"]
 
 
 def test_shrink_during_read_is_refused(tree: Path, tmp_path: Path) -> None:

@@ -18,8 +18,10 @@ from pathlib import Path
 import pytest
 from test_collect import make, names, run  # type: ignore[import]
 
+from zipseal.errors import WriteError
 from zipseal.fs import Handle
 from zipseal.options import Options
+from zipseal.sources import read_chunks
 
 if sys.platform == "win32":
     from zipseal.fs_windows import WindowsBackend
@@ -346,6 +348,85 @@ def test_pread_fails_closed_until_slice_4(tree: Path, backend: WindowsBackend) -
             backend.close(fd)
     finally:
         backend.close(handle)
+
+
+def _handle_count() -> int:
+    """OS handles held by this process; a leaked CRT fd keeps one open."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.GetProcessHandleCount.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    count = wintypes.DWORD()
+    assert kernel32.GetProcessHandleCount(kernel32.GetCurrentProcess(), ctypes.byref(count))
+    return count.value
+
+
+def test_open_source_reads_every_entry(tree: Path) -> None:
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        files = [e for e in c.entries if not e.is_dir]
+        assert {e.arcname for e in files} == {"tree/a.txt", "tree/sub/b.txt"}
+        for entry in files:
+            chunks: list[bytes] = []
+            for _chunk in read_chunks(c, entry, chunks.append):
+                pass
+            assert b"".join(chunks) == tree.joinpath(*entry.relparts).read_bytes()
+
+
+def test_source_swapped_for_junction_is_refused(tree: Path) -> None:
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.arcname == "tree/a.txt")
+        (tree / "tree" / "a.txt").unlink()
+        junction(tree / "tree" / "a.txt", tree / "tree" / "sub")
+        with pytest.raises(WriteError, match="changed since it was collected"):
+            for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                pass
+
+
+def test_source_parent_swapped_is_refused(tree: Path) -> None:
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.arcname == "tree/sub/b.txt")
+        (tree / "tree" / "sub").rename(tree / "old-sub")
+        (tree / "tree" / "sub").mkdir()
+        (tree / "tree" / "sub" / "b.txt").write_text("b")
+        with pytest.raises(WriteError, match="a folder above it changed"):
+            for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                pass
+
+
+def test_directory_as_source_is_refused(tree: Path) -> None:
+    (tree / "tree" / "empty").mkdir()
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.is_dir)
+        with pytest.raises(WriteError, match="changed since it was collected"):
+            for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                pass
+
+
+def test_failed_source_opens_leak_no_handles(tree: Path) -> None:
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.arcname == "tree/a.txt")
+        (tree / "tree" / "a.txt").unlink()
+        for _ in range(2):  # warm up lazy imports and caches
+            with pytest.raises(WriteError):
+                for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                    pass
+        before = _handle_count()
+        for _ in range(20):
+            with pytest.raises(WriteError):
+                for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                    pass
+        after = _handle_count()
+    assert after - before <= 1
 
 
 def test_options_reject_follow_on_windows(tmp_path: Path) -> None:
