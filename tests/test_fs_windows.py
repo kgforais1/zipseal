@@ -367,15 +367,24 @@ def _handle_count() -> int:
 
 
 def test_open_source_reads_every_entry(tree: Path) -> None:
+    # Big enough for several chunks, plus the zero-byte edge.
+    (tree / "tree" / "big.bin").write_bytes(os.urandom(200_000))
+    (tree / "tree" / "zero.txt").write_bytes(b"")
     c, _ = run([tree / "tree"], tree)
     with c:
         files = [e for e in c.entries if not e.is_dir]
-        assert {e.arcname for e in files} == {"tree/a.txt", "tree/sub/b.txt"}
+        assert {e.arcname for e in files} == {
+            "tree/a.txt",
+            "tree/big.bin",
+            "tree/sub/b.txt",
+            "tree/zero.txt",
+        }
         for entry in files:
             chunks: list[bytes] = []
             for _chunk in read_chunks(c, entry, chunks.append):
                 pass
             assert b"".join(chunks) == tree.joinpath(*entry.relparts).read_bytes()
+            assert sum(len(chunk) for chunk in chunks) == entry.size
 
 
 def test_source_swapped_for_junction_is_refused(tree: Path) -> None:
@@ -384,7 +393,7 @@ def test_source_swapped_for_junction_is_refused(tree: Path) -> None:
         entry = next(e for e in c.entries if e.arcname == "tree/a.txt")
         (tree / "tree" / "a.txt").unlink()
         junction(tree / "tree" / "a.txt", tree / "tree" / "sub")
-        with pytest.raises(WriteError, match="changed since it was collected"):
+        with pytest.raises(WriteError, match="the file or a folder above it changed"):
             for _chunk in read_chunks(c, entry, lambda _chunk: None):
                 pass
 
@@ -396,7 +405,7 @@ def test_source_parent_swapped_is_refused(tree: Path) -> None:
         (tree / "tree" / "sub").rename(tree / "old-sub")
         (tree / "tree" / "sub").mkdir()
         (tree / "tree" / "sub" / "b.txt").write_text("b")
-        with pytest.raises(WriteError, match="a folder above it changed"):
+        with pytest.raises(WriteError, match="^[^:]+: a folder above it changed"):
             for _chunk in read_chunks(c, entry, lambda _chunk: None):
                 pass
 
@@ -406,7 +415,9 @@ def test_directory_as_source_is_refused(tree: Path) -> None:
     c, _ = run([tree / "tree"], tree)
     with c:
         entry = next(e for e in c.entries if e.is_dir)
-        with pytest.raises(WriteError, match="changed since it was collected"):
+        # A directory cannot be opened as a leaf at all (FILE_NON_DIRECTORY_FILE),
+        # so the refusal is the generic open-failure one.
+        with pytest.raises(WriteError, match="the file or a folder above it changed"):
             for _chunk in read_chunks(c, entry, lambda _chunk: None):
                 pass
 
@@ -414,8 +425,12 @@ def test_directory_as_source_is_refused(tree: Path) -> None:
 def test_failed_source_opens_leak_no_handles(tree: Path) -> None:
     c, _ = run([tree / "tree"], tree)
     with c:
-        entry = next(e for e in c.entries if e.arcname == "tree/a.txt")
-        (tree / "tree" / "a.txt").unlink()
+        # The parent opens fine and the identity check then refuses; that is the
+        # path that opens a handle and must close it.
+        entry = next(e for e in c.entries if e.arcname == "tree/sub/b.txt")
+        (tree / "tree" / "sub").rename(tree / "old-sub")
+        (tree / "tree" / "sub").mkdir()
+        (tree / "tree" / "sub" / "b.txt").write_text("b")
         for _ in range(2):  # warm up lazy imports and caches
             with pytest.raises(WriteError):
                 for _chunk in read_chunks(c, entry, lambda _chunk: None):
