@@ -273,11 +273,11 @@ def test_walk_error_becomes_an_input_error(tmp_path: Path, monkeypatch: pytest.M
     backend = get_backend()
 
     def failing(self, root, top, *, follow):  # type: ignore[no-untyped-def]
-        raise OSError(errno.ELOOP, os.strerror(errno.ELOOP))
+        raise OSError(errno.ELOOP, "simulated walk failure")
         yield  # pragma: no cover - a generator that never yields
 
     monkeypatch.setattr(type(backend), "walk", failing)
-    with pytest.raises(InputError, match="d: Too many levels of symbolic links"):
+    with pytest.raises(InputError, match="d: simulated walk failure"):
         run([tmp_path / "d"], tmp_path)
 
 
