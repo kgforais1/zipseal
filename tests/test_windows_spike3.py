@@ -209,12 +209,15 @@ if sys.platform == "win32":
 
     def _owner_only_sd(sid: ctypes.c_void_p) -> tuple[ctypes.Array, ctypes.Array]:
         sd = ctypes.create_string_buffer(SD_BUFFER)
-        assert advapi32.InitializeSecurityDescriptor(sd, SECURITY_DESCRIPTOR_REVISION)
         acl = ctypes.create_string_buffer(ACL_BUFFER)
-        assert advapi32.InitializeAcl(acl, ACL_BUFFER, ACL_REVISION)
-        assert advapi32.AddAccessAllowedAceEx(acl, ACL_REVISION, 0, FILE_ALL_ACCESS, sid)
-        assert advapi32.SetSecurityDescriptorDacl(sd, True, acl, False)
-        assert advapi32.SetSecurityDescriptorControl(sd, SE_DACL_PROTECTED, SE_DACL_PROTECTED)
+        sd_ptr = ctypes.cast(sd, wintypes.LPVOID)
+        acl_ptr = ctypes.cast(acl, wintypes.LPVOID)
+        assert advapi32.InitializeSecurityDescriptor(sd_ptr, SECURITY_DESCRIPTOR_REVISION)
+        assert advapi32.InitializeAcl(acl_ptr, ACL_BUFFER, ACL_REVISION)
+        assert advapi32.AddAccessAllowedAceEx(acl_ptr, ACL_REVISION, 0, FILE_ALL_ACCESS, sid)
+        assert advapi32.SetSecurityDescriptorDacl(sd_ptr, True, acl_ptr, False)
+        assert advapi32.SetSecurityDescriptorControl(sd_ptr, SE_DACL_PROTECTED, SE_DACL_PROTECTED)
+        # The buffers are returned so the caller keeps them alive with the SD.
         return sd, acl
 
     class SECURITY_ATTRIBUTES(ctypes.Structure):
@@ -236,7 +239,11 @@ if sys.platform == "win32":
     ]
 
     def _create_with_sd(path: Path, sd: ctypes.Array) -> int:
-        sa = SECURITY_ATTRIBUTES(ctypes.sizeof(SECURITY_ATTRIBUTES), sd, False)
+        sa = SECURITY_ATTRIBUTES(
+            ctypes.sizeof(SECURITY_ATTRIBUTES),
+            ctypes.cast(sd, wintypes.LPVOID),
+            False,
+        )
         handle = kernel32.CreateFileW(
             str(path),
             GENERIC_WRITE | DELETE | SYNCHRONIZE | READ_CONTROL,
