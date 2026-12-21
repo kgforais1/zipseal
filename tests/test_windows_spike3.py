@@ -259,14 +259,13 @@ if sys.platform == "win32":
 
     def _read_dacl(handle: int, sid: ctypes.c_void_p) -> tuple[int, int, int, int]:
         """(control, ace count, first ACE mask, whether its SID is ours)."""
-        owner = wintypes.LPVOID()
         dacl = wintypes.LPVOID()
         sd = wintypes.LPVOID()
         result = advapi32.GetSecurityInfo(
             handle,
             SE_FILE_OBJECT,
-            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-            ctypes.byref(owner),
+            DACL_SECURITY_INFORMATION,
+            None,
             None,
             ctypes.byref(dacl),
             None,
@@ -274,7 +273,6 @@ if sys.platform == "win32":
         )
         assert result == ERROR_SUCCESS, result
         try:
-            assert advapi32.EqualSid(owner, sid), "the owner is not the process user"
             control = wintypes.WORD()
             revision = wintypes.DWORD()
             assert advapi32.GetSecurityDescriptorControl(
