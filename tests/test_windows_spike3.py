@@ -31,7 +31,9 @@ if sys.platform == "win32":
     from ctypes import wintypes
 
     from zipseal._winapi import (
-        FILE_ATTRIBUTE_TAG_INFORMATION,
+        FILE_ATTRIBUTE_TAG_INFORMATION as FILE_ATTRIBUTE_TAG_INFORMATION_,
+    )
+    from zipseal._winapi import (
         IO_STATUS_BLOCK,
         STATUS_SUCCESS,
         kernel32,
@@ -68,6 +70,7 @@ if sys.platform == "win32":
     ERROR_ALREADY_EXISTS = 183
     ERROR_SHARING_VIOLATION = 32
     FileDispositionInfo = 4
+    INFO_TAG = 35
     FILE_NON_DIRECTORY_FILE = 0x00000040
     FILE_OPEN_REPARSE_POINT = 0x00200000
 
@@ -358,14 +361,14 @@ def test_verify_open_shapes(tmp_path: Path) -> None:
         if handle in (None, INVALID_HANDLE_VALUE):
             return ctypes.get_last_error(), 0
         try:
-            tag = FILE_ATTRIBUTE_TAG_INFORMATION()
+            tag = FILE_ATTRIBUTE_TAG_INFORMATION_()
             iosb = IO_STATUS_BLOCK()
             status = ntdll.NtQueryInformationFile(
                 handle,
                 ctypes.byref(iosb),
                 ctypes.byref(tag),
                 ctypes.sizeof(tag),
-                FILE_ATTRIBUTE_TAG_INFORMATION,
+                INFO_TAG,
             )
             assert status == STATUS_SUCCESS
             return 0, tag.ReparseTag
