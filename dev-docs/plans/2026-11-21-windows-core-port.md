@@ -722,7 +722,7 @@ mode argument stays in the interface; POSIX passes it to `os.open`.
 
 ### Chunks (each a commit, each reviewed)
 
-- [ ] **1. Spike 3 (native).** Extend the probe and run it on `windows-2025`:
+- [x] **1. Spike 3 (native).** Extend the probe and run it on `windows-2025`:
       - creation with a protected DACL: build the SD with the user SID, pass
         `SECURITY_ATTRIBUTES` to `CreateFileW(CREATE_NEW)`, then read back with
         `GetSecurityInfo` and dump the control flags, ACE count, SID and mask;
@@ -799,6 +799,29 @@ mode argument stays in the interface; POSIX passes it to `os.open`.
   cover it.
 - ACL inheritance oddities on network shares can make the readback differ; the
   readback is the authority, and a mismatch fails closed.
+
+### Spike 3 findings
+
+Runs on `windows-2025`, 2026-12-21 (green after the fixes below):
+
+- **A DACL passed at creation sticks.** `SECURITY_ATTRIBUTES` with a
+  protected one-ACE DACL on `CreateFileW(CREATE_NEW)` reads back as
+  `SE_DACL_PROTECTED`, one `ACCESS_ALLOWED` ACE, mask `FILE_ALL_ACCESS`, the
+  process user's SID, flags 0. A file in a folder carrying an inheritable
+  `Everyone` ACE still reads back owner-only.
+- **Deletion through the handle works** with `FILE_DISPOSITION_INFO` on a
+  handle opened with `dwShareMode = 0` (the mask needs `DELETE`).
+- **The verify reopen needs a post-open check.** `FILE_FLAG_OPEN_REPARSE_POINT`
+  opens a link rather than failing, so the backend asks for the tag after the
+  open and rejects a reparse point (and a directory by attribute).
+- **The `\\?\` prefix carries the path operations**: hardlink, rename,
+  `listdir`, and unlink of a read-only file (which fails first with
+  `PermissionError` until the attribute is cleared) all work past 260
+  characters.
+- **One fd can serve a sequential reader and the `pread` emulation** as long as
+  the position is saved and restored.
+- **A held name reports `ERROR_SHARING_VIOLATION`**, and the operation succeeds
+  once the holder closes, so a bounded retry is sound.
 
 ### Estimate
 
