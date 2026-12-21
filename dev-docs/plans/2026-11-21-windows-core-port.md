@@ -306,8 +306,9 @@ the directory empty and losing its contents. That applies to every platform.
         `FILE_FLAG_BACKUP_SEMANTICS`; leaves (`open_leaf_at`,
         `open_for_verify`) with `GENERIC_READ | FILE_READ_ATTRIBUTES |
         SYNCHRONIZE`, because the collector reads from them later;
-        `create_exclusive` (Slice 4) with `GENERIC_WRITE | SYNCHRONIZE`,
-        `CREATE_NEW` and no sharing; every read open carries
+        `create_exclusive` (Slice 4) with
+        `GENERIC_WRITE | DELETE | SYNCHRONIZE` (`DELETE` lets a failure delete
+        through the handle), `CREATE_NEW` and no sharing; every read open carries
         `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`, and
         `FILE_FLAG_OPEN_REPARSE_POINT` only when `follow=False`;
       - `msvcrt.open_osfhandle` on a **directory** handle (spike 1 proved file
