@@ -655,10 +655,12 @@ tested on `windows-2025`.
 - [x] **2. POSIX-source invariants.** In `test_single_archive.py` (the shared
       `read_chunks` path, so it runs everywhere): a file that grows during
       iteration is refused and no post-collection byte reaches `update`,
-      including growth by exactly one byte; a file that shrinks is refused; a
-      file truncated to the same size with different content still fails
-      verification (already covered) and the size check is exercised from the
-      `update` callback after the first chunk.
+      including growth by exactly one byte; a file that shrinks is refused;
+      the size check is exercised from the `update` callback after the first
+      chunk. A same-size rewrite is **not** detected: identity and size still
+      match, the writer hashes the replacement bytes and verification agrees
+      with that digest. That is a documented limitation (`TODO.md`), not a
+      covered rejection.
 - [x] **3. Source tests on Windows.** In `test_fs_windows.py`: collect a tree,
       then for every entry `open_source` + `read_chunks` and compare the bytes
       with the disk; a file swapped for a junction between collection and
