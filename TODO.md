@@ -64,11 +64,23 @@ An item that needs more than a few lines of thought gets a plan in
   collection and compare it (plus size) when opening, or hash the source once
   during collection. `SPEC.md` §6.5's "A source that changes between
   collection and reading stops the run" is broader than what is enforced.
-- Raise the coverage gate from 90% toward the measured 94.4% once the
-  remaining lines have tests (statement coverage; enabling
-  `branch = true` would be a separate decision): `zipcheck.py` (85%), `output.py` (89%),
-  `verify.py` (91%) and `collect.py` (92%). `pytest-cov` and the threshold
-  live in `pyproject.toml`; the `coverage` job enforces them.
+- Add CLI end-to-end tests for the process contract (exit codes, `--force`,
+  `--no-verify`, partial failures): most tests call `cli.main` in-process, so
+  few assert the actual command-line behaviour.
+- Add a kill-mid-write test (SIGKILL, not `KeyboardInterrupt`) proving that,
+  during the write phase, no part of this run is published under its final
+  name and the next run stops on the leftover `.temp` file, as SPEC §6.8
+  requires, once a way to kill a child deterministically exists. (With
+  `--force`, old final-named parts remain until publish.)
+- Run the full Windows archive path once Slice 4 lands: create, verify and
+  open on `windows-2025` (the current job only collects and reads sources).
+- Raise the coverage gate from 90% toward the measured total (about 95%)
+  once the remaining lines have tests (statement coverage; enabling
+  `branch = true` would be a separate decision). The weakest modules are
+  `zipcheck.py` (mid-80s), `output.py` (about 89%) and `collect.py` (about
+  92%); the hypothesis-driven roundtrip tests make per-file figures vary a
+  little per run. `pytest-cov` and the threshold live in `pyproject.toml`; the
+  `coverage` job enforces them.
 - Consider `--format 7z`, `--oversize=volumes` and `--tight` (`SPEC.md` §6.2, §6.4, §6.7).
 - Run the `7zz` interop tests on Linux: the `ubuntu-latest` image's `7zip`
   package ships `7z`, `7za` and `7zr`, not `7zz`, so `tests/test_sevenzip.py`
