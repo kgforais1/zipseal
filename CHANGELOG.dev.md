@@ -133,8 +133,9 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 - Test coverage is measured in CI: `pytest-cov` joins the `ci` group, a
   `coverage` job runs the fast suite with `--cov=zipseal`, and
   `[tool.coverage]` gates it at 90% (currently 94.4% on the measured subset).
-  `gui_view.py` (needs a display) and the Windows-only modules (covered by
-  `check-windows`) are omitted, each with a comment at the omit list.
+  `gui_view.py` (needs a display), the Windows-only modules (exercised by the
+  `check-windows` job, which does not measure coverage), and `__main__.py` are
+  omitted; the omit list and its reasons are in `pyproject.toml`.
 - The Windows backend now reads source bytes too (`read` over the CRT fd
   opened `O_BINARY`), so `sources.open_source`/`read_chunks` work on Windows
   with the same identity checks as POSIX. `pread` and `rewind` stay

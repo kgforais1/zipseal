@@ -41,6 +41,7 @@ uv run zipseal-gui             # open the window (needs a display)
 uv run pytest                  # fast tests (the gui and slow suites are deselected)
 uv run pytest -m slow          # Zip64 / 4 GiB tests
 uv run pytest -m gui           # tests that need a real Tk display
+uv run --group ci pytest -q --cov=zipseal   # the coverage gate (90%)
 uv build                       # sdist + wheel for PyPI
 # Local frozen-GUI build. --target must be this machine (macos here).
 # A bad --version stops first. PyInstaller writes dist/<version>.partial.
