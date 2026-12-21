@@ -77,6 +77,39 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest -q
 
+  coverage:
+    name: Test coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          python-version: "3.13"
+          version-file: .github/uv.toml
+      # The same tools as the test job, so the coverage run does not silently
+      # skip the 7-Zip and bsdtar tests.
+      - name: Install 7-Zip and bsdtar (Linux)
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update -o Acquire::Retries=3 &&
+               sudo apt-get install -y -o Acquire::Retries=3 7zip libarchive-tools; then
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep "$((attempt * 5))"
+            fi
+          done
+          for tool in 7z bsdtar; do
+            command -v "$tool" >/dev/null ||
+              { echo "::error::$tool is missing after the apt retries"; exit 1; }
+          done
+      - run: uv sync --locked --no-build --group ci
+      # The threshold and the omitted modules are in pyproject.toml.
+      - run: uv run --locked --no-build --group ci --no-sync pytest -q --cov=zipseal
+
   check-windows:
     name: Tests (Python 3.13, windows-2025)
     runs-on: windows-2025

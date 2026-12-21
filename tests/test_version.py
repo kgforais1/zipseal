@@ -41,3 +41,14 @@ def test_cli_version_prints_the_package_version(capsys, monkeypatch) -> None:
         cli.main(["--version"])
     assert exit_info.value.code == 0
     assert capsys.readouterr().out.strip() == f"zipseal {zipseal.__version__}"
+
+
+def test_main_module_runs_the_cli(monkeypatch, capsys) -> None:
+    """`python -m zipseal` is the module entry point, and it exits cleanly."""
+    import runpy
+
+    monkeypatch.setattr(sys, "argv", ["zipseal", "--version"])
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_module("zipseal", run_name="__main__")
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out.strip() == f"zipseal {zipseal.__version__}"

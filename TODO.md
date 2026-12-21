@@ -64,6 +64,11 @@ An item that needs more than a few lines of thought gets a plan in
   collection and compare it (plus size) when opening, or hash the source once
   during collection. `SPEC.md` §6.5's "A source that changes between
   collection and reading stops the run" is broader than what is enforced.
+- Raise the coverage gate from 90% toward the measured 94.4% once the
+  remaining lines have tests (statement coverage; enabling
+  `branch = true` would be a separate decision): `zipcheck.py` (85%), `output.py` (89%),
+  `verify.py` (91%) and `collect.py` (92%). `pytest-cov` and the threshold
+  live in `pyproject.toml`; the `coverage` job enforces them.
 - Consider `--format 7z`, `--oversize=volumes` and `--tight` (`SPEC.md` §6.2, §6.4, §6.7).
 - Run the `7zz` interop tests on Linux: the `ubuntu-latest` image's `7zip`
   package ships `7z`, `7za` and `7zr`, not `7zz`, so `tests/test_sevenzip.py`
