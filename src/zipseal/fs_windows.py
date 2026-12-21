@@ -1,6 +1,6 @@
-"""Windows filesystem backend for the collection path (Windows port, slice 2).
+"""Windows filesystem backend (Windows port, slices 2-3).
 
-Collection and walking only. Everything the later slices own raises
+Collection, walking and source reads. Everything the later slices own raises
 `NotImplementedError` naming its slice, so the Windows backend never
 half-works. The native declarations live in `_winapi.py`; every number there
 was settled by the spikes, and the findings live in
@@ -52,7 +52,8 @@ class _Frame:
 
 
 class WindowsBackend:
-    """The collection-path backend. Later slices raise `NotImplementedError`."""
+    """Collection, walking and source reads; later slices raise
+    `NotImplementedError`."""
 
     def open_root(self, path: Path) -> Handle:
         return _wrap(
@@ -62,17 +63,17 @@ class WindowsBackend:
 
     def open_dir_at(self, parent: Handle, name: str, *, follow: bool) -> Handle:
         if follow:
-            raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
+            raise NotImplementedError("following symlinks is not supported on Windows")
         return _nt_open(parent, name, DIR_ACCESS, DIR_OPTIONS | REPARSE_OPTION, binary=False)
 
     def open_leaf_at(self, parent: Handle, name: str, *, follow: bool) -> Handle:
         if follow:
-            raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
+            raise NotImplementedError("following symlinks is not supported on Windows")
         return _nt_open(parent, name, LEAF_ACCESS, LEAF_OPTIONS | REPARSE_OPTION, binary=True)
 
     def stat_at(self, parent: Handle, name: str, *, follow: bool) -> Stat:
         if follow:
-            raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
+            raise NotImplementedError("following symlinks is not supported on Windows")
         fd = _nt_open(parent, name, ATTR_ACCESS, ANY_OPTIONS | REPARSE_OPTION, binary=False)
         try:
             return _stat_of(fd)
@@ -96,7 +97,7 @@ class WindowsBackend:
 
     def walk(self, root: Handle, top: str, *, follow: bool) -> Iterator[Walk]:
         if follow:
-            raise NotImplementedError("following symlinks on Windows lands in slice 3 of the port")
+            raise NotImplementedError("following symlinks is not supported on Windows")
         # Depth-first, one frame per open directory, so the peak handle count is
         # the depth of the tree, not its width: `os.fwalk` behaves the same way.
         top_fd = self.open_dir_at(root, top, follow=follow)
@@ -175,22 +176,22 @@ class WindowsBackend:
     # ---- later slices -------------------------------------------------
 
     def open_for_verify(self, path: Path) -> Handle:
-        raise NotImplementedError("verification on Windows lands in slice 3")
+        raise NotImplementedError("verification on Windows lands in slice 4")
 
     def create_exclusive(self, path: Path, mode: int) -> Handle:
         raise NotImplementedError("the Windows ACL decision (Decision 4) lands in slice 4")
 
     def read(self, handle: Handle, size: int) -> bytes:
-        raise NotImplementedError("reading sources on Windows lands in slice 3")
+        return os.read(handle, size)
 
     def pread(self, handle: Handle, size: int, offset: int) -> bytes:
-        raise NotImplementedError("reading sources on Windows lands in slice 3")
+        raise NotImplementedError("verification on Windows lands in slice 4")
 
     def write(self, handle: Handle, data: bytes | memoryview) -> int:
         raise NotImplementedError("writing parts on Windows lands in slice 4")
 
     def rewind(self, handle: Handle) -> None:
-        raise NotImplementedError("writing parts on Windows lands in slice 4")
+        raise NotImplementedError("verification on Windows lands in slice 4")
 
     def fsync(self, handle: Handle) -> None:
         raise NotImplementedError("writing parts on Windows lands in slice 4")

@@ -13,6 +13,7 @@ from helpers import BSDTAR, PASSWORD, archive, args_for, collect_for, extract, l
 from zipseal.errors import VerifyError, WriteError
 from zipseal.passwords import Password
 from zipseal.pipeline import write_archive
+from zipseal.sources import read_chunks
 from zipseal.verify import verify_part
 from zipseal.write import EntryRecord
 
@@ -148,6 +149,48 @@ def test_shrinking_file_fails(tree: Path, tmp_path: Path) -> None:
         with pytest.raises(WriteError, match="file size changed"):
             write_archive(options, c, lambda _: Password(PASSWORD), err=io.StringIO())
     assert leftovers(out.parent) == []
+
+
+def test_growth_during_read_is_refused(tree: Path, tmp_path: Path) -> None:
+    """One appended byte after the first chunk is caught, and not yielded."""
+    options = args_for([tree], tmp_path / "out/bundle.zip")
+    with collect_for(options) as c:
+        entry = next(e for e in c.entries if e.arcname == "src/a.txt")
+        received: list[bytes] = []
+
+        def update(chunk: bytes) -> None:
+            received.append(chunk)
+            if len(received) == 1:
+                with open(tree / "a.txt", "ab") as fh:
+                    fh.write(b"x")
+
+        yielded: list[bytes] = []
+        with pytest.raises(WriteError, match="file size changed"):
+            for chunk in read_chunks(c, entry, update):
+                yielded.append(chunk)
+        # The byte appended after collection never reaches the caller.
+        assert yielded == received == [b"hello\n"]
+
+
+def test_shrink_during_read_is_refused(tree: Path, tmp_path: Path) -> None:
+    """A file truncated mid-read stops short of its collected size."""
+    options = args_for([tree], tmp_path / "out/bundle.zip")
+    with collect_for(options) as c:
+        entry = next(e for e in c.entries if e.arcname == "src/sub/r.bin")
+        received = 0
+
+        def update(chunk: bytes) -> None:
+            nonlocal received
+            first = received == 0
+            received += len(chunk)
+            if first:
+                with open(tree / "sub/r.bin", "r+b") as fh:
+                    fh.truncate(10)
+
+        with pytest.raises(WriteError, match="file size changed"):
+            for _ in read_chunks(c, entry, update):
+                pass
+        assert received == 65536  # exactly the first chunk
 
 
 def test_file_swapped_for_symlink_fails(tree: Path, tmp_path: Path) -> None:

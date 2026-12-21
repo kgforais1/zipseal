@@ -118,7 +118,7 @@ def test_symlinks_skipped_by_default(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(
     os.name == "nt",
-    reason="follow is rejected on Windows (plan Decision 2; lands in slice 3)",
+    reason="follow is rejected on Windows (plan Decision 2)",
 )
 def test_symlinks_followed(tmp_path: Path) -> None:
     make(tmp_path, {"d/real.txt": "x", "elsewhere/t.txt": "y"})

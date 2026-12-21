@@ -346,8 +346,8 @@ the directory empty and losing its contents. That applies to every platform.
       `link`/`rename`/`unlink` use the Win32 calls (`os.link`, `MoveFileExW`).
       - `kind`: a reparse point with `follow=False` is `kind="link"`,
         `is_reparse=True`. The `follow=True` rule (return the target's
-        kind) is defined for Slice 3 and unreachable from the CLI in this
-        slice, because options reject `--follow-symlinks` on Windows.
+        kind) is defined for a later slice and unreachable from the CLI,
+        because options reject `--follow-symlinks` on Windows.
       - `mode`: directories `0o755`; files `0o644`, or `0o444` when
         `FILE_ATTRIBUTE_READONLY`.
       - `mtime`: `ftLastWriteTime` to Unix seconds; zero and out-of-range times
@@ -461,7 +461,7 @@ is:
   `stat_at`, `open_dir_at`, `open_leaf_at` and `walk`: Decision 2 rejects
   `--follow-symlinks` on Windows, and a half-implemented follow is worse than
   none. `stat_path(follow=True)` stays available because `_OutputFilter` and
-  the pipeline size check need it. Slice 3 implements follow, with tests.
+  the pipeline size check need it. Follow on Windows is later work.
 - `stat_path(path, *, follow=True)`: the same, opening by prefixed path, so the
   identity matches `stat_at` and `fstat` exactly and `_OutputFilter` still
   matches.
@@ -549,8 +549,8 @@ is:
   `stat_at` for each one, so `Walk.relparts` is built by the collector from the
   parent parts plus each name, exactly as on POSIX.
 - `open_leaf_at(follow=False)` on a reparse point opens the link itself.
-  Following (`follow=True`) is Slice 3 and unreachable from the CLI in this
-  slice; `collect`'s cycle check still compares identities either way.
+  Following (`follow=True`) is not supported on Windows yet and unreachable
+  from the CLI; `collect`'s cycle check still compares identities either way.
 - `Handle` stays `int`. Handles the collector sees are CRT fds wrapped with
   `msvcrt.open_osfhandle`, so `close` is `os.close`; internal identity uses
   `msvcrt.get_osfhandle` plus `GetFileInformationByHandle`, and
@@ -568,7 +568,7 @@ is:
    reparse points above the input resolve, matching POSIX's "symlinks above the
    input resolve normally". From the input down, reparse points are unsafe.
 3. **`--follow-symlinks`:** rejected on Windows in options parsing
-   (Decision 2). Implementing follow on Windows is Slice 3+ work.
+   (Decision 2). Implementing follow on Windows is later work.
 4. **`create_exclusive`:** refuses until Decision 4 (Slice 4).
 5. **Paths:** one prefix helper normalises absolute paths (`\\?\`, and
    `\\?\UNC\` for UNC) for roots, `stat_path` and later outputs; relative
@@ -638,12 +638,66 @@ Run 49137018179 on `windows-2025`, 2026-12-13:
 3–5 focused days: spike 2 half a day, `fs_windows.py` a day and a half, tests
 and the CI job a day, then review.
 
+## Slice 3 — Windows source opening and race tests
+
+Goal: `sources.open_source` and `read_chunks` work on Windows through the
+backend, with the same fail-closed identity checks as POSIX, and the races are
+tested on `windows-2025`.
+
+### Chunks (each a commit, each reviewed)
+
+- [x] **1. Byte I/O in the backend.** `read` is `os.read` on the CRT fd (leaves
+      are opened `O_BINARY`). `pread` and `rewind` stay fail-closed: their only
+      caller is verification, which is Slice 4, and `pread` is emulated there
+      as save-seek-read-restore (Windows has no `os.pread`), documented as
+      single-threaded rather than single-reader because `verify` reads
+      sequentially and then `zipcheck` preads the same fd.
+- [x] **2. POSIX-source invariants.** In `test_single_archive.py` (the shared
+      `read_chunks` path) and mirrored on Windows in `test_fs_windows.py`: a
+      file that grows during
+      iteration is refused and no post-collection byte reaches `update`,
+      including growth by exactly one byte; a file that shrinks is refused;
+      the size check is exercised from the `update` callback after the first
+      chunk. A same-size rewrite is **not** detected: identity and size still
+      match, the writer hashes the replacement bytes and verification agrees
+      with that digest. That is a documented limitation (`TODO.md`), not a
+      covered rejection.
+- [x] **3. Source tests on Windows.** In `test_fs_windows.py`: collect a tree,
+      then for every entry `open_source` + `read_chunks` and compare the bytes
+      with the disk; a file swapped for a junction between collection and
+      opening is refused with "changed since it was collected"; a parent folder
+      swapped is refused the same way; a junction swap is refused either at
+      open or by identity, and the type check is not separately reachable;
+      a directory entry as a source
+      is refused at open (`FILE_NON_DIRECTORY_FILE`) with the generic changed
+      message; and repeated failed opens leave the CRT fd count unchanged.
+- [x] **4. CI.** `check-windows` keeps running `test_fs_windows.py` and
+      `test_collect.py`; no new job is needed.
+- [x] **5. Docs and ticks.** `SPEC.md` §6.5 now says source opening on Windows
+      is implemented; `get_backend`'s and
+      `fs_windows`'s docstrings and the "lands in slice 3" messages are
+      updated; `CHANGELOG.dev.md` entry, and these boxes.
+
+### Notes
+
+- `set_blocking` is a no-op on Windows (spike 1), so `open_source` cannot rely
+  on it; the leaf stays blocking, which is what the reads want.
+- `open_for_verify` stays fail-closed: verification on Windows is Slice 4.
+- `--follow-symlinks` is still rejected on Windows, so `open_source` only ever
+  sees `follow=False`.
+- No device/named-pipe swap test: NTFS has no such directory entries, and the
+  rooted `NtCreateFile` opens never reinterpret DOS device names.
+
+### Estimate
+
+1–2 focused days, mostly Windows-only CI iteration.
+
 ## Phases
 
 - [x] Design/native spike; record findings here.
 - [x] Backend interface + opaque root handles; POSIX backend unchanged.
 - [x] Windows collection/walking; reparse defaults; identity checks.
-- [ ] Windows source opening and race tests.
+- [x] Windows source opening and race tests.
 - [ ] Windows output create/verify/reopen; ACL decision; publication.
 - [ ] Windows tests: archive variants, replacement races, reparse points,
       no-clobber, hardlink rollback, Unicode/long paths, output-inside-input.

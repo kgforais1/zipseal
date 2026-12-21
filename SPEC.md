@@ -314,7 +314,7 @@ delegates that file to `7zz -v`.
 The OS primitives behind these guarantees live in `src/zipseal/fs.py`, an
 internal backend with opaque handles and identities. The POSIX implementation
 ships today and covers the whole archive path. The Windows implementation
-(`src/zipseal/fs_windows.py`) covers collection and walking; sources,
+(`src/zipseal/fs_windows.py`) covers collection, walking and source reads;
 verification, output and publication still raise there, so the Windows app
 remains deferred until those land.
 
@@ -334,8 +334,10 @@ remains deferred until those land.
   directory on the path to it, plus each file's size. Reading starts from a
   directory descriptor held since collection. It opens the path one
   component at a time and `fstat`s each one against the record before going
-  further. The leaf is opened with `O_NONBLOCK`, so a file swapped for a FIFO
-  is rejected by type instead of blocking the open. The writer also counts
+  further. On POSIX the leaf is opened with `O_NONBLOCK`, so a file swapped
+  for a FIFO is rejected by type instead of blocking the open; Windows has
+  no `O_NONBLOCK` or `set_blocking`, so the leaf is opened blocking and a
+  swap is caught by the identity and type checks. The writer also counts
   the bytes it reads. A swapped file or folder, a file replaced by a symlink
   or FIFO, or a size change all fail.
 - Traversal has two policies. The folder that holds each input is opened

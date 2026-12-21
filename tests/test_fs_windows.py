@@ -1,6 +1,7 @@
 """Windows backend contract tests, run by the `windows-2025` job.
 
-Collection only, matching slice 2: the later-slice methods fail closed, and
+Collection and source reads (slices 2-3): the later-slice methods fail
+closed, and
 the collection-level tests mirror `tests/test_collect.py`'s expectations with
 Windows semantics (junctions instead of symlink-to-dir, mode synthesis, no
 undecodable names). Collected in the default suites but skipped off Windows by the
@@ -18,8 +19,10 @@ from pathlib import Path
 import pytest
 from test_collect import make, names, run  # type: ignore[import]
 
+from zipseal.errors import WriteError
 from zipseal.fs import Handle
 from zipseal.options import Options
+from zipseal.sources import read_chunks
 
 if sys.platform == "win32":
     from zipseal.fs_windows import WindowsBackend
@@ -314,6 +317,177 @@ def test_hardlink_pair_is_collected(tree: Path, backend: WindowsBackend) -> None
             "tree/sub/b.txt",
             "tree/two.txt",
         ]
+
+
+def test_read_is_binary_and_exact(tree: Path, backend: WindowsBackend) -> None:
+    """Reads return the bytes as stored: no CRLF translation, exact length."""
+    path = tree / "tree" / "crlf.bin"
+    path.write_bytes(b"a\r\nb\r\n")
+    handle = backend.open_root(tree / "tree")
+    try:
+        fd = backend.open_leaf_at(handle, "crlf.bin", follow=False)
+        try:
+            # A shorter request is honoured exactly, which is what read_chunks
+            # relies on to cap itself at size + 1.
+            assert backend.read(fd, 3) == b"a\r\n"
+            assert backend.read(fd, 64) == b"b\r\n"
+            assert backend.read(fd, 64) == b""
+        finally:
+            backend.close(fd)
+    finally:
+        backend.close(handle)
+
+
+def test_pread_and_rewind_fail_closed_until_slice_4(tree: Path, backend: WindowsBackend) -> None:
+    handle = backend.open_root(tree / "tree")
+    try:
+        fd = backend.open_leaf_at(handle, "a.txt", follow=False)
+        try:
+            with pytest.raises(NotImplementedError):
+                backend.pread(fd, 1, 0)
+            with pytest.raises(NotImplementedError):
+                backend.rewind(fd)
+        finally:
+            backend.close(fd)
+    finally:
+        backend.close(handle)
+
+
+def test_growth_during_read_is_refused_on_windows(tree: Path) -> None:
+    """The size refusal also runs on Windows, not only in the POSIX suite."""
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.arcname == "tree/a.txt")
+        received: list[bytes] = []
+
+        def update(chunk: bytes) -> None:
+            received.append(chunk)
+            if len(received) == 1:
+                with open(tree / "tree" / "a.txt", "ab") as fh:
+                    fh.write(b"x")
+
+        with pytest.raises(WriteError, match="file size changed"):
+            for _chunk in read_chunks(c, entry, update):
+                pass
+    assert received == [b"a"]
+
+
+def test_shrink_during_read_is_refused_on_windows(tree: Path) -> None:
+    """A file truncated mid-read stops short of its collected size."""
+    big = tree / "tree" / "big.bin"
+    big.write_bytes(os.urandom(200_000))
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.arcname == "tree/big.bin")
+        received = 0
+
+        def update(chunk: bytes) -> None:
+            nonlocal received
+            first = received == 0
+            received += len(chunk)
+            if first:
+                with open(big, "r+b") as fh:
+                    fh.truncate(10)
+
+        with pytest.raises(WriteError, match="file size changed"):
+            for _chunk in read_chunks(c, entry, update):
+                pass
+    assert received == 65536  # exactly the first chunk
+
+
+def _handle_count() -> int:
+    """OS handles held by this process; a leaked CRT fd keeps one open."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.GetProcessHandleCount.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    count = wintypes.DWORD()
+    assert kernel32.GetProcessHandleCount(kernel32.GetCurrentProcess(), ctypes.byref(count))
+    return count.value
+
+
+def test_open_source_reads_every_entry(tree: Path) -> None:
+    # Big enough for several chunks, plus the zero-byte edge.
+    (tree / "tree" / "big.bin").write_bytes(os.urandom(200_000))
+    (tree / "tree" / "zero.txt").write_bytes(b"")
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        files = [e for e in c.entries if not e.is_dir]
+        assert {e.arcname for e in files} == {
+            "tree/a.txt",
+            "tree/big.bin",
+            "tree/sub/b.txt",
+            "tree/zero.txt",
+        }
+        for entry in files:
+            chunks: list[bytes] = []
+            for _chunk in read_chunks(c, entry, chunks.append):
+                pass
+            assert b"".join(chunks) == tree.joinpath(*entry.relparts).read_bytes()
+            assert sum(len(chunk) for chunk in chunks) == entry.size
+
+
+def test_source_swapped_for_junction_is_refused(tree: Path) -> None:
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.arcname == "tree/a.txt")
+        (tree / "tree" / "a.txt").unlink()
+        junction(tree / "tree" / "a.txt", tree / "tree" / "sub")
+        # Either the leaf open refuses the junction or the identity check does.
+        with pytest.raises(WriteError, match="changed since it was collected"):
+            for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                pass
+
+
+def test_source_parent_swapped_is_refused(tree: Path) -> None:
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.arcname == "tree/sub/b.txt")
+        (tree / "tree" / "sub").rename(tree / "old-sub")
+        (tree / "tree" / "sub").mkdir()
+        (tree / "tree" / "sub" / "b.txt").write_text("b")
+        with pytest.raises(WriteError, match="^[^:]+: a folder above it changed"):
+            for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                pass
+
+
+def test_directory_as_source_is_refused(tree: Path) -> None:
+    (tree / "tree" / "empty").mkdir()
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.is_dir)
+        # A directory cannot be opened as a leaf at all (FILE_NON_DIRECTORY_FILE),
+        # so the refusal is the generic open-failure one.
+        with pytest.raises(WriteError, match="the file or a folder above it changed"):
+            for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                pass
+
+
+def test_failed_source_opens_leak_no_handles(tree: Path) -> None:
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        # The parent opens fine and the identity check then refuses; that is the
+        # path that opens a handle and must close it.
+        entry = next(e for e in c.entries if e.arcname == "tree/sub/b.txt")
+        (tree / "tree" / "sub").rename(tree / "old-sub")
+        (tree / "tree" / "sub").mkdir()
+        (tree / "tree" / "sub" / "b.txt").write_text("b")
+        for _ in range(2):  # warm up lazy imports and caches
+            with pytest.raises(WriteError):
+                for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                    pass
+        before = _handle_count()
+        for _ in range(20):
+            with pytest.raises(WriteError, match="a folder above it changed"):
+                for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                    pass
+        after = _handle_count()
+    assert after - before <= 1
 
 
 def test_options_reject_follow_on_windows(tmp_path: Path) -> None:

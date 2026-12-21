@@ -130,6 +130,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- The Windows backend now reads source bytes too (`read` over the CRT fd
+  opened `O_BINARY`), so `sources.open_source`/`read_chunks` work on Windows
+  with the same identity checks as POSIX. `pread` and `rewind` stay
+  fail-closed until verification lands. Windows source tests cover
+  junction/parent swaps, a directory read as a source, and handle leaks;
+  the shared read-time size checks gained dynamic grow/shrink tests.
 - `src/zipseal/fs_windows.py` (with the native declarations in
   `src/zipseal/_winapi.py`) implements the collection path of the backend on
   Windows: relative `NtCreateFile` opens from held directory handles,
