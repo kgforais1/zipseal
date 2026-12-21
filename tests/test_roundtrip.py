@@ -105,7 +105,7 @@ def test_roundtrip(tree: dict[str, bytes | None], tmp_path: Path) -> None:
     deadline=None,
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
-@given(tree=TREE, cap=st.integers(min_value=1024, max_value=4096))
+@given(tree=TREE, cap=st.integers(min_value=256, max_value=4096))
 def test_roundtrip_across_parts(tree: dict[str, bytes | None], cap: int, tmp_path: Path) -> None:
     """Every part opens on its own, and together they hold the whole tree."""
     work = Path(tempfile.mkdtemp(dir=tmp_path))
