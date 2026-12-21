@@ -43,8 +43,9 @@ def out_dir(tmp_path: Path) -> Path:
 def src(tmp_path: Path) -> Path:
     source = tmp_path / "src"
     (source / "sub").mkdir(parents=True)
-    (source / "a.txt").write_text("hello\n")
+    (source / "a.txt").write_bytes(b"hello\n")
     (source / "sub" / "big.bin").write_bytes(os.urandom(120_000))
+    (source / "sub" / "more.bin").write_bytes(os.urandom(50_000))
     (source / "sub" / "empty").mkdir()
     return source
 
@@ -79,7 +80,8 @@ def test_basic_archive(src: Path, tmp_path: Path) -> None:
 
 def test_split_archive(src: Path, tmp_path: Path) -> None:
     out = tmp_path / "out/b.zip"
-    parts = archive([src], out, "--max-size", "60000")
+    # Every entry must fit an empty part, so the cap exceeds the 120 KB file.
+    parts = archive([src], out, "--max-size", "140000")
     assert len(parts) > 1
     merged: dict[str, bytes] = {}
     for part in sorted(out.parent.iterdir()):
@@ -105,7 +107,7 @@ def test_no_clobber(src: Path, tmp_path: Path) -> None:
 def test_force_replaces_and_keeps_no_backup(src: Path, tmp_path: Path) -> None:
     out = tmp_path / "out/b.zip"
     archive([src], out)
-    (src / "a.txt").write_text("changed\n")
+    (src / "a.txt").write_bytes(b"changed\n")
     archive([src], out, "--force")
     assert _files(extract(out))["src/a.txt"] == b"changed\n"
     assert [p.name for p in out.parent.iterdir() if "zipseal-backup" in p.name] == []
