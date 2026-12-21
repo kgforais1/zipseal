@@ -9,6 +9,9 @@ module-level `skipif`; the `check-windows` job runs the file explicitly on
 `windows-2025`, where the tests execute.
 """
 
+# The Windows-only names are defined under a platform guard.
+# pyright: reportPossiblyUnboundVariable=false
+
 from __future__ import annotations
 
 import os
@@ -25,6 +28,8 @@ from zipseal.options import Options
 from zipseal.sources import read_chunks
 
 if sys.platform == "win32":
+    import msvcrt
+
     from zipseal.fs_windows import WindowsBackend
 
 pytestmark = [
@@ -149,12 +154,34 @@ def test_missing_path_raises_file_not_found(
         backend.stat_at(root_handle, "missing", follow=False)
 
 
-def test_create_exclusive_refuses_until_the_acl_decision(
-    tree: Path, backend: WindowsBackend
-) -> None:
-    with pytest.raises(NotImplementedError):
-        backend.create_exclusive(tree / "tree" / "new.txt", 0o600)
-    assert not (tree / "tree" / "new.txt").exists()
+def test_create_exclusive_applies_the_dacl(tree: Path, backend: WindowsBackend) -> None:
+    from zipseal.fs_windows import _check_dacl, _user_sid
+
+    path = tree / "tree" / "out.bin"
+    handle = backend.create_exclusive(path, 0o600)
+    try:
+        _sid_buffer, sid = _user_sid()
+        _check_dacl(msvcrt.get_osfhandle(handle), sid)
+        assert path.exists()
+        with pytest.raises(FileExistsError):
+            backend.create_exclusive(path, 0o600)
+    finally:
+        backend.close(handle)
+
+
+def test_pread_and_rewind(tree: Path, backend: WindowsBackend) -> None:
+    path = tree / "tree" / "data.bin"
+    path.write_bytes(b"0123456789")
+    handle = backend.open_leaf_at(backend.open_root(tree / "tree"), "data.bin", follow=False)
+    try:
+        assert backend.read(handle, 4) == b"0123"
+        assert backend.pread(handle, 2, 6) == b"67"
+        # pread restores the position the sequential reader left.
+        assert backend.read(handle, 2) == b"45"
+        backend.rewind(handle)
+        assert backend.read(handle, 3) == b"012"
+    finally:
+        backend.close(handle)
 
 
 def test_collect_walks_the_tree(tree: Path) -> None:

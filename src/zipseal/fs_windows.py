@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import ctypes
 import errno
-import msvcrt
 import os
+import sys
 from collections.abc import Iterator
+from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -59,6 +60,10 @@ from zipseal._winapi_security import (
     advapi32,
 )
 from zipseal.fs import Handle, Stat, Walk
+
+# pyright: reportPossiblyUnboundVariable=false
+if sys.platform == "win32":  # pragma: no cover - off Windows the import above fails first
+    import msvcrt
 
 SD_BUFFER = 128
 ACL_BUFFER = 512
@@ -124,8 +129,8 @@ def _check_dacl(handle: int, sid: ctypes.c_void_p) -> None:
             sd, ctypes.byref(control), ctypes.byref(revision)
         ):
             raise ctypes.WinError(ctypes.get_last_error())
-        present = ctypes.c_int()
-        defaulted = ctypes.c_int()
+        present = wintypes.BOOL()
+        defaulted = wintypes.BOOL()
         the_dacl = ctypes.c_void_p()
         if not advapi32.GetSecurityDescriptorDacl(
             sd,
@@ -146,8 +151,10 @@ def _check_dacl(handle: int, sid: ctypes.c_void_p) -> None:
         sid_ptr = ctypes.byref(allowed, ACCESS_ALLOWED_ACE.SidStart.offset)
         own_sid = bool(advapi32.EqualSid(sid_ptr, sid))
         flags = (allowed.Header >> 8) & 0x1F
+        ace_type = allowed.Header & 0xFF
         if (
-            not control.value & SE_DACL_PROTECTED
+            ace_type != 0  # ACCESS_ALLOWED_ACE_TYPE, not a deny ACE
+            or not control.value & SE_DACL_PROTECTED
             or info.AceCount != 1
             or allowed.Mask != FILE_ALL_ACCESS
             or not own_sid
@@ -161,11 +168,13 @@ def _check_dacl(handle: int, sid: ctypes.c_void_p) -> None:
         kernel32.LocalFree(sd)
 
 
-def _delete_through_handle(handle: int) -> None:
+def _delete_through_handle(handle: int) -> bool:
     """Remove a file by its handle, so a failure never deletes by path."""
     disposition = FILE_DISPOSITION_INFO(True)
-    kernel32.SetFileInformationByHandle(
-        handle, 4, ctypes.byref(disposition), ctypes.sizeof(disposition)
+    return bool(
+        kernel32.SetFileInformationByHandle(
+            handle, 4, ctypes.byref(disposition), ctypes.sizeof(disposition)
+        )
     )
 
 
@@ -326,12 +335,14 @@ class WindowsBackend:
             FILE_NON_DIRECTORY_FILE | FILE_FLAG_OPEN_REPARSE_POINT,
         )
         try:
-            if _tag(raw).ReparseTag != 0:
-                raise OSError(errno.EACCES, f"{path}: refusing to verify through a link")
-            return _wrap(raw, binary=True)
+            tag = _tag(raw)
         except BaseException:
             kernel32.CloseHandle(raw)
             raise
+        if tag.ReparseTag != 0:
+            kernel32.CloseHandle(raw)
+            raise OSError(errno.EACCES, f"{path}: refusing to verify through a link")
+        return _wrap(raw, binary=True)
 
     def create_exclusive(self, path: Path, mode: int) -> Handle:
         """Create with a protected owner-only DACL; `mode` is POSIX-only."""
@@ -352,11 +363,17 @@ class WindowsBackend:
         )
         try:
             _check_dacl(raw, sid)
-            return _wrap(raw, binary=True, write=True)
-        except BaseException:
-            _delete_through_handle(raw)
+        except BaseException as exc:
+            deleted = _delete_through_handle(raw)
             kernel32.CloseHandle(raw)
+            if not deleted:
+                raise OSError(
+                    errno.EACCES,
+                    f"zipseal: {path} could not be deleted after a failed DACL check",
+                ) from exc
             raise
+        # `_wrap` owns `raw` from here: it closes it if the wrap fails.
+        return _wrap(raw, binary=True, write=True)
 
     def write(self, handle: Handle, data: bytes | memoryview) -> int:
         return os.write(handle, data)
@@ -400,6 +417,24 @@ class WindowsBackend:
         _with_sharing_retry(_move, src, dst, replace=replace)
 
     def unlink(self, path: Path) -> None:
+        """Remove a file, clearing the read-only attribute if Windows refuses.
+
+        A `--force` run replaces old parts, which may be read-only; on POSIX
+        `unlink` ignores the mode, so the retry keeps the behaviour aligned.
+        """
+        import stat
+
         from zipseal._winapi import _prefixed
 
-        _with_sharing_retry(os.unlink, _prefixed(path))
+        target = _prefixed(path)
+
+        def remove() -> None:
+            try:
+                os.unlink(target)
+            except PermissionError:
+                if not os.stat(target).st_mode & stat.S_IWRITE:
+                    raise
+                os.chmod(target, stat.S_IWRITE)
+                os.unlink(target)
+
+        _with_sharing_retry(remove)

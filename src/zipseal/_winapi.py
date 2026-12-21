@@ -16,7 +16,6 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from zipseal._winapi_security import SECURITY_ATTRIBUTES
 from zipseal.fs import Handle, Kind, Stat
 
 if sys.platform != "win32":  # pragma: no cover - only imported on Windows
@@ -28,6 +27,8 @@ import ctypes
 import errno
 import msvcrt
 from ctypes import wintypes
+
+from zipseal._winapi_security import SECURITY_ATTRIBUTES
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 ntdll = ctypes.WinDLL("ntdll")
@@ -220,8 +221,6 @@ kernel32.MoveFileExW.argtypes = [
     wintypes.LPCWSTR,
     wintypes.DWORD,
 ]
-MOVEFILE_REPLACE_EXISTING = 0x00000001
-
 MOVEFILE_REPLACE_EXISTING = 0x00000001
 
 ntdll.NtCreateFile.restype = wintypes.ULONG
