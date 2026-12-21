@@ -701,44 +701,69 @@ rollback, and verification that reopens the part without following links.
 
 ### Decision 4 resolved
 
-`0o600` is meaningless on Windows, so the backend applies a restrictive DACL
-to every file it creates: `PROTECTED_DACL_SECURITY_INFORMATION` with one
-`ACCESS_ALLOWED_ACE` granting `FILE_ALL_ACCESS` to the process token's user
-SID. The parent's inherited ACEs are removed by the protected DACL, so a file
-in a shared folder is still owner-only. The mode argument stays in the
-interface; POSIX passes it to `os.open`, Windows ignores it and applies the
-DACL. A failure to set the DACL closes the handle, deletes the file and raises.
+`0o600` is meaningless on Windows, so every file the backend creates gets a
+restrictive DACL **at creation**, through `SECURITY_ATTRIBUTES` (or
+`OBJECT_ATTRIBUTES.SecurityDescriptor`) on the `CREATE_NEW` call: a protected
+DACL (`SE_DACL_PROTECTED`) with one `ACCESS_ALLOWED_ACE` granting
+`FILE_ALL_ACCESS` to the process token's user SID, ACE flags `0`. No inherited
+ACEs remain, so a file in a shared folder is still owner-only. The kernel
+applies it, so there is no inherited-ACL window and no `SetSecurityInfo` after
+the fact. On failure the backend deletes the file **through its handle**
+(`FILE_DISPOSITION_INFO`), never by path.
+
+After creation, the backend reads the DACL back with `GetSecurityInfo` and
+checks it (protected, one ACE, the user SID, `FILE_ALL_ACCESS`). A mismatch, or
+a filesystem that cannot hold one (FAT/exFAT, some SMB shares), closes,
+deletes and raises a clear `WriteError`: zipseal refuses rather than writing a
+less-protected file. The mode argument stays in the interface; POSIX passes it
+to `os.open`.
 
 ### Chunks (each a commit, each reviewed)
 
 - [ ] **1. Spike 3 (native).** Extend the probe and run it on `windows-2025`:
-      - `create_exclusive` + DACL: `SetSecurityInfo(handle, SE_FILE_OBJECT,
-        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, ...)`
-        with a user-only ACE (`OpenProcessToken` + `GetTokenInformation`), read
-        back with `GetSecurityInfo` and dump the ACE count and SID;
-      - `os.link`, `os.rename`/`MoveFileExW` with and without replace, `os.unlink`,
-        `os.path.lexists` and `os.listdir` on the output directory;
+      - creation with a protected DACL: build the SD with the user SID, pass
+        `SECURITY_ATTRIBUTES` to `CreateFileW(CREATE_NEW)`, then read back with
+        `GetSecurityInfo` and dump the control flags, ACE count, SID and mask;
+      - `open_for_verify` shapes: a regular file, a planted symlink, a junction
+        and a directory, with `FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT`
+        and the tag query after the open;
+      - `os.link`, `os.rename`/`MoveFileExW` (with and without replace),
+        `os.unlink` (including a read-only file), `os.path.lexists` and
+        `os.listdir` on long (`\\?\`) output paths;
       - `os.fsync`, `os.write` and `os.lseek` on a file CRT fd, and the `pread`
         emulation sharing one fd with a sequential reader;
-      - `open_for_verify` with `FILE_FLAG_OPEN_REPARSE_POINT` on a planted
-        symlink (must fail) and on a regular file (must open).
+      - whether a Defender-style sharing violation on link/unlink can be
+        retried.
       Findings are recorded here; the probe stays deselected and skipped.
-- [ ] **2. Backend I/O finishes.** `create_exclusive` (exclusive create, DACL,
-      `O_BINARY | O_WRONLY` wrap), `open_for_verify` (no-follow), `write`,
-      `fsync`, `rewind`, `pread` (lseek/read/restore, documented as
+- [ ] **2. Backend I/O finishes.** `create_exclusive` (create with the DACL,
+      read back, `O_BINARY | O_WRONLY` wrap, delete-through-handle on
+      failure), `open_for_verify` (`GENERIC_READ | FILE_READ_ATTRIBUTES |
+      SYNCHRONIZE`, `FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT`,
+      `O_BINARY`, then reject a reparse point or directory), `write`, `fsync`,
+      `rewind`, `pread` (lseek/read/restore in a `finally`, documented as
       single-threaded), `listdir`, `lexists`, `link`, `rename(replace=)` and
-      `unlink`. `set_blocking` stays a no-op; every method has its exception
-      mapped.
+      `unlink` (all path-based ones through `_prefixed`). `set_blocking` stays
+      a no-op; every method maps its exceptions.
 - [ ] **3. `output.py` and `pipeline.py` on Windows.** `Output` works with the
       Windows backend: preflight (hardlink probe, leftover temps), publish
       (link-then-unlink, backup/rollback on `--force`), cleanup and the stale
       part warning. No shared code changes beyond what the backend requires.
-- [ ] **4. `tests/test_fs_windows.py` and a Windows archive suite.** Backend
-      tests for I/O, DACL, verify reopen and rename; end-to-end archive tests
-      (basic, split, `--hide-names`, `--force` rollback, no-clobber, hardlink
-      publication, output-inside-input) runnable on the Windows runner.
-- [ ] **5. CI.** `check-windows` runs the Windows archive suite too. The full
-      matrix and the released-artifact smoke stay in Slice 5.
+- [ ] **4. `tests/test_windows_archive.py`** (windows marker) plus backend
+      tests in `test_fs_windows.py`:
+      - backend: I/O, the DACL readback on a temp in a folder with an
+        inheritable `Everyone` ACE, verify reopen against symlink, junction,
+        directory and a regular file, rename with and without replace,
+        `pread` position restore on success and error, `\r\n` and `\x1a`
+        bytes surviving a read.
+      - archive: basic, split, `--hide-names`, `--force` rollback, no-clobber,
+        hardlink publication (the final name's identity equals the temp's),
+        output-inside-input, and a long output path. `--force` over a
+        read-only old part records the decision: clear `FILE_ATTRIBUTE_READONLY`
+        or keep the backup-leftover warning.
+      - `test_safe_writes.py` stays POSIX-only (it monkeypatches
+        `PosixBackend`); its Windows analogues live in the new file.
+- [ ] **5. CI.** `check-windows` runs `tests/test_windows_archive.py` too.
+      The full matrix and the released-artifact smoke stay in Slice 5.
 - [ ] **6. Docs.** `SPEC.md` §6.5 (the ACL and the remaining limits),
       `AGENTS.md`, `CHANGELOG.dev.md`, and these boxes.
 
@@ -753,20 +778,21 @@ DACL. A failure to set the DACL closes the handle, deletes the file and raises.
   `unlink` to work together, which is the first real exercise of the ACL path.
 - `--follow-symlinks` stays rejected; publication uses `lexists` and
   `rename(replace=)`.
+- Reopens keep `FULL_SHARE`, so Defender scanning a just-written part cannot
+  cause a sharing violation.
 
-### Open questions for review
+### Risks for this slice
 
-1. **DACL scope:** owner-only versus owner + `SYSTEM` + `Administrators`.
-   Proposal: owner-only (the POSIX `0600` analogue); note that an
-   administrator can take ownership anyway.
-2. **Where to set it:** on the temp file at create (proposal) versus on final
-   names after publish. At create is simpler: a hardlink carries the same
-   security descriptor.
-3. **Verify reopen flags:** `GENERIC_READ | FILE_READ_ATTRIBUTES | SYNCHRONIZE`
-   with `FILE_OPEN_REPARSE_POINT` (proposal), matching `open_leaf_at`'s leaf
-   access.
-4. **`pread` emulation:** restore the position on both success and failure
-   (proposal), or leave the fd at the end.
+- Defender and other AV tools can hold temp/final names. Add a bounded retry
+  on `ERROR_SHARING_VIOLATION` for link/unlink/rename, or `windows-2025` will
+  flake.
+- FAT/exFAT and some SMB shares cannot hold a DACL; the run refuses with a
+  clear error rather than writing a less-protected file.
+- `MoveFileExW` on `--force` rollback fails if the target is read-only or held
+  without `FILE_SHARE_DELETE`; the retry and the read-only decision above
+  cover it.
+- ACL inheritance oddities on network shares can make the readback differ; the
+  readback is the authority, and a mismatch fails closed.
 
 ### Estimate
 
