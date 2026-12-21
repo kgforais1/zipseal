@@ -128,6 +128,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python: ["3.11", "3.13"]
+        exclude:
+          # Same as ci.yml: one macOS job covers the OS, and a capacity
+          # cancel at tag time is worse than on a pull request.
+          - os: macos-latest
+            python: "3.11"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

@@ -42,6 +42,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python: ["3.11", "3.13"]
+        exclude:
+          # macOS runners are the scarcest and get capacity-cancelled often.
+          # One macOS job covers the OS; Ubuntu covers both Python versions.
+          - os: macos-latest
+            python: "3.11"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
