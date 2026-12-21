@@ -10,11 +10,18 @@ from hypothesis import strategies as st
 from zipseal.errors import InputError
 
 # Windows refuses these as ordinary file names, whatever the platform.
-RESERVED = {"con", "prn", "aux", "nul"} | {f"com{i}" for i in range(1, 10)}
-
-NAME = st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789_-", min_size=1, max_size=8).filter(
-    lambda name: name not in RESERVED and not name.endswith((".", " "))
+RESERVED = (
+    {"con", "prn", "aux", "nul"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)}
 )
+
+# Mixed case so the case-folded dedupe below is actually exercised.
+NAME = st.text(
+    alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",
+    min_size=1,
+    max_size=8,
+).filter(lambda name: name.casefold() not in RESERVED)
 COMPONENTS = st.lists(NAME, min_size=1, max_size=3)
 CONTENT = st.one_of(
     st.binary(max_size=300),
@@ -24,27 +31,34 @@ ITEM = st.tuples(COMPONENTS, st.one_of(st.none(), CONTENT))
 
 
 def _tree(items: list[tuple[list[str], bytes | None]]) -> dict[str, bytes | None]:
-    """Keep one entry per path (folded, as a case-insensitive disk would)."""
+    """Keep one entry per path, folded as a case-insensitive disk would."""
     tree: dict[str, bytes | None] = {}
-    folded: set[str] = set()
+    folded_paths: set[str] = set()
+    folded_files: set[str] = set()
     for parts, data in items:
         rel = "/".join(parts)
         key = rel.casefold()
-        if key in folded:
+        if key in folded_paths:
             continue
-        # A file cannot be a parent of something else.
-        if any(prefix in tree and tree[prefix] is not None for prefix in _parents(parts)):
+        # A file cannot be a parent of something else, in either order, and
+        # the comparison is case-folded because the disk is.
+        ancestors = ["/".join(parts[:depth]).casefold() for depth in range(1, len(parts))]
+        if any(ancestor in folded_files for ancestor in ancestors):
             continue
-        folded.add(key)
+        if data is not None and any(other.startswith(key + "/") for other in folded_paths):
+            continue
+        folded_paths.add(key)
+        if data is not None:
+            folded_files.add(key)
         tree[rel] = data
     return tree
 
 
-def _parents(parts: list[str]) -> list[str]:
-    return ["/".join(parts[:depth]) for depth in range(1, len(parts) + 1)]
-
-
-TREE = st.lists(ITEM, max_size=8).map(_tree)
+TREE = (
+    st.lists(ITEM, max_size=8)
+    .map(_tree)
+    .filter(lambda tree: any(data is not None for data in tree.values()))
+)
 
 
 def _materialise(tree: dict[str, bytes | None], src: Path) -> dict[str, bytes]:
@@ -56,12 +70,16 @@ def _materialise(tree: dict[str, bytes | None], src: Path) -> dict[str, bytes]:
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-            expected[f"src/{rel}"] = data
+            expected[f"src/{rel}".casefold()] = data
     return expected
 
 
 def _files(extracted: dict[str, bytes]) -> dict[str, bytes]:
-    return {name: data for name, data in extracted.items() if not name.endswith("/")}
+    files = {name: data for name, data in extracted.items() if not name.endswith("/")}
+    # A case-insensitive disk returns one spelling; two spellings would be a
+    # real collision, so check that before folding for the comparison.
+    assert len({name.casefold() for name in files}) == len(files)
+    return {name.casefold(): data for name, data in files.items()}
 
 
 @settings(
@@ -98,12 +116,15 @@ def test_roundtrip_across_parts(tree: dict[str, bytes | None], cap: int, tmp_pat
     out = work / "out/b.zip"
     try:
         archive([src], out, "--max-size", str(cap))
-    except InputError:
+    except InputError as exc:
         # A single entry larger than the cap is its own documented refusal.
+        assert "cannot fit" in str(exc), exc
         return
     merged: dict[str, bytes] = {}
     parts = sorted((work / "out").iterdir())
     for part in parts:
         assert part.suffix == ".zip"
-        merged.update(_files(extract(part)))
+        found = _files(extract(part))
+        assert not (merged.keys() & found.keys()), "a name is in two parts"
+        merged.update(found)
     assert merged == expected

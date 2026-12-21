@@ -72,9 +72,9 @@ An item that needs more than a few lines of thought gets a plan in
   deterministically exists.
 - Run the full Windows archive path once Slice 4 lands: create, verify and
   open on `windows-2025` (the current job only collects and reads sources).
-- Raise the coverage gate from 90% toward the measured 94.4% once the
+- Raise the coverage gate from 90% toward the measured 94.8% once the
   remaining lines have tests (statement coverage; enabling
-  `branch = true` would be a separate decision): `zipcheck.py` (85%), `output.py` (89%),
+  `branch = true` would be a separate decision): `zipcheck.py` (88%), `output.py` (89%),
   `verify.py` (91%) and `collect.py` (92%). `pytest-cov` and the threshold
   live in `pyproject.toml`; the `coverage` job enforces them.
 - Consider `--format 7z`, `--oversize=volumes` and `--tight` (`SPEC.md` §6.2, §6.4, §6.7).

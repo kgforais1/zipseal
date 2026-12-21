@@ -137,14 +137,9 @@ def test_random_byte_mutation_never_crashes(
         path.write_bytes(original)
 
 
-@settings(
-    max_examples=20,
-    deadline=None,
-    suppress_health_check=[HealthCheck.function_scoped_fixture],
-)
-@given(cut=st.integers(min_value=1, max_value=10))
+@pytest.mark.parametrize("cut", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100, 1000])
 def test_truncated_end_always_fails(cut: int, part: tuple[Path, list[EntryRecord]]) -> None:
-    """Cutting the end record short never verifies."""
+    """Cutting the archive short never verifies."""
     path, records = part
     original = path.read_bytes()
     path.write_bytes(original[:-cut])
