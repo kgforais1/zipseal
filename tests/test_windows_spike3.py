@@ -16,6 +16,7 @@ the `windows_spike` marker. Findings are recorded in
 
 import ctypes
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -40,6 +41,7 @@ if sys.platform == "win32":
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 
     INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+    NS = chr(92)
     GENERIC_WRITE = 0x40000000
     GENERIC_READ = 0x80000000
     DELETE = 0x00010000
@@ -150,6 +152,8 @@ if sys.platform == "win32":
     advapi32.EqualSid.restype = wintypes.BOOL
     advapi32.EqualSid.argtypes = [wintypes.LPVOID, wintypes.LPVOID]
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.LocalFree.restype = wintypes.HANDLE
+    kernel32.LocalFree.argtypes = [wintypes.HANDLE]
     kernel32.DeleteFileW.restype = wintypes.BOOL
     kernel32.DeleteFileW.argtypes = [wintypes.LPCWSTR]
     kernel32.SetFileInformationByHandle.restype = wintypes.BOOL
@@ -177,7 +181,7 @@ if sys.platform == "win32":
     class FILE_DISPOSITION_INFO(ctypes.Structure):
         _fields_ = [("DeleteFile", wintypes.BOOLEAN)]
 
-    SECURITY_DESCRIPTOR_MIN_LENGTH = 20
+    SECURITY_DESCRIPTOR_REVISION = 1
     ACL_REVISION = 2
     SD_BUFFER = 128
     ACL_BUFFER = 512
@@ -202,7 +206,7 @@ if sys.platform == "win32":
 
     def _owner_only_sd(sid: ctypes.c_void_p) -> tuple[ctypes.Array, ctypes.Array]:
         sd = ctypes.create_string_buffer(SD_BUFFER)
-        assert advapi32.InitializeSecurityDescriptor(sd, SECURITY_DESCRIPTOR_MIN_LENGTH)
+        assert advapi32.InitializeSecurityDescriptor(sd, SECURITY_DESCRIPTOR_REVISION)
         acl = ctypes.create_string_buffer(ACL_BUFFER)
         assert advapi32.InitializeAcl(acl, ACL_BUFFER, ACL_REVISION)
         assert advapi32.AddAccessAllowedAceEx(acl, ACL_REVISION, 0, FILE_ALL_ACCESS, sid)
@@ -259,26 +263,33 @@ if sys.platform == "win32":
             ctypes.byref(sd),
         )
         assert result == ERROR_SUCCESS, result
-        control = wintypes.WORD()
-        revision = wintypes.DWORD()
-        assert advapi32.GetSecurityDescriptorControl(
-            sd, ctypes.byref(control), ctypes.byref(revision)
-        )
-        present = wintypes.BOOL()
-        defaulted = wintypes.BOOL()
-        the_dacl = wintypes.LPVOID()
-        assert advapi32.GetSecurityDescriptorDacl(
-            sd, ctypes.byref(present), ctypes.byref(the_dacl), ctypes.byref(defaulted)
-        )
-        assert present.value and not defaulted.value
-        info = ACL_SIZE_INFORMATION()
-        assert advapi32.GetAclInformation(the_dacl, ctypes.byref(info), ctypes.sizeof(info), 2)
-        ace = wintypes.LPVOID()
-        assert advapi32.GetAce(the_dacl, 0, ctypes.byref(ace))
-        allowed = ctypes.cast(ace, ctypes.POINTER(ACCESS_ALLOWED_ACE)).contents
-        sid_ptr = ctypes.byref(allowed, ACCESS_ALLOWED_ACE.SidStart.offset)
-        ours = bool(advapi32.EqualSid(sid_ptr, sid))
-        return control.value, info.AceCount, allowed.Mask, ours
+        try:
+            assert advapi32.EqualSid(owner, sid), "the owner is not the process user"
+            control = wintypes.WORD()
+            revision = wintypes.DWORD()
+            assert advapi32.GetSecurityDescriptorControl(
+                sd, ctypes.byref(control), ctypes.byref(revision)
+            )
+            present = wintypes.BOOL()
+            defaulted = wintypes.BOOL()
+            the_dacl = wintypes.LPVOID()
+            assert advapi32.GetSecurityDescriptorDacl(
+                sd, ctypes.byref(present), ctypes.byref(the_dacl), ctypes.byref(defaulted)
+            )
+            assert present.value and not defaulted.value
+            info = ACL_SIZE_INFORMATION()
+            assert advapi32.GetAclInformation(the_dacl, ctypes.byref(info), ctypes.sizeof(info), 2)
+            ace = wintypes.LPVOID()
+            assert advapi32.GetAce(the_dacl, 0, ctypes.byref(ace))
+            allowed = ctypes.cast(ace, ctypes.POINTER(ACCESS_ALLOWED_ACE)).contents
+            sid_ptr = ctypes.byref(allowed, ACCESS_ALLOWED_ACE.SidStart.offset)
+            ours = bool(advapi32.EqualSid(sid_ptr, sid))
+            # The ACE header packs the ACE type in the low byte and flags above.
+            flags = (allowed.Header >> 8) & 0x1F
+            assert flags == 0, f"ACE flags {flags:#x}"
+            return control.value, info.AceCount, allowed.Mask, ours
+        finally:
+            kernel32.LocalFree(sd)
 
 
 def _requires_windows() -> None:
@@ -361,33 +372,68 @@ def test_verify_open_shapes(tmp_path: Path) -> None:
         finally:
             kernel32.CloseHandle(handle)
 
+    junction = tmp_path / "junction"
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(junction), str(target)],
+        check=True,
+        capture_output=True,
+    )
+
+    def rejected(name: Path) -> bool:
+        error, tag = attempt(name)
+        # Either the open fails (a directory) or it succeeds on a link, whose
+        # tag must then be non-zero: the backend rejects both.
+        return error != 0 or tag != 0
+
     print("regular:", attempt(path))
     print("dir:", attempt(target))
     print("dir symlink:", attempt(link))
+    print("junction:", attempt(junction))
     error, tag = attempt(path)
     assert error == 0 and tag == 0
-    # A directory (or a link to one) is refused at open by the type flag.
-    assert attempt(target)[0] != 0
-    assert attempt(link)[0] != 0
+    assert rejected(target)
+    assert rejected(link)
+    assert rejected(junction)
 
 
 def test_path_operations_on_a_long_output(tmp_path: Path) -> None:
-    """link, rename, lexists, listdir and unlink work under the \\\\?\\ prefix."""
+    r"""link, rename, listdir and unlink work under the \\?\ prefix."""
     _requires_windows()
     deep = tmp_path
     for i in range(16):
-        deep = deep / f"part-{i:02d}"
+        deep = deep / f"part-{i:02d}-with-padding"
         deep.mkdir()
-    temp = deep / "b-volume01.zip.temp"
-    temp.write_text("x")
-    final = deep / "b-volume01.zip"
+    long_dir = NS + NS + "?" + NS + str(deep)
+    assert len(long_dir) > 260, len(long_dir)
+
+    temp = long_dir + NS + "b-volume01.zip.temp"
+    final = long_dir + NS + "b-volume01.zip"
+    moved = long_dir + NS + "moved.zip"
+    with open(temp, "w", encoding="utf-8") as fh:
+        fh.write("x")
     os.link(temp, final)
     assert os.path.lexists(final)
-    os.rename(final, deep / "moved.zip")
-    assert "moved.zip" in os.listdir(deep)
+    os.rename(final, moved)
+    assert "moved.zip" in os.listdir(long_dir)
     os.unlink(temp)
-    os.unlink(deep / "moved.zip")
-    assert not os.path.lexists(final)
+
+    # A read-only file cannot be unlinked until the attribute is cleared.
+    os.chmod(moved, 0o444)
+    with pytest.raises(PermissionError):
+        os.unlink(moved)
+    os.chmod(moved, 0o644)
+    os.unlink(moved)
+    assert not os.path.lexists(moved)
+
+    # MoveFileExW replaces only when asked.
+    first = long_dir + NS + "first.txt"
+    second = long_dir + NS + "second.txt"
+    for name in (first, second):
+        with open(name, "w", encoding="utf-8") as fh:
+            fh.write(name)
+    assert not kernel32.MoveFileExW(first, second, 0)
+    assert kernel32.MoveFileExW(first, second, 1)  # MOVEFILE_REPLACE_EXISTING
+    os.unlink(second)
 
 
 def test_one_fd_shared_between_sequential_and_pread(tmp_path: Path) -> None:
