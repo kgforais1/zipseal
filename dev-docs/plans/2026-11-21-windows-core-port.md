@@ -714,9 +714,10 @@ the fact. On failure the backend deletes the file **through its handle**
 After creation, the backend reads the DACL back with `GetSecurityInfo` and
 checks it (protected, one ACE, the user SID, `FILE_ALL_ACCESS`). A mismatch, or
 a filesystem that cannot hold one (FAT/exFAT, some SMB shares), closes,
-deletes and raises a clear `WriteError`: zipseal refuses rather than writing a
-less-protected file. The mode argument stays in the interface; POSIX passes it
-to `os.open`.
+deletes and raises an `OSError` (`EACCES`, or `ENOTSUP` for the filesystem):
+zipseal refuses rather than writing a less-protected file, and the `WriteError`
+wrapping stays at the call sites (`output.create_exclusive`, `write.py`). The
+mode argument stays in the interface; POSIX passes it to `os.open`.
 
 ### Chunks (each a commit, each reviewed)
 
@@ -725,7 +726,10 @@ to `os.open`.
         `SECURITY_ATTRIBUTES` to `CreateFileW(CREATE_NEW)`, then read back with
         `GetSecurityInfo` and dump the control flags, ACE count, SID and mask;
       - `open_for_verify` shapes: a regular file, a planted symlink, a junction
-        and a directory, with `FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT`
+        and a directory, with `FILE_NON_DIRECTORY_FILE | FILE_FLAG_OPEN_REPARSE_POINT`
+        (the `CreateFileW` spelling; `NtCreateFile` names the same value
+        `FILE_OPEN_REPARSE_POINT`), and that `FILE_DISPOSITION_INFO` deletes
+        a handle opened with `dwShareMode = 0`;
         and the tag query after the open;
       - `os.link`, `os.rename`/`MoveFileExW` (with and without replace),
         `os.unlink` (including a read-only file), `os.path.lexists` and
@@ -738,7 +742,8 @@ to `os.open`.
 - [ ] **2. Backend I/O finishes.** `create_exclusive` (create with the DACL,
       read back, `O_BINARY | O_WRONLY` wrap, delete-through-handle on
       failure), `open_for_verify` (`GENERIC_READ | FILE_READ_ATTRIBUTES |
-      SYNCHRONIZE`, `FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT`,
+      SYNCHRONIZE`, `FILE_NON_DIRECTORY_FILE | FILE_FLAG_OPEN_REPARSE_POINT`
+      (`CreateFileW`),
       `O_BINARY`, then reject a reparse point or directory), `write`, `fsync`,
       `rewind`, `pread` (lseek/read/restore in a `finally`, documented as
       single-threaded), `listdir`, `lexists`, `link`, `rename(replace=)` and
