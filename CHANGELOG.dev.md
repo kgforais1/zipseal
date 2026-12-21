@@ -130,6 +130,15 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- The Windows backend now covers the output path too: `create_exclusive`
+  creates with a protected owner-only DACL (read back and checked, deleted
+  through the handle on failure), `open_for_verify` reopens without following
+  links, `pread` is emulated with a restored position, and the path
+  operations go through the `\\?\` prefix with a sharing-violation retry.
+  The native security declarations moved to `_winapi_security.py`. A new
+  `tests/test_windows_archive.py` covers the archive path on `windows-2025`
+  (basic, split, hide-names, no-clobber, `--force` replace/rollback/read-only,
+  hardlink publication, output-inside-input, long paths and the DACL).
 - Test coverage is measured in CI: `pytest-cov` joins the `ci` group, a
   `coverage` job runs the fast suite with `--cov=zipseal`, and
   `[tool.coverage]` gates it at 90% (currently 94.4% on the measured subset).

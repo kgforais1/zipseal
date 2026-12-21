@@ -740,7 +740,7 @@ mode argument stays in the interface; POSIX passes it to `os.open`.
       - whether a Defender-style sharing violation on link/unlink can be
         retried.
       Findings are recorded here; the probe stays deselected and skipped.
-- [ ] **2. Backend I/O finishes.** `create_exclusive` (create with the DACL,
+- [x] **2. Backend I/O finishes.** `create_exclusive` (create with the DACL,
       read back, `O_BINARY | O_WRONLY` wrap, delete-through-handle on
       failure), `open_for_verify` (`GENERIC_READ | FILE_READ_ATTRIBUTES |
       SYNCHRONIZE`, `FILE_NON_DIRECTORY_FILE | FILE_FLAG_OPEN_REPARSE_POINT`
@@ -750,11 +750,11 @@ mode argument stays in the interface; POSIX passes it to `os.open`.
       single-threaded), `listdir`, `lexists`, `link`, `rename(replace=)` and
       `unlink` (all path-based ones through `_prefixed`). `set_blocking` stays
       a no-op; every method maps its exceptions.
-- [ ] **3. `output.py` and `pipeline.py` on Windows.** `Output` works with the
+- [x] **3. `output.py` and `pipeline.py` on Windows.** `Output` works with the
       Windows backend: preflight (hardlink probe, leftover temps), publish
       (link-then-unlink, backup/rollback on `--force`), cleanup and the stale
       part warning. No shared code changes beyond what the backend requires.
-- [ ] **4. `tests/test_windows_archive.py`** (windows marker) plus backend
+- [x] **4. `tests/test_windows_archive.py`** (windows marker) plus backend
       tests in `test_fs_windows.py`:
       - backend: I/O, the DACL readback on a temp in a folder with an
         inheritable `Everyone` ACE, verify reopen against symlink, junction,
@@ -768,9 +768,9 @@ mode argument stays in the interface; POSIX passes it to `os.open`.
         or keep the backup-leftover warning.
       - `test_safe_writes.py` stays POSIX-only (it monkeypatches
         `PosixBackend`); its Windows analogues live in the new file.
-- [ ] **5. CI.** `check-windows` runs `tests/test_windows_archive.py` too.
+- [x] **5. CI.** `check-windows` runs `tests/test_windows_archive.py` too.
       The full matrix and the released-artifact smoke stay in Slice 5.
-- [ ] **6. Docs.** `SPEC.md` §6.5 (the ACL and the remaining limits),
+- [x] **6. Docs.** `SPEC.md` §6.5 (the ACL and the remaining limits),
       `AGENTS.md`, `CHANGELOG.dev.md`, and these boxes.
 
 ### Notes
@@ -810,7 +810,7 @@ mode argument stays in the interface; POSIX passes it to `os.open`.
 - [x] Backend interface + opaque root handles; POSIX backend unchanged.
 - [x] Windows collection/walking; reparse defaults; identity checks.
 - [x] Windows source opening and race tests.
-- [ ] Windows output create/verify/reopen; ACL decision; publication.
+- [x] Windows output create/verify/reopen; ACL decision; publication.
 - [ ] Windows tests: archive variants, replacement races, reparse points,
       no-clobber, hardlink rollback, Unicode/long paths, output-inside-input.
 - [ ] CI: `windows-2025` in `check-test`; artifact archive smoke in
