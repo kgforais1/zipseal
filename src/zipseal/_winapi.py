@@ -16,6 +16,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+from zipseal._winapi_security import SECURITY_ATTRIBUTES
 from zipseal.fs import Handle, Kind, Stat
 
 if sys.platform != "win32":  # pragma: no cover - only imported on Windows
@@ -45,7 +46,11 @@ GENERIC_READ = 0x80000000
 GENERIC_WRITE = 0x40000000
 FILE_LIST_DIRECTORY = 0x00000001
 OPEN_EXISTING = 3
+CREATE_NEW = 1
 FILE_CREATE = 2
+FILE_NON_DIRECTORY_FILE = 0x00000040
+ERROR_SHARING_VIOLATION = 32
+FileDispositionInfo = 4
 FILE_ATTRIBUTE_NORMAL = 0x00000080
 FILE_ATTRIBUTE_DIRECTORY = 0x00000010
 FILE_ATTRIBUTE_READONLY = 0x00000001
@@ -179,6 +184,10 @@ class FILE_ATTRIBUTE_TAG_INFORMATION(ctypes.Structure):
     ]
 
 
+class FILE_DISPOSITION_INFO(ctypes.Structure):
+    _fields_ = [("DeleteFile", wintypes.BOOLEAN)]
+
+
 kernel32.CreateFileW.restype = wintypes.HANDLE
 kernel32.CreateFileW.argtypes = [
     wintypes.LPCWSTR,
@@ -196,6 +205,25 @@ kernel32.GetFileInformationByHandle.argtypes = [
     wintypes.HANDLE,
     ctypes.POINTER(BY_HANDLE_FILE_INFORMATION),
 ]
+kernel32.SetFileInformationByHandle.restype = wintypes.BOOL
+kernel32.SetFileInformationByHandle.argtypes = [
+    wintypes.HANDLE,
+    ctypes.c_int,
+    wintypes.LPVOID,
+    wintypes.DWORD,
+]
+kernel32.LocalFree.restype = wintypes.HANDLE
+kernel32.LocalFree.argtypes = [wintypes.HANDLE]
+kernel32.MoveFileExW.restype = wintypes.BOOL
+kernel32.MoveFileExW.argtypes = [
+    wintypes.LPCWSTR,
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+]
+MOVEFILE_REPLACE_EXISTING = 0x00000001
+
+MOVEFILE_REPLACE_EXISTING = 0x00000001
+
 ntdll.NtCreateFile.restype = wintypes.ULONG
 ntdll.NtCreateFile.argtypes = [
     ctypes.POINTER(wintypes.HANDLE),
@@ -274,11 +302,39 @@ def _ntstatus_to_oserror(status: int, path: Path | None) -> OSError:
     return _raise(code, path)
 
 
-def _create_file(path: Path, access: int, flags: int, share: int = FULL_SHARE) -> int:
-    handle = kernel32.CreateFileW(_prefixed(path), access, share, None, OPEN_EXISTING, flags, None)
+def _create_file(
+    path: Path,
+    access: int,
+    flags: int,
+    share: int = FULL_SHARE,
+    disposition: int = OPEN_EXISTING,
+    security: SECURITY_ATTRIBUTES | None = None,
+) -> int:
+    handle = kernel32.CreateFileW(
+        _prefixed(path),
+        access,
+        share,
+        ctypes.byref(security) if security is not None else None,
+        disposition,
+        flags,
+        None,
+    )
     if handle in (None, INVALID_HANDLE_VALUE):
         raise _raise(ctypes.get_last_error(), path)
     return handle
+
+
+def _with_sharing_retry(operation, *args, attempts: int = 5, **kwargs):
+    """Retry a path operation that AV or another holder can block briefly."""
+    import time
+
+    for attempt in range(attempts):
+        try:
+            return operation(*args, **kwargs)
+        except OSError as exc:
+            if exc.winerror != ERROR_SHARING_VIOLATION or attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def _nt_open(parent: Handle, name: str, access: int, options: int, *, binary: bool) -> int:
@@ -324,9 +380,9 @@ def _nt_open(parent: Handle, name: str, access: int, options: int, *, binary: bo
     return _wrap(raw, binary=binary)
 
 
-def _wrap(raw: int, *, binary: bool) -> Handle:
+def _wrap(raw: int, *, binary: bool, write: bool = False) -> Handle:
     """Wrap a Win32 handle in a CRT fd; close the raw handle if that fails."""
-    flags = os.O_RDONLY
+    flags = os.O_WRONLY if write else os.O_RDONLY
     if binary:
         flags |= os.O_BINARY
     try:
