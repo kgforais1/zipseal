@@ -31,163 +31,52 @@ if sys.platform == "win32":
     from ctypes import wintypes
 
     from zipseal._winapi import (
-        FILE_ATTRIBUTE_TAG_INFORMATION as FILE_ATTRIBUTE_TAG_INFORMATION_,
-    )
-    from zipseal._winapi import (
+        CREATE_NEW,
+        ERROR_SHARING_VIOLATION,
+        FILE_ATTRIBUTE_NORMAL,
+        FILE_DISPOSITION_INFO,
+        FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_NON_DIRECTORY_FILE,
+        FULL_SHARE,
+        GENERIC_READ,
+        GENERIC_WRITE,
+        INFO_TAG,
+        INVALID_HANDLE_VALUE,
         IO_STATUS_BLOCK,
+        OPEN_EXISTING,
         STATUS_SUCCESS,
+        SYNCHRONIZE,
         kernel32,
         ntdll,
     )
+    from zipseal._winapi import (
+        FILE_ATTRIBUTE_TAG_INFORMATION as FILE_ATTRIBUTE_TAG_INFORMATION_,
+    )
+    from zipseal._winapi_security import (
+        ACCESS_ALLOWED_ACE,
+        ACL_REVISION,
+        ACL_SIZE_INFORMATION,
+        DACL_SECURITY_INFORMATION,
+        DELETE,
+        ERROR_SUCCESS,
+        FILE_ALL_ACCESS,
+        READ_CONTROL,
+        SE_DACL_PROTECTED,
+        SE_FILE_OBJECT,
+        SECURITY_ATTRIBUTES,
+        SECURITY_DESCRIPTOR_REVISION,
+        advapi32,
+    )
 
-    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
-
-    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
     NS = chr(92)
-    GENERIC_WRITE = 0x40000000
-    GENERIC_READ = 0x80000000
-    DELETE = 0x00010000
-    SYNCHRONIZE = 0x00100000
-    READ_CONTROL = 0x00020000
-    FILE_ALL_ACCESS = 0x001F01FF
-    CREATE_NEW = 1
-    OPEN_EXISTING = 3
-    FILE_ATTRIBUTE_NORMAL = 0x00000080
-    FILE_ATTRIBUTE_DIRECTORY = 0x00000010
-    FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
-    FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
-    FILE_SHARE_READ = 0x00000001
-    FILE_SHARE_WRITE = 0x00000002
-    FILE_SHARE_DELETE = 0x00000004
-    FULL_SHARE = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+    FileDispositionInfo = 4
     TOKEN_QUERY = 0x0008
     TokenUser = 1
-    DACL_SECURITY_INFORMATION = 0x00000004
-    OWNER_SECURITY_INFORMATION = 0x00000001
-    SE_FILE_OBJECT = 1
-    SE_DACL_PROTECTED = 0x1000
-    ERROR_SUCCESS = 0
-    ERROR_ALREADY_EXISTS = 183
-    ERROR_SHARING_VIOLATION = 32
-    FileDispositionInfo = 4
-    INFO_TAG = 35
-    FILE_NON_DIRECTORY_FILE = 0x00000040
-    FILE_OPEN_REPARSE_POINT = 0x00200000
-
-    advapi32.OpenProcessToken.restype = wintypes.BOOL
-    advapi32.OpenProcessToken.argtypes = [
-        wintypes.HANDLE,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.HANDLE),
-    ]
-    advapi32.GetTokenInformation.restype = wintypes.BOOL
-    advapi32.GetTokenInformation.argtypes = [
-        wintypes.HANDLE,
-        ctypes.c_int,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.DWORD),
-    ]
-    advapi32.InitializeSecurityDescriptor.restype = wintypes.BOOL
-    advapi32.InitializeSecurityDescriptor.argtypes = [wintypes.LPVOID, wintypes.DWORD]
-    advapi32.SetSecurityDescriptorDacl.restype = wintypes.BOOL
-    advapi32.SetSecurityDescriptorDacl.argtypes = [
-        wintypes.LPVOID,
-        wintypes.BOOL,
-        wintypes.LPVOID,
-        wintypes.BOOL,
-    ]
-    advapi32.SetSecurityDescriptorControl.restype = wintypes.BOOL
-    advapi32.SetSecurityDescriptorControl.argtypes = [
-        wintypes.LPVOID,
-        wintypes.WORD,
-        wintypes.WORD,
-    ]
-    advapi32.InitializeAcl.restype = wintypes.BOOL
-    advapi32.InitializeAcl.argtypes = [wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD]
-    advapi32.AddAccessAllowedAceEx.restype = wintypes.BOOL
-    advapi32.AddAccessAllowedAceEx.argtypes = [
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.LPVOID,
-    ]
-    advapi32.GetSecurityInfo.restype = wintypes.DWORD
-    advapi32.GetSecurityInfo.argtypes = [
-        wintypes.HANDLE,
-        ctypes.c_int,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.LPVOID),
-        ctypes.POINTER(wintypes.LPVOID),
-        ctypes.POINTER(wintypes.LPVOID),
-        ctypes.POINTER(wintypes.LPVOID),
-        ctypes.POINTER(wintypes.LPVOID),
-    ]
-    advapi32.GetSecurityDescriptorControl.restype = wintypes.BOOL
-    advapi32.GetSecurityDescriptorControl.argtypes = [
-        wintypes.LPVOID,
-        ctypes.POINTER(wintypes.WORD),
-        ctypes.POINTER(wintypes.DWORD),
-    ]
-    advapi32.GetSecurityDescriptorDacl.restype = wintypes.BOOL
-    advapi32.GetSecurityDescriptorDacl.argtypes = [
-        wintypes.LPVOID,
-        ctypes.POINTER(wintypes.BOOL),
-        ctypes.POINTER(wintypes.LPVOID),
-        ctypes.POINTER(wintypes.BOOL),
-    ]
-    advapi32.GetAce.restype = wintypes.BOOL
-    advapi32.GetAce.argtypes = [
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.LPVOID),
-    ]
-    advapi32.GetAclInformation.restype = wintypes.BOOL
-    advapi32.GetAclInformation.argtypes = [
-        wintypes.LPVOID,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        ctypes.c_int,
-    ]
-    advapi32.GetLengthSid.restype = wintypes.DWORD
-    advapi32.GetLengthSid.argtypes = [wintypes.LPVOID]
-    advapi32.EqualSid.restype = wintypes.BOOL
-    advapi32.EqualSid.argtypes = [wintypes.LPVOID, wintypes.LPVOID]
+    SD_BUFFER = 128
+    ACL_BUFFER = 512
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
     kernel32.LocalFree.restype = wintypes.HANDLE
     kernel32.LocalFree.argtypes = [wintypes.HANDLE]
-    kernel32.DeleteFileW.restype = wintypes.BOOL
-    kernel32.DeleteFileW.argtypes = [wintypes.LPCWSTR]
-    kernel32.SetFileInformationByHandle.restype = wintypes.BOOL
-    kernel32.SetFileInformationByHandle.argtypes = [
-        wintypes.HANDLE,
-        ctypes.c_int,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-    ]
-
-    class ACL_SIZE_INFORMATION(ctypes.Structure):
-        _fields_ = [
-            ("AceCount", wintypes.DWORD),
-            ("AclBytesInUse", wintypes.DWORD),
-            ("AclBytesFree", wintypes.DWORD),
-        ]
-
-    class ACCESS_ALLOWED_ACE(ctypes.Structure):
-        _fields_ = [
-            ("Header", wintypes.DWORD),
-            ("Mask", wintypes.DWORD),
-            ("SidStart", wintypes.DWORD),
-        ]
-
-    class FILE_DISPOSITION_INFO(ctypes.Structure):
-        _fields_ = [("DeleteFile", wintypes.BOOLEAN)]
-
-    SECURITY_DESCRIPTOR_REVISION = 1
-    ACL_REVISION = 2
-    SD_BUFFER = 128
-    ACL_BUFFER = 512
 
     def _user_sid() -> tuple[ctypes.Array, ctypes.c_void_p]:
         """The SID and the buffer it points into; keep both alive together."""
@@ -219,13 +108,6 @@ if sys.platform == "win32":
         assert advapi32.SetSecurityDescriptorControl(sd_ptr, SE_DACL_PROTECTED, SE_DACL_PROTECTED)
         # The buffers are returned so the caller keeps them alive with the SD.
         return sd, acl
-
-    class SECURITY_ATTRIBUTES(ctypes.Structure):
-        _fields_ = [
-            ("nLength", wintypes.DWORD),
-            ("lpSecurityDescriptor", wintypes.LPVOID),
-            ("bInheritHandle", wintypes.BOOL),
-        ]
 
     kernel32.CreateFileW.restype = wintypes.HANDLE
     kernel32.CreateFileW.argtypes = [
@@ -360,7 +242,8 @@ def test_verify_open_shapes(tmp_path: Path) -> None:
             FULL_SHARE,
             None,
             OPEN_EXISTING,
-            FILE_NON_DIRECTORY_FILE | FILE_FLAG_OPEN_REPARSE_POINT,
+            FILE_NON_DIRECTORY_FILE  # pyright: ignore[reportOperatorIssue]
+            | FILE_FLAG_OPEN_REPARSE_POINT,
             None,
         )
         if handle in (None, INVALID_HANDLE_VALUE):

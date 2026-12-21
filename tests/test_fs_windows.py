@@ -365,21 +365,6 @@ def test_read_is_binary_and_exact(tree: Path, backend: WindowsBackend) -> None:
         backend.close(handle)
 
 
-def test_pread_and_rewind_fail_closed_until_slice_4(tree: Path, backend: WindowsBackend) -> None:
-    handle = backend.open_root(tree / "tree")
-    try:
-        fd = backend.open_leaf_at(handle, "a.txt", follow=False)
-        try:
-            with pytest.raises(NotImplementedError):
-                backend.pread(fd, 1, 0)
-            with pytest.raises(NotImplementedError):
-                backend.rewind(fd)
-        finally:
-            backend.close(fd)
-    finally:
-        backend.close(handle)
-
-
 def test_growth_during_read_is_refused_on_windows(tree: Path) -> None:
     """The size refusal also runs on Windows, not only in the POSIX suite."""
     c, _ = run([tree / "tree"], tree)

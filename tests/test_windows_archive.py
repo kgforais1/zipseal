@@ -32,6 +32,13 @@ pytestmark = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def out_dir(tmp_path: Path) -> Path:
+    out = tmp_path / "out"
+    out.mkdir()
+    return out
+
+
 @pytest.fixture
 def src(tmp_path: Path) -> Path:
     source = tmp_path / "src"
@@ -59,10 +66,14 @@ def _expected(src: Path) -> dict[str, bytes]:
     }
 
 
+def _files(extracted: dict[str, bytes]) -> dict[str, bytes]:
+    return {name: data for name, data in extracted.items() if not name.endswith("/")}
+
+
 def test_basic_archive(src: Path, tmp_path: Path) -> None:
     out = tmp_path / "out/b.zip"
     archive([src], out)
-    assert extract(out) == _expected(src)
+    assert _files(extract(out)) == _expected(src)
     assert leftovers(out.parent) == []
 
 
@@ -72,14 +83,14 @@ def test_split_archive(src: Path, tmp_path: Path) -> None:
     assert len(parts) > 1
     merged: dict[str, bytes] = {}
     for part in sorted(out.parent.iterdir()):
-        merged.update(extract(part))
+        merged.update(_files(extract(part)))
     assert merged == _expected(src)
 
 
 def test_hide_names_archive(src: Path, tmp_path: Path) -> None:
     out = tmp_path / "out/b.zip"
     archive([src], out, "--hide-names")
-    assert _inner(out) == _expected(src)
+    assert _files(_inner(out)) == _expected(src)
 
 
 def test_no_clobber(src: Path, tmp_path: Path) -> None:
@@ -96,7 +107,7 @@ def test_force_replaces_and_keeps_no_backup(src: Path, tmp_path: Path) -> None:
     archive([src], out)
     (src / "a.txt").write_text("changed\n")
     archive([src], out, "--force")
-    assert extract(out)["src/a.txt"] == b"changed\n"
+    assert _files(extract(out))["src/a.txt"] == b"changed\n"
     assert [p.name for p in out.parent.iterdir() if "zipseal-backup" in p.name] == []
 
 
@@ -105,7 +116,7 @@ def test_force_over_a_read_only_part(src: Path, tmp_path: Path) -> None:
     archive([src], out)
     os.chmod(out, stat.S_IREAD)
     archive([src], out, "--force")
-    assert extract(out) == _expected(src)
+    assert _files(extract(out)) == _expected(src)
     assert [p.name for p in out.parent.iterdir() if "zipseal-backup" in p.name] == []
 
 
@@ -161,7 +172,7 @@ def test_long_output_path(src: Path, tmp_path: Path) -> None:
     out = deep / "b.zip"
     assert len(str(out)) > 260
     archive([src], out)
-    assert extract(out) == _expected(src)
+    assert _files(extract(out)) == _expected(src)
 
 
 def test_published_part_has_the_owner_only_dacl(src: Path, tmp_path: Path) -> None:
