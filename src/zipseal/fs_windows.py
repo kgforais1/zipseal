@@ -371,11 +371,14 @@ class WindowsBackend:
                     f"zipseal: {path} could not be deleted after a failed DACL check",
                 ) from exc
             raise
-        # `_wrap` owns `raw` from here: it closes it if the wrap fails. A
-        # failed wrap leaves the empty `.temp` on disk (an fd-exhaustion
-        # corner), which the next run's preflight reports and the caller's
-        # cleanup removes.
-        return _wrap(raw, binary=True, write=True)
+        try:
+            return _wrap(raw, binary=True, write=True, close_on_error=False)
+        except BaseException:
+            # Still ours: delete the file through the handle, then close it
+            # exactly once.
+            _delete_through_handle(raw)
+            kernel32.CloseHandle(raw)
+            raise
 
     def write(self, handle: Handle, data: bytes | memoryview) -> int:
         return os.write(handle, data)

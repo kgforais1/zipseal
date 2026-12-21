@@ -379,15 +379,20 @@ def _nt_open(parent: Handle, name: str, access: int, options: int, *, binary: bo
     return _wrap(raw, binary=binary)
 
 
-def _wrap(raw: int, *, binary: bool, write: bool = False) -> Handle:
-    """Wrap a Win32 handle in a CRT fd; close the raw handle if that fails."""
+def _wrap(raw: int, *, binary: bool, write: bool = False, close_on_error: bool = True) -> Handle:
+    """Wrap a Win32 handle in a CRT fd.
+
+    On failure the raw handle is closed unless `close_on_error` is false,
+    which leaves it to the caller (it may still need the handle to clean up).
+    """
     flags = os.O_WRONLY if write else os.O_RDONLY
     if binary:
         flags |= os.O_BINARY
     try:
         return msvcrt.open_osfhandle(raw, flags)
     except BaseException:
-        kernel32.CloseHandle(raw)
+        if close_on_error:
+            kernel32.CloseHandle(raw)
         raise
 
 

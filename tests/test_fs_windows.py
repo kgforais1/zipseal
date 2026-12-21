@@ -169,10 +169,10 @@ def test_create_exclusive_applies_the_dacl(tree: Path, backend: WindowsBackend) 
         backend.close(handle)
 
 
-def test_pread_and_rewind(tree: Path, backend: WindowsBackend) -> None:
+def test_pread_and_rewind(tree: Path, backend: WindowsBackend, root_handle: Handle) -> None:
     path = tree / "tree" / "data.bin"
     path.write_bytes(b"0123456789")
-    handle = backend.open_leaf_at(backend.open_root(tree / "tree"), "data.bin", follow=False)
+    handle = backend.open_leaf_at(root_handle, "data.bin", follow=False)
     try:
         assert backend.read(handle, 4) == b"0123"
         assert backend.pread(handle, 2, 6) == b"67"
@@ -227,13 +227,16 @@ def test_rename_with_and_without_replace(tree: Path, backend: WindowsBackend) ->
 
 
 def test_pread_restores_the_position_after_an_error(
-    tree: Path, backend: WindowsBackend, monkeypatch: pytest.MonkeyPatch
+    tree: Path,
+    backend: WindowsBackend,
+    root_handle: Handle,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import zipseal.fs_windows as fs_windows
 
     path = tree / "tree" / "data.bin"
     path.write_bytes(b"0123456789")
-    handle = backend.open_leaf_at(backend.open_root(tree / "tree"), "data.bin", follow=False)
+    handle = backend.open_leaf_at(root_handle, "data.bin", follow=False)
     try:
         assert backend.read(handle, 3) == b"012"
         real_read = fs_windows.os.read
@@ -250,11 +253,11 @@ def test_pread_restores_the_position_after_an_error(
         backend.close(handle)
 
 
-def test_read_keeps_control_bytes(tree: Path, backend: WindowsBackend) -> None:
+def test_read_keeps_control_bytes(tree: Path, backend: WindowsBackend, root_handle: Handle) -> None:
     """O_BINARY: 0x1A is data, not end-of-file, and CRLF stays CRLF."""
     path = tree / "tree" / "ctrl.bin"
     path.write_bytes(b"a\r\nb\x1ac\r\n")
-    handle = backend.open_leaf_at(backend.open_root(tree / "tree"), "ctrl.bin", follow=False)
+    handle = backend.open_leaf_at(root_handle, "ctrl.bin", follow=False)
     try:
         assert backend.read(handle, 64) == b"a\r\nb\x1ac\r\n"
     finally:
