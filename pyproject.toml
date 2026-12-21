@@ -65,7 +65,7 @@ source-exclude = [".DS_Store", "**/.DS_Store"]
 
 [tool.coverage.run]
 source = ["zipseal"]
-# No display in the test job, and the Windows modules run in check-windows.
+# No display in the coverage job, and the Windows modules run in check-windows.
 omit = [
     "*/gui_view.py",
     "*/fs_windows.py",
