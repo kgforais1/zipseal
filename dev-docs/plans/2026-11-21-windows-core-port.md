@@ -692,6 +692,86 @@ tested on `windows-2025`.
 
 1–2 focused days, mostly Windows-only CI iteration.
 
+## Slice 4 — Windows output, verification and publication
+
+Goal: the rest of the archive path works on Windows, so a frozen Windows build
+can create, verify and publish archives with the same guarantees as POSIX: a
+restrictive output ACL, exclusive creation, no-clobber publication with
+rollback, and verification that reopens the part without following links.
+
+### Decision 4 resolved
+
+`0o600` is meaningless on Windows, so the backend applies a restrictive DACL
+to every file it creates: `PROTECTED_DACL_SECURITY_INFORMATION` with one
+`ACCESS_ALLOWED_ACE` granting `FILE_ALL_ACCESS` to the process token's user
+SID. The parent's inherited ACEs are removed by the protected DACL, so a file
+in a shared folder is still owner-only. The mode argument stays in the
+interface; POSIX passes it to `os.open`, Windows ignores it and applies the
+DACL. A failure to set the DACL closes the handle, deletes the file and raises.
+
+### Chunks (each a commit, each reviewed)
+
+- [ ] **1. Spike 3 (native).** Extend the probe and run it on `windows-2025`:
+      - `create_exclusive` + DACL: `SetSecurityInfo(handle, SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, ...)`
+        with a user-only ACE (`OpenProcessToken` + `GetTokenInformation`), read
+        back with `GetSecurityInfo` and dump the ACE count and SID;
+      - `os.link`, `os.rename`/`MoveFileExW` with and without replace, `os.unlink`,
+        `os.path.lexists` and `os.listdir` on the output directory;
+      - `os.fsync`, `os.write` and `os.lseek` on a file CRT fd, and the `pread`
+        emulation sharing one fd with a sequential reader;
+      - `open_for_verify` with `FILE_FLAG_OPEN_REPARSE_POINT` on a planted
+        symlink (must fail) and on a regular file (must open).
+      Findings are recorded here; the probe stays deselected and skipped.
+- [ ] **2. Backend I/O finishes.** `create_exclusive` (exclusive create, DACL,
+      `O_BINARY | O_WRONLY` wrap), `open_for_verify` (no-follow), `write`,
+      `fsync`, `rewind`, `pread` (lseek/read/restore, documented as
+      single-threaded), `listdir`, `lexists`, `link`, `rename(replace=)` and
+      `unlink`. `set_blocking` stays a no-op; every method has its exception
+      mapped.
+- [ ] **3. `output.py` and `pipeline.py` on Windows.** `Output` works with the
+      Windows backend: preflight (hardlink probe, leftover temps), publish
+      (link-then-unlink, backup/rollback on `--force`), cleanup and the stale
+      part warning. No shared code changes beyond what the backend requires.
+- [ ] **4. `tests/test_fs_windows.py` and a Windows archive suite.** Backend
+      tests for I/O, DACL, verify reopen and rename; end-to-end archive tests
+      (basic, split, `--hide-names`, `--force` rollback, no-clobber, hardlink
+      publication, output-inside-input) runnable on the Windows runner.
+- [ ] **5. CI.** `check-windows` runs the Windows archive suite too. The full
+      matrix and the released-artifact smoke stay in Slice 5.
+- [ ] **6. Docs.** `SPEC.md` §6.5 (the ACL and the remaining limits),
+      `AGENTS.md`, `CHANGELOG.dev.md`, and these boxes.
+
+### Notes
+
+- A part handle has one reader: `verify` reads it sequentially, then
+  `zipcheck` preads it, so the emulated `pread` restoring the position is
+  correct without a lock.
+- `create_exclusive` keeps raising `WriteError` at its call sites
+  (`write.py`, `Output.new_temp`); the backend raises `FileExistsError`.
+- The hardlink probe in preflight needs `create_exclusive`, `link` and
+  `unlink` to work together, which is the first real exercise of the ACL path.
+- `--follow-symlinks` stays rejected; publication uses `lexists` and
+  `rename(replace=)`.
+
+### Open questions for review
+
+1. **DACL scope:** owner-only versus owner + `SYSTEM` + `Administrators`.
+   Proposal: owner-only (the POSIX `0600` analogue); note that an
+   administrator can take ownership anyway.
+2. **Where to set it:** on the temp file at create (proposal) versus on final
+   names after publish. At create is simpler: a hardlink carries the same
+   security descriptor.
+3. **Verify reopen flags:** `GENERIC_READ | FILE_READ_ATTRIBUTES | SYNCHRONIZE`
+   with `FILE_OPEN_REPARSE_POINT` (proposal), matching `open_leaf_at`'s leaf
+   access.
+4. **`pread` emulation:** restore the position on both success and failure
+   (proposal), or leave the fd at the end.
+
+### Estimate
+
+3–5 focused days.
+
 ## Phases
 
 - [x] Design/native spike; record findings here.
