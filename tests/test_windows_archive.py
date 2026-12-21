@@ -122,22 +122,29 @@ def test_force_over_a_read_only_part(src: Path, tmp_path: Path) -> None:
     assert [p.name for p in out.parent.iterdir() if "zipseal-backup" in p.name] == []
 
 
-def test_force_rollback_restores_the_old_part(
+def test_force_rollback_restores_the_old_parts(
     src: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import zipseal.pipeline as pipeline
-
+    """A failure while publishing the second part restores the old ones."""
     out = tmp_path / "out/b.zip"
-    archive([src], out)
-    before = out.read_bytes()
+    archive([src], out, "--max-size", "140000")
+    old = {p.name: p.read_bytes() for p in out.parent.iterdir()}
+    assert len(old) > 1
 
-    def boom(*a, **kw):  # type: ignore[no-untyped-def]
-        raise WriteError("simulated verification failure")
+    real_link = WindowsBackend.link
+    calls = {"n": 0}
 
-    monkeypatch.setattr(pipeline, "verify_part", boom)
+    def failing(self, source, target):  # type: ignore[no-untyped-def]
+        if Path(target).name.startswith("b"):  # a final part, not the probe
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError(28, "No space left on device")
+        real_link(self, source, target)
+
+    monkeypatch.setattr(WindowsBackend, "link", failing)
     with pytest.raises(WriteError):
-        archive([src], out, "--force")
-    assert out.read_bytes() == before
+        archive([src], out, "--max-size", "140000", "--force")
+    assert {p.name: p.read_bytes() for p in out.parent.iterdir()} == old
 
 
 def test_publication_is_a_hardlink(
@@ -146,13 +153,15 @@ def test_publication_is_a_hardlink(
     """The final name is the same file as the temp, not a copy."""
     recorded: list[tuple[int, int]] = []
     real_link = WindowsBackend.link
+    out = tmp_path / "out/b.zip"
 
     def record(self, source, target):  # type: ignore[no-untyped-def]
         real_link(self, source, target)
-        recorded.append((os.stat(source).st_ino, os.stat(target).st_ino))
+        # The preflight hardlink probe links too, so only count the final part.
+        if Path(target).name == out.name:
+            recorded.append((os.stat(source).st_ino, os.stat(target).st_ino))
 
     monkeypatch.setattr(WindowsBackend, "link", record)
-    out = tmp_path / "out/b.zip"
     options = args_for([src], out)
     with collect_for(options) as c:
         write_archive(options, c, lambda _: Password("generated-password"), err=io.StringIO())

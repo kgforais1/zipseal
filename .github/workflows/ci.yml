@@ -123,8 +123,8 @@ jobs:
           python-version: "3.13"
           version-file: .github/uv.toml
       - run: uv sync --locked
-      # Collection and source reads: the Windows backend walks inputs and
-      # reads their bytes; verification and output still fail closed there.
+      # The Windows backend covers collection, source reads and the output
+      # path; these are its backend and archive suites.
       - run: uv run pytest tests/test_fs_windows.py tests/test_windows_archive.py tests/test_collect.py
 
   audit:

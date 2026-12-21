@@ -317,8 +317,11 @@ ships today and covers the whole archive path. The Windows implementation
 (`src/zipseal/fs_windows.py`) covers collection, walking, source reads and the
 output path: parts are created exclusively with a protected owner-only DACL
 (the `0600` intent), verified through a reopen that refuses links, and
-published by hard link. The Windows app remains deferred until its packaging
-and acceptance land.
+published by hard link. Remaining Windows limits: volumes without a usable
+file identity (a zero serial or index) are refused, a DACL that cannot be set
+(FAT/exFAT, some SMB shares) is refused rather than weakened, and the
+owner-only DACL means another account cannot read the output. The Windows app
+remains deferred until its packaging and acceptance land.
 
 - Each part is written under a temporary name, such as
   `NAME-volume01.zip.temp`. No part is renamed until every part has been

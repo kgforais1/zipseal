@@ -24,11 +24,11 @@ from zipseal._winapi import (
     CREATE_NEW,
     DIR_ACCESS,
     DIR_OPTIONS,
+    FILE_ATTRIBUTE_DIRECTORY,
     FILE_ATTRIBUTE_NORMAL,
     FILE_DISPOSITION_INFO,
     FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_NON_DIRECTORY_FILE,
     GENERIC_WRITE,
     LEAF_ACCESS,
     LEAF_OPTIONS,
@@ -329,17 +329,16 @@ class WindowsBackend:
     # ---- output and verification ---------------------------------------
 
     def open_for_verify(self, path: Path) -> Handle:
-        raw = _create_file(
-            path,
-            LEAF_ACCESS,
-            FILE_NON_DIRECTORY_FILE | FILE_FLAG_OPEN_REPARSE_POINT,
-        )
+        # 0x40 is not a CreateFileW flag (it means FILE_ATTRIBUTE_DEVICE), so
+        # a directory is refused by the missing BACKUP_SEMANTICS, and the
+        # attribute check below says so explicitly.
+        raw = _create_file(path, LEAF_ACCESS, FILE_FLAG_OPEN_REPARSE_POINT)
         try:
             tag = _tag(raw)
         except BaseException:
             kernel32.CloseHandle(raw)
             raise
-        if tag.ReparseTag != 0:
+        if tag.ReparseTag != 0 or tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY:
             kernel32.CloseHandle(raw)
             raise OSError(errno.EACCES, f"{path}: refusing to verify through a link")
         return _wrap(raw, binary=True)
@@ -372,7 +371,10 @@ class WindowsBackend:
                     f"zipseal: {path} could not be deleted after a failed DACL check",
                 ) from exc
             raise
-        # `_wrap` owns `raw` from here: it closes it if the wrap fails.
+        # `_wrap` owns `raw` from here: it closes it if the wrap fails. A
+        # failed wrap leaves the empty `.temp` on disk (an fd-exhaustion
+        # corner), which the next run's preflight reports and the caller's
+        # cleanup removes.
         return _wrap(raw, binary=True, write=True)
 
     def write(self, handle: Handle, data: bytes | memoryview) -> int:
