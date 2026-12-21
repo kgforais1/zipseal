@@ -68,9 +68,10 @@ An item that needs more than a few lines of thought gets a plan in
   `--no-verify`, partial failures): most tests call `cli.main` in-process, so
   few assert the actual command-line behaviour.
 - Add a kill-mid-write test (SIGKILL, not `KeyboardInterrupt`) proving that,
-  during the write phase, no final-named part exists and the next run stops on
-  the leftover `.temp` file, as SPEC §6.8 requires, once a way to kill a child
-  deterministically exists.
+  during the write phase, no part of this run is published under its final
+  name and the next run stops on the leftover `.temp` file, as SPEC §6.8
+  requires, once a way to kill a child deterministically exists. (With
+  `--force`, old final-named parts remain until publish.)
 - Run the full Windows archive path once Slice 4 lands: create, verify and
   open on `windows-2025` (the current job only collects and reads sources).
 - Raise the coverage gate from 90% toward the measured total (about 95%)

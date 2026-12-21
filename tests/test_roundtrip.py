@@ -85,10 +85,10 @@ def _files(path: Path) -> dict[str, bytes]:
         (name.decode(), b"".join(chunks))
         for name, _, chunks in stream_unzip([path.read_bytes()], password=PASSWORD.encode())
     ]
-    files = [(name, data) for name, data in entries if not name.endswith("/")]
     # A case-insensitive disk returns one spelling; two spellings would be a
-    # real collision, so check that before folding for the comparison.
-    assert len({name.casefold() for name, _ in files}) == len(files)
+    # real collision. Directories are entries too, so check all of them.
+    assert len({name.casefold() for name, _ in entries}) == len(entries)
+    files = [(name, data) for name, data in entries if not name.endswith("/")]
     return {name.casefold(): data for name, data in files}
 
 
