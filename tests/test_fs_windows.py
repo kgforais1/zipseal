@@ -353,6 +353,48 @@ def test_pread_and_rewind_fail_closed_until_slice_4(tree: Path, backend: Windows
         backend.close(handle)
 
 
+def test_growth_during_read_is_refused_on_windows(tree: Path) -> None:
+    """The size refusal also runs on Windows, not only in the POSIX suite."""
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.arcname == "tree/a.txt")
+        received: list[bytes] = []
+
+        def update(chunk: bytes) -> None:
+            received.append(chunk)
+            if len(received) == 1:
+                with open(tree / "tree" / "a.txt", "ab") as fh:
+                    fh.write(b"x")
+
+        with pytest.raises(WriteError, match="file size changed"):
+            for _chunk in read_chunks(c, entry, update):
+                pass
+    assert received == [b"a"]
+
+
+def test_shrink_during_read_is_refused_on_windows(tree: Path) -> None:
+    """A file truncated mid-read stops short of its collected size."""
+    big = tree / "tree" / "big.bin"
+    big.write_bytes(os.urandom(200_000))
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.arcname == "tree/big.bin")
+        received = 0
+
+        def update(chunk: bytes) -> None:
+            nonlocal received
+            first = received == 0
+            received += len(chunk)
+            if first:
+                with open(big, "r+b") as fh:
+                    fh.truncate(10)
+
+        with pytest.raises(WriteError, match="file size changed"):
+            for _chunk in read_chunks(c, entry, update):
+                pass
+    assert received == 65536  # exactly the first chunk
+
+
 def _handle_count() -> int:
     """OS handles held by this process; a leaked CRT fd keeps one open."""
     import ctypes

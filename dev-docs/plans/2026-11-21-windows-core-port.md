@@ -653,7 +653,8 @@ tested on `windows-2025`.
       single-threaded rather than single-reader because `verify` reads
       sequentially and then `zipcheck` preads the same fd.
 - [x] **2. POSIX-source invariants.** In `test_single_archive.py` (the shared
-      `read_chunks` path, so it runs everywhere): a file that grows during
+      `read_chunks` path) and mirrored on Windows in `test_fs_windows.py`: a
+      file that grows during
       iteration is refused and no post-collection byte reaches `update`,
       including growth by exactly one byte; a file that shrinks is refused;
       the size check is exercised from the `update` callback after the first
@@ -665,14 +666,15 @@ tested on `windows-2025`.
       then for every entry `open_source` + `read_chunks` and compare the bytes
       with the disk; a file swapped for a junction between collection and
       opening is refused with "changed since it was collected"; a parent folder
-      swapped is refused the same way; a file replaced by a reparse object is
-      refused (the type check's reachable case); a directory entry as a source
+      swapped is refused the same way; a junction swap is refused either at
+      open or by identity, and the type check is not separately reachable;
+      a directory entry as a source
       is refused at open (`FILE_NON_DIRECTORY_FILE`) with the generic changed
       message; and repeated failed opens leave the CRT fd count unchanged.
 - [x] **4. CI.** `check-windows` keeps running `test_fs_windows.py` and
       `test_collect.py`; no new job is needed.
 - [x] **5. Docs and ticks.** `SPEC.md` §6.5 now says source opening on Windows
-      is implemented (it still says sources fail closed); `get_backend`'s and
+      is implemented; `get_backend`'s and
       `fs_windows`'s docstrings and the "lands in slice 3" messages are
       updated; `CHANGELOG.dev.md` entry, and these boxes.
 
@@ -695,7 +697,7 @@ tested on `windows-2025`.
 - [x] Design/native spike; record findings here.
 - [x] Backend interface + opaque root handles; POSIX backend unchanged.
 - [x] Windows collection/walking; reparse defaults; identity checks.
-- [ ] Windows source opening and race tests.
+- [x] Windows source opening and race tests.
 - [ ] Windows output create/verify/reopen; ACL decision; publication.
 - [ ] Windows tests: archive variants, replacement races, reparse points,
       no-clobber, hardlink rollback, Unicode/long paths, output-inside-input.
