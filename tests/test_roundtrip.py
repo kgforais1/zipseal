@@ -3,9 +3,10 @@
 import tempfile
 from pathlib import Path
 
-from helpers import archive, extract
+from helpers import PASSWORD, archive
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from stream_unzip import stream_unzip
 
 from zipseal.errors import InputError
 
@@ -74,12 +75,21 @@ def _materialise(tree: dict[str, bytes | None], src: Path) -> dict[str, bytes]:
     return expected
 
 
-def _files(extracted: dict[str, bytes]) -> dict[str, bytes]:
-    files = {name: data for name, data in extracted.items() if not name.endswith("/")}
+def _files(path: Path) -> dict[str, bytes]:
+    """Members by name, after proving no name repeats.
+
+    `helpers.extract` returns a dict, which would silently keep only the last
+    of two members with the same name, so the sequence is checked first.
+    """
+    entries = [
+        (name.decode(), b"".join(chunks))
+        for name, _, chunks in stream_unzip([path.read_bytes()], password=PASSWORD.encode())
+    ]
+    files = [(name, data) for name, data in entries if not name.endswith("/")]
     # A case-insensitive disk returns one spelling; two spellings would be a
     # real collision, so check that before folding for the comparison.
-    assert len({name.casefold() for name in files}) == len(files)
-    return {name.casefold(): data for name, data in files.items()}
+    assert len({name.casefold() for name, _ in files}) == len(files)
+    return {name.casefold(): data for name, data in files}
 
 
 @settings(
@@ -97,7 +107,7 @@ def test_roundtrip(tree: dict[str, bytes | None], tmp_path: Path) -> None:
     (work / "out").mkdir()
     out = work / "out/b.zip"
     archive([src], out)
-    assert _files(extract(out)) == expected
+    assert _files(out) == expected
 
 
 @settings(
@@ -124,7 +134,7 @@ def test_roundtrip_across_parts(tree: dict[str, bytes | None], cap: int, tmp_pat
     parts = sorted((work / "out").iterdir())
     for part in parts:
         assert part.suffix == ".zip"
-        found = _files(extract(part))
+        found = _files(part)
         assert not (merged.keys() & found.keys()), "a name is in two parts"
         merged.update(found)
     assert merged == expected

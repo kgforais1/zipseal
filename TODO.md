@@ -67,8 +67,9 @@ An item that needs more than a few lines of thought gets a plan in
 - Add CLI end-to-end tests for the process contract (exit codes, `--force`,
   `--no-verify`, partial failures): most tests call `cli.main` in-process, so
   few assert the actual command-line behaviour.
-- Add a kill-mid-write test (SIGKILL, not `KeyboardInterrupt`) proving no
-  final-named part and no stray `.temp` survives, once a way to kill a child
+- Add a kill-mid-write test (SIGKILL, not `KeyboardInterrupt`) proving that,
+  during the write phase, no final-named part exists and the next run stops on
+  the leftover `.temp` file, as SPEC §6.8 requires, once a way to kill a child
   deterministically exists.
 - Run the full Windows archive path once Slice 4 lands: create, verify and
   open on `windows-2025` (the current job only collects and reads sources).
