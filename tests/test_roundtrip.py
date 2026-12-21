@@ -75,8 +75,8 @@ def _materialise(tree: dict[str, bytes | None], src: Path) -> dict[str, bytes]:
     return expected
 
 
-def _files(path: Path) -> dict[str, bytes]:
-    """Members by name, after proving no name repeats.
+def _members(path: Path) -> tuple[dict[str, bytes], set[str]]:
+    """File contents and directory names, after proving no name repeats.
 
     `helpers.extract` returns a dict, which would silently keep only the last
     of two members with the same name, so the sequence is checked first.
@@ -88,8 +88,9 @@ def _files(path: Path) -> dict[str, bytes]:
     # A case-insensitive disk returns one spelling; two spellings would be a
     # real collision. Directories are entries too, so check all of them.
     assert len({name.casefold() for name, _ in entries}) == len(entries)
-    files = [(name, data) for name, data in entries if not name.endswith("/")]
-    return {name.casefold(): data for name, data in files}
+    files = {name.casefold(): data for name, data in entries if not name.endswith("/")}
+    dirs = {name.casefold() for name, _ in entries if name.endswith("/")}
+    return files, dirs
 
 
 @settings(
@@ -107,7 +108,8 @@ def test_roundtrip(tree: dict[str, bytes | None], tmp_path: Path) -> None:
     (work / "out").mkdir()
     out = work / "out/b.zip"
     archive([src], out)
-    assert _files(out) == expected
+    files, _dirs = _members(out)
+    assert files == expected
 
 
 @settings(
@@ -131,10 +133,13 @@ def test_roundtrip_across_parts(tree: dict[str, bytes | None], cap: int, tmp_pat
         assert "cannot fit" in str(exc), exc
         return
     merged: dict[str, bytes] = {}
+    seen_dirs: set[str] = set()
     parts = sorted((work / "out").iterdir())
     for part in parts:
         assert part.suffix == ".zip"
-        found = _files(part)
-        assert not (merged.keys() & found.keys()), "a name is in two parts"
+        found, dirs = _members(part)
+        assert not (merged.keys() & found.keys()), "a file is in two parts"
+        assert not (seen_dirs & dirs), "a directory is in two parts"
         merged.update(found)
+        seen_dirs |= dirs
     assert merged == expected
