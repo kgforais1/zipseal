@@ -62,6 +62,20 @@ TREE = (
 )
 
 
+def _dir_entries(src: Path) -> set[str]:
+    """Directory members zipseal writes: one per empty directory, and `src/`.
+
+    A folder with contents is not an entry, so only empty ones appear.
+    """
+    found: set[str] = set()
+    for path in [src, *(p for p in src.rglob("*") if p.is_dir())]:
+        if any(path.iterdir()):
+            continue
+        rel = path.relative_to(src).as_posix()
+        found.add("src/" if rel == "." else f"src/{rel}/")
+    return {name.casefold() for name in found}
+
+
 def _materialise(tree: dict[str, bytes | None], src: Path) -> dict[str, bytes]:
     expected: dict[str, bytes] = {}
     for rel, data in tree.items():
@@ -108,8 +122,9 @@ def test_roundtrip(tree: dict[str, bytes | None], tmp_path: Path) -> None:
     (work / "out").mkdir()
     out = work / "out/b.zip"
     archive([src], out)
-    files, _dirs = _members(out)
+    files, dirs = _members(out)
     assert files == expected
+    assert dirs == _dir_entries(src)
 
 
 @settings(
@@ -143,3 +158,4 @@ def test_roundtrip_across_parts(tree: dict[str, bytes | None], cap: int, tmp_pat
         merged.update(found)
         seen_dirs |= dirs
     assert merged == expected
+    assert seen_dirs == _dir_entries(src)
