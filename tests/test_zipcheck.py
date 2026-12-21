@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 from helpers import PASSWORD, archive, extract, make_tree
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from zipseal.errors import VerifyError
 from zipseal.passwords import Password
@@ -107,6 +109,50 @@ def test_mutation_fails_verification(name: str, part: tuple[Path, list[EntryReco
     path.write_bytes(bytes(data))
     with pytest.raises(VerifyError):
         verify_part(path, Password(PASSWORD), records)
+
+
+@settings(
+    max_examples=60,
+    deadline=None,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
+@given(offset=st.integers(min_value=0), byte=st.integers(min_value=0, max_value=255))
+def test_random_byte_mutation_never_crashes(
+    offset: int, byte: int, part: tuple[Path, list[EntryRecord]]
+) -> None:
+    """A mutated part is either still valid or a VerifyError, never a crash."""
+    path, records = part
+    original = path.read_bytes()
+    data = bytearray(original)
+    pos = offset % len(data)
+    if data[pos] == byte:
+        return
+    data[pos] = byte
+    path.write_bytes(bytes(data))
+    try:
+        verify_part(path, Password(PASSWORD), records)
+    except VerifyError:
+        pass
+    finally:
+        path.write_bytes(original)
+
+
+@settings(
+    max_examples=20,
+    deadline=None,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
+@given(cut=st.integers(min_value=1, max_value=10))
+def test_truncated_end_always_fails(cut: int, part: tuple[Path, list[EntryRecord]]) -> None:
+    """Cutting the end record short never verifies."""
+    path, records = part
+    original = path.read_bytes()
+    path.write_bytes(original[:-cut])
+    try:
+        with pytest.raises(VerifyError):
+            verify_part(path, Password(PASSWORD), records)
+    finally:
+        path.write_bytes(original)
 
 
 def test_records_must_match(part: tuple[Path, list[EntryRecord]]) -> None:

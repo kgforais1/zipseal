@@ -64,6 +64,14 @@ An item that needs more than a few lines of thought gets a plan in
   collection and compare it (plus size) when opening, or hash the source once
   during collection. `SPEC.md` §6.5's "A source that changes between
   collection and reading stops the run" is broader than what is enforced.
+- Add CLI end-to-end tests for the process contract (exit codes, `--force`,
+  `--no-verify`, partial failures): most tests call `cli.main` in-process, so
+  few assert the actual command-line behaviour.
+- Add a kill-mid-write test (SIGKILL, not `KeyboardInterrupt`) proving no
+  final-named part and no stray `.temp` survives, once a way to kill a child
+  deterministically exists.
+- Run the full Windows archive path once Slice 4 lands: create, verify and
+  open on `windows-2025` (the current job only collects and reads sources).
 - Raise the coverage gate from 90% toward the measured 94.4% once the
   remaining lines have tests (statement coverage; enabling
   `branch = true` would be a separate decision): `zipcheck.py` (85%), `output.py` (89%),
