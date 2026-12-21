@@ -432,7 +432,8 @@ class WindowsBackend:
             try:
                 os.unlink(target)
             except PermissionError:
-                if not os.stat(target).st_mode & stat.S_IWRITE:
+                if os.stat(target).st_mode & stat.S_IWRITE:
+                    # Writable already: this is an ACL denial, not the attribute.
                     raise
                 os.chmod(target, stat.S_IWRITE)
                 os.unlink(target)
