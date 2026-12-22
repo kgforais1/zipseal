@@ -155,6 +155,27 @@ def test_manifest_inside_inner_zip_with_hide_names(src: Path, tmp_path: Path) ->
     assert "MANIFEST.txt" in inner_files(r.path)
 
 
+def test_hide_names_split_and_manifest(tmp_path: Path) -> None:
+    """All three together: generic outer names, inner bytes, one manifest."""
+    src = tmp_path / "src"
+    for i in range(6):
+        make_tree(src, {f"f{i}.bin": os.urandom(60_000)})
+    (tmp_path / "out").mkdir()
+    results = archive(
+        [src], tmp_path / "out/b.zip", "--hide-names", "--manifest", "--max-size", "200KB"
+    )
+    assert len(results) > 1
+    manifest = None
+    for n, r in enumerate(results, 1):
+        files = inner_files(r.path)  # also asserts the outer name is payload.zip
+        manifest_text = files.pop("MANIFEST.txt")
+        manifest = manifest if manifest is not None else manifest_text
+        assert manifest_text == manifest
+        assert not any(b"f0.bin" in r.path.read_bytes() for _ in (0,))
+        for name in files:
+            assert f"{n}\t{name}\n".encode() in manifest  # width follows entries
+
+
 @pytest.mark.parametrize("count", [9, 10, 99, 100])
 def test_manifest_digit_widths(tmp_path: Path, count: int) -> None:
     src = tmp_path / "src"
