@@ -115,6 +115,10 @@ one. Send it through a different channel than the zip, such as a phone call.
 `Dry run` lists what would be archived and the most parts it could take. It
 writes nothing and asks for no password.
 
+`zipseal-gui --self-test` (run from a terminal) checks the app end to end
+without opening a window, including that Tk is bundled, and prints one
+line.
+
 `Create archive` does the work. The bar moves while parts are written, the
 status line says which part is being written or verified, and the log area
 collects the notes the command prints on stderr. Warnings, such as a skipped

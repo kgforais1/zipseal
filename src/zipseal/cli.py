@@ -27,6 +27,7 @@ from zipseal.sizes import parse_size
 
 EPILOG = """\
 examples:
+  zipseal --self-test                                     # check this install
   zipseal reports/ notes.txt -o bundle.zip --generate-password
   zipseal reports/ -o bundle.zip --max-size 20MB          # parts for email
   zipseal reports/ -o bundle.zip --max-size 20MB --hide-names
@@ -252,8 +253,8 @@ def run(command: Command) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    if "--self-test" in args:
-        if args != ["--self-test"]:
+    if args[:1] == ["--self-test"]:
+        if len(args) != 1:
             print("zipseal: error: --self-test runs on its own", file=sys.stderr)
             return EXIT_USAGE
         from zipseal.selftest import main as selftest_main

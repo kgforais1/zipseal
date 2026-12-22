@@ -133,8 +133,12 @@ Ranked by value; the first six join this branch, the last waits.
       `uv run zipseal ...` (the console script is installed in the test job):
       `--version`, `--self-test`, a usage error and a missing input, asserting
       exit codes and that no password material appears.
-- [x] **7. Core matrix additions** (items 1, 2, 4, 5 above), each in its
-      existing file.
+- [x] **7. Core matrix additions:** the hide-names x split x manifest matrix
+      (item 1) and the level property in the round trip (item 4). Item 2's
+      source shrink/grow/swap cases already exist in `test_single_archive.py`,
+      and item 5 already exists in `test_gui.py`. Still open, recorded here:
+      an output-parent swap test, Unicode names in the round-trip strategy
+      (macOS normalises them on disk, so it needs care).
 - [x] **8. Wheel-install smoke** in `pypi.yml` and the `release.yml` package
       job: a clean venv, the built wheel, the console script and `--self-test`.
 - [x] **9. Docs and ticks.** `SPEC.md` §4 gains `--self-test` (and the exit

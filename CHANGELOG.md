@@ -6,6 +6,12 @@ All notable user-facing changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `zipseal --self-test` checks an installation end to end (and
+  `zipseal-gui --self-test` also checks that Tk is bundled), printing one
+  line and exiting 0 or 3. The frozen-app release smokes run it.
+
 ## [0.3.1] - 2026-12-10
 
 ### Changed

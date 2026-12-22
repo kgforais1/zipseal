@@ -171,7 +171,7 @@ def test_hide_names_split_and_manifest(tmp_path: Path) -> None:
         manifest_text = files.pop("MANIFEST.txt")
         manifest = manifest if manifest is not None else manifest_text
         assert manifest_text == manifest
-        assert not any(b"f0.bin" in r.path.read_bytes() for _ in (0,))
+        assert b"f0.bin" not in r.path.read_bytes()
         for name in files:
             assert f"{n}\t{name}\n".encode() in manifest  # width follows entries
 

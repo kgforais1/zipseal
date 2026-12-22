@@ -80,14 +80,14 @@ zipseal [OPTIONS] PATH [PATH ...] -o OUTPUT
 | `--no-verify` | verify on | Skip the post-write decrypt check. |
 | `--force` | off | Overwrite existing output files. |
 | `--dry-run` | off | Print the planned parts and their contents. Write nothing. |
-| `--self-test` | off | Run alone. Create, verify and reopen small archives (plain, split, hidden names, manifest) in a temporary folder, compare them in memory, delete them, and print one line. The exit code is `0` or `3`. The window's `zipseal-gui --self-test` also checks that Tk is bundled. |
+| `--self-test` | off | Run alone. Create, verify and reopen small archives (plain, split, hidden names, manifest) in a temporary folder, compare them in memory, delete them, and print one line. The exit code is `0` on success, `1` for a usage error, `3` on failure. The window's `zipseal-gui --self-test` also checks that Tk is bundled. |
 
 There is deliberately no `--password VALUE` flag. A value on the command line
 lands in shell history and is visible to other users through `ps`.
 
 Exit codes: `0` success, `1` usage error, `2` input error (missing path,
-oversized file), `3` write or verify failure. `--self-test` uses `0` and
-`3`.
+oversized file), `3` write or verify failure. `--self-test` uses `0`, `1`
+and `3`.
 
 ## 5. Architecture
 

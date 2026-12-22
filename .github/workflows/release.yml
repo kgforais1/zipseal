@@ -241,8 +241,7 @@ jobs:
           pid=$!
           ( sleep 120; kill -9 "$pid" 2>/dev/null ) &
           watchdog=$!
-          wait "$pid"
-          code=$?
+          wait "$pid" && code=0 || code=$?
           kill "$watchdog" 2>/dev/null || true
           test "$code" -eq 0
       # Advisory: the runner has no interactive window server, and the plan's
@@ -416,8 +415,7 @@ jobs:
               pid=$!
               ( sleep 120; kill -9 "$pid" 2>/dev/null ) &
               watchdog=$!
-              wait "$pid"
-              code=$?
+              wait "$pid" && code=0 || code=$?
               kill "$watchdog" 2>/dev/null || true
               test "$code" -eq 0
             ' _ "$@"

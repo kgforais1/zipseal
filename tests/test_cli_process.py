@@ -5,14 +5,21 @@ console script and stdin behaviour. These run `python -m zipseal` the way a
 user would.
 """
 
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+CONSOLE = shutil.which("zipseal")
+
 
 def run(*args: str, stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+    # The installed console script when there is one (the test job installs
+    # the project), so the entry point itself is exercised.
+    command = [CONSOLE] if CONSOLE else [sys.executable, "-m", "zipseal"]
     return subprocess.run(
-        [sys.executable, "-m", "zipseal", *args],
+        [*command, *args],
         input=stdin,
         capture_output=True,
         timeout=60,
@@ -65,5 +72,8 @@ def test_generated_password_goes_to_stderr_only(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     assert out.exists()
     # The password is printed once, on stderr; stdout never carries it.
-    assert b"password" in proc.stderr.lower()
-    assert b"password" not in proc.stdout.lower()
+    match = re.search(rb"generated password: (\S+)", proc.stderr)
+    assert match, proc.stderr
+    value = match.group(1)
+    assert value not in proc.stdout
+    assert value not in proc.stderr.replace(match.group(0), b"")
