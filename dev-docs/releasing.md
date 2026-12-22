@@ -399,7 +399,7 @@ uses the M3 environment below; Windows is deferred.
 | `publish` | `ubuntu-24.04` (pinned; not `-latest`) | 2026-11-16 |
 | `check-hooks` | `ubuntu-latest` (same as `ci.yml`; the `uv sync` step is hardened, see below) | 2026-11-16 |
 | `check-audit` | `ubuntu-latest` (identical to `ci.yml`; nothing hardened) | 2026-11-16 |
-| `check-test` | matrix `ubuntu-latest` and `macos-latest`, Python 3.11/3.13 (same runners as `ci.yml`; the `uv` sync/pytest steps are hardened, see below) | 2026-11-16 |
+| `check-test` | matrix `ubuntu-latest` x Python 3.11/3.13 and `macos-latest` x 3.13 (same runners and exclusions as `ci.yml`; the `uv` sync/pytest steps are hardened, see below) | 2026-12-21 |
 
 Only the build/sign/publish images are versioned labels per Decision 6 (a tag
 must not change under the project without a commit). The check jobs share

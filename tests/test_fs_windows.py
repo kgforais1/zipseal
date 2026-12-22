@@ -9,6 +9,9 @@ module-level `skipif`; the `check-windows` job runs the file explicitly on
 `windows-2025`, where the tests execute.
 """
 
+# The Windows-only names are defined under a platform guard.
+# pyright: reportPossiblyUnboundVariable=false
+
 from __future__ import annotations
 
 import os
@@ -25,6 +28,8 @@ from zipseal.options import Options
 from zipseal.sources import read_chunks
 
 if sys.platform == "win32":
+    import msvcrt
+
     from zipseal.fs_windows import WindowsBackend
 
 pytestmark = [
@@ -149,12 +154,178 @@ def test_missing_path_raises_file_not_found(
         backend.stat_at(root_handle, "missing", follow=False)
 
 
-def test_create_exclusive_refuses_until_the_acl_decision(
-    tree: Path, backend: WindowsBackend
+def test_create_exclusive_applies_the_dacl(tree: Path, backend: WindowsBackend) -> None:
+    from zipseal.fs_windows import _check_dacl, _user_sid
+
+    path = tree / "tree" / "out.bin"
+    handle = backend.create_exclusive(path, 0o600)
+    try:
+        _sid_buffer, sid = _user_sid()
+        _check_dacl(msvcrt.get_osfhandle(handle), sid)
+        assert path.exists()
+        with pytest.raises(FileExistsError):
+            backend.create_exclusive(path, 0o600)
+    finally:
+        backend.close(handle)
+
+
+def test_pread_and_rewind(tree: Path, backend: WindowsBackend, root_handle: Handle) -> None:
+    path = tree / "tree" / "data.bin"
+    path.write_bytes(b"0123456789")
+    handle = backend.open_leaf_at(root_handle, "data.bin", follow=False)
+    try:
+        assert backend.read(handle, 4) == b"0123"
+        assert backend.pread(handle, 2, 6) == b"67"
+        # pread restores the position the sequential reader left.
+        assert backend.read(handle, 2) == b"45"
+        backend.rewind(handle)
+        assert backend.read(handle, 3) == b"012"
+    finally:
+        backend.close(handle)
+
+
+def test_verify_reopen_shapes(tree: Path, backend: WindowsBackend) -> None:
+    """A regular file opens; a directory, a junction and a link are refused."""
+    path = tree / "tree" / "a.txt"
+    handle = backend.open_for_verify(path)
+    try:
+        assert backend.read(handle, 16) == b"a"
+    finally:
+        backend.close(handle)
+
+    with pytest.raises(OSError):
+        backend.open_for_verify(tree / "tree")
+
+    junction = tree / "tree" / "junc"
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(junction), str(tree / "tree" / "sub")],
+        check=True,
+        capture_output=True,
+    )
+    with pytest.raises(OSError):
+        backend.open_for_verify(junction)
+
+    link = tree / "tree" / "link.txt"
+    try:
+        link.symlink_to(path)
+    except OSError as exc:
+        pytest.skip(f"symlink needs privilege: {exc}")
+    with pytest.raises(OSError):
+        backend.open_for_verify(link)
+
+
+def test_rename_with_and_without_replace(tree: Path, backend: WindowsBackend) -> None:
+    first = tree / "first.txt"
+    second = tree / "second.txt"
+    first.write_text("first")
+    second.write_text("second")
+    with pytest.raises(FileExistsError):
+        backend.rename(first, second, replace=False)
+    assert second.read_text() == "second"
+    backend.rename(first, second, replace=True)
+    assert second.read_text() == "first"
+
+
+def test_pread_restores_the_position_after_an_error(
+    tree: Path,
+    backend: WindowsBackend,
+    root_handle: Handle,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with pytest.raises(NotImplementedError):
-        backend.create_exclusive(tree / "tree" / "new.txt", 0o600)
-    assert not (tree / "tree" / "new.txt").exists()
+    import zipseal.fs_windows as fs_windows
+
+    path = tree / "tree" / "data.bin"
+    path.write_bytes(b"0123456789")
+    handle = backend.open_leaf_at(root_handle, "data.bin", follow=False)
+    try:
+        assert backend.read(handle, 3) == b"012"
+        real_read = fs_windows.os.read
+
+        def boom(fd, size):  # type: ignore[no-untyped-def]
+            raise OSError(5, "Input/output error")
+
+        monkeypatch.setattr(fs_windows.os, "read", boom)
+        with pytest.raises(OSError):
+            backend.pread(handle, 2, 6)
+        monkeypatch.setattr(fs_windows.os, "read", real_read)
+        assert backend.read(handle, 2) == b"34"
+    finally:
+        backend.close(handle)
+
+
+def test_read_keeps_control_bytes(tree: Path, backend: WindowsBackend, root_handle: Handle) -> None:
+    """O_BINARY: 0x1A is data, not end-of-file, and CRLF stays CRLF."""
+    path = tree / "tree" / "ctrl.bin"
+    path.write_bytes(b"a\r\nb\x1ac\r\n")
+    handle = backend.open_leaf_at(root_handle, "ctrl.bin", follow=False)
+    try:
+        assert backend.read(handle, 64) == b"a\r\nb\x1ac\r\n"
+    finally:
+        backend.close(handle)
+
+
+def test_dacl_overrides_an_inheritable_everyone_ace(tree: Path, backend: WindowsBackend) -> None:
+    """A file in a folder that grants Everyone still gets the owner-only DACL."""
+    import ctypes
+    from ctypes import wintypes
+
+    from zipseal._winapi_security import (
+        ACL_REVISION,
+        DACL_SECURITY_INFORMATION,
+        advapi32,
+    )
+
+    advapi32.ConvertStringSidToSidW.restype = wintypes.BOOL
+    advapi32.ConvertStringSidToSidW.argtypes = [
+        wintypes.LPCWSTR,
+        ctypes.POINTER(wintypes.LPVOID),
+    ]
+    advapi32.SetNamedSecurityInfoW.restype = wintypes.DWORD
+    advapi32.SetNamedSecurityInfoW.argtypes = [
+        wintypes.LPCWSTR,
+        ctypes.c_int,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.LPVOID,
+        wintypes.LPVOID,
+        wintypes.LPVOID,
+    ]
+
+    shared = tree / "shared"
+    shared.mkdir()
+    everyone = wintypes.LPVOID()
+    assert advapi32.ConvertStringSidToSidW("S-1-1-0", ctypes.byref(everyone))
+    acl = ctypes.create_string_buffer(512)
+    acl_ptr = ctypes.cast(acl, ctypes.c_void_p)
+    try:
+        assert advapi32.InitializeAcl(acl_ptr, 512, ACL_REVISION)
+        # Inherited by both files and folders (0x3), granting Everyone read.
+        assert advapi32.AddAccessAllowedAceEx(acl_ptr, ACL_REVISION, 0x3, 0x80000000, everyone)
+        result = advapi32.SetNamedSecurityInfoW(
+            str(shared),
+            1,  # SE_FILE_OBJECT
+            DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            acl_ptr,
+            None,
+        )
+        assert result == 0, result
+    finally:
+        kernel32_local_free = __import__(
+            "zipseal._winapi", fromlist=["kernel32"]
+        ).kernel32.LocalFree
+        kernel32_local_free(everyone)
+
+    out = shared / "out.bin"
+    handle = backend.create_exclusive(out, 0o600)
+    try:
+        from zipseal.fs_windows import _check_dacl, _user_sid
+
+        _sid_buffer, sid = _user_sid()
+        _check_dacl(msvcrt.get_osfhandle(handle), sid)
+    finally:
+        backend.close(handle)
 
 
 def test_collect_walks_the_tree(tree: Path) -> None:
@@ -332,21 +503,6 @@ def test_read_is_binary_and_exact(tree: Path, backend: WindowsBackend) -> None:
             assert backend.read(fd, 3) == b"a\r\n"
             assert backend.read(fd, 64) == b"b\r\n"
             assert backend.read(fd, 64) == b""
-        finally:
-            backend.close(fd)
-    finally:
-        backend.close(handle)
-
-
-def test_pread_and_rewind_fail_closed_until_slice_4(tree: Path, backend: WindowsBackend) -> None:
-    handle = backend.open_root(tree / "tree")
-    try:
-        fd = backend.open_leaf_at(handle, "a.txt", follow=False)
-        try:
-            with pytest.raises(NotImplementedError):
-                backend.pread(fd, 1, 0)
-            with pytest.raises(NotImplementedError):
-                backend.rewind(fd)
         finally:
             backend.close(fd)
     finally:

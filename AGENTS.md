@@ -73,9 +73,10 @@ SPEC.md               design; the source of truth for behavior
 TODO.md               future work only; never records finished work
 CHANGELOG.md          finished user-visible work
 CHANGELOG.dev.md      finished internal work (harness, hooks, CI, tests)
-src/zipseal/          cli, collect, errors, fs, fs_windows, plan, passwords,
-                      sizes, sources, write, verify, zipcheck, output, pipeline,
-                      options, job, progress, gui, gui_view
+src/zipseal/          cli, collect, errors, fs, fs_windows, _winapi,
+                      _winapi_security, plan, passwords, sizes, sources, write,
+                      verify, zipcheck, output, pipeline, options, job, progress,
+                      gui, gui_view
 packaging/            frozen-GUI build: build.py, icons.py, PyInstaller spec,
                       Linux AppRun and desktop file
 tests/                pytest; fixtures are generated in tmp_path

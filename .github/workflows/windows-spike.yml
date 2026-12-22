@@ -15,6 +15,7 @@ on:
     paths:
       - tests/test_windows_spike.py
       - tests/test_windows_spike2.py
+      - tests/test_windows_spike3.py
       - .github/workflows/windows-spike.yml
   workflow_dispatch:
 

@@ -42,6 +42,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python: ["3.11", "3.13"]
+        exclude:
+          # macOS runners are the scarcest and get capacity-cancelled often.
+          # One macOS job covers the OS; Ubuntu covers both Python versions.
+          - os: macos-latest
+            python: "3.11"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -123,9 +128,9 @@ jobs:
           python-version: "3.13"
           version-file: .github/uv.toml
       - run: uv sync --locked
-      # Collection and source reads: the Windows backend walks inputs and
-      # reads their bytes; verification and output still fail closed there.
-      - run: uv run pytest tests/test_fs_windows.py tests/test_collect.py
+      # The Windows backend covers collection, source reads and the output
+      # path; these are its backend and archive suites.
+      - run: uv run pytest tests/test_fs_windows.py tests/test_windows_archive.py tests/test_collect.py
 
   audit:
     name: Dependency audit
