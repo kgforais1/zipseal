@@ -53,7 +53,7 @@ ci = [
     "pip-audit==2.10.1",
     "pre-commit==4.7.0",
     "pytest-cov==7.1.0",
-    "zizmor==1.31.0",
+    "zizmor==1.33.1",
 ]
 
 [build-system]
