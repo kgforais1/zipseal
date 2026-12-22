@@ -261,7 +261,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             from zipseal.selftest import main as selftest_main
         except Exception as exc:  # a broken install must still print one line
-            print(f"zipseal: self-test failed: {exc}", file=sys.stderr)
+            reason = " ".join(str(exc).split()) or type(exc).__name__
+            print(f"zipseal: self-test failed: {reason}", file=sys.stderr)
             return EXIT_WRITE
         return selftest_main(check_tk=False)
     try:
