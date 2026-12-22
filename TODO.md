@@ -68,7 +68,7 @@ An item that needs more than a few lines of thought gets a plan in
   `--no-verify`, partial failures): `tests/test_cli_process.py` now covers
   `--version`, `--self-test`, a usage error, a missing input, no-TTY stdin
   and the generated-password streams
-  ([plan](dev-docs/plans/2026-12-22-built-app-tests.md)).
+  ([plan](dev-docs/plans/archive/2026-12-22-built-app-tests.md)).
 - Add a kill-mid-write test (SIGKILL, not `KeyboardInterrupt`) proving that,
   during the write phase, no part of this run is published under its final
   name and the next run stops on the leftover `.temp` file, as SPEC §6.8

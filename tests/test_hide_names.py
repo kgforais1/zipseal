@@ -156,24 +156,31 @@ def test_manifest_inside_inner_zip_with_hide_names(src: Path, tmp_path: Path) ->
 
 
 def test_hide_names_split_and_manifest(tmp_path: Path) -> None:
-    """All three together: generic outer names, inner bytes, one manifest."""
+    """All three together: generic outer names, matching inner bytes, one manifest."""
     src = tmp_path / "src"
+    expected: dict[str, bytes] = {}
     for i in range(6):
-        make_tree(src, {f"f{i}.bin": os.urandom(60_000)})
+        data = os.urandom(60_000)
+        make_tree(src, {f"f{i}.bin": data})
+        expected[f"src/f{i}.bin"] = data
     (tmp_path / "out").mkdir()
     results = archive(
         [src], tmp_path / "out/b.zip", "--hide-names", "--manifest", "--max-size", "200KB"
     )
     assert len(results) > 1
     manifest = None
+    merged: dict[str, bytes] = {}
     for n, r in enumerate(results, 1):
         files = inner_files(r.path)  # also asserts the outer name is payload.zip
         manifest_text = files.pop("MANIFEST.txt")
         manifest = manifest if manifest is not None else manifest_text
         assert manifest_text == manifest
         assert b"f0.bin" not in r.path.read_bytes()
-        for name in files:
+        for name, data in files.items():
+            assert name not in merged, f"{name} is in two parts"
+            merged[name] = data
             assert f"{n}\t{name}\n".encode() in manifest  # width follows entries
+    assert merged == expected
 
 
 @pytest.mark.parametrize("count", [9, 10, 99, 100])

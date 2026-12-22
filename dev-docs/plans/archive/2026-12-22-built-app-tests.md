@@ -1,7 +1,7 @@
 # Plan: functional tests for the built apps and the GUI
 
 Date: 2026-12-22
-Status: draft
+Status: complete
 Linked: `TODO.md` "CLI end-to-end tests"; the executables plan's acceptance
 items; Slice 5 of the Windows port
 

@@ -853,7 +853,7 @@ Runs on `windows-2025`, 2026-12-21 (green after the fixes below):
 - [ ] Unicode/long paths and output-inside-input.
 - [ ] Extracted frozen artifact creates and opens an archive (the shared
       `--self-test` flag from
-      [the built-app tests plan](2026-12-22-built-app-tests.md));
+      [the built-app tests plan](archive/2026-12-22-built-app-tests.md));
       launch-only does not pass.
 
 ## Estimate
