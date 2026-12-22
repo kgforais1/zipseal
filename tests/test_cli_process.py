@@ -1,8 +1,8 @@
 """The command line as a process: exit codes, streams and prompts.
 
 The other tests call `cli.main` in-process, which hides argv handling, the
-console script and stdin behaviour. These run `python -m zipseal` the way a
-user would.
+console script and stdin behaviour. These run the installed `zipseal` script
+(or `python -m zipseal`) the way a user would.
 """
 
 import re
