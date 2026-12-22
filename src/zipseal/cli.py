@@ -17,6 +17,7 @@ from zipseal.errors import (
     EXIT_INTERRUPT,
     EXIT_OK,
     EXIT_USAGE,
+    EXIT_WRITE,
     UsageError,
     ZipsealError,
 )
@@ -257,8 +258,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if len(args) != 1:
             print("zipseal: error: --self-test runs on its own", file=sys.stderr)
             return EXIT_USAGE
-        from zipseal.selftest import main as selftest_main
-
+        try:
+            from zipseal.selftest import main as selftest_main
+        except Exception as exc:  # a broken install must still print one line
+            print(f"zipseal: self-test failed: {exc}", file=sys.stderr)
+            return EXIT_WRITE
         return selftest_main(check_tk=False)
     try:
         return run(parse_args(argv)) or EXIT_OK

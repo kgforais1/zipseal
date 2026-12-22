@@ -192,6 +192,12 @@ jobs:
       - run: uv sync --locked --no-build --no-install-project --group ci
       - run: uv export --locked --no-dev --group build --no-group ci --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
       - run: uv run --locked --no-build --no-sync --group ci pip-audit -r "$RUNNER_TEMP/req.txt"
+      - name: Smoke the wheel
+        run: |
+          uv build
+          wheel=$(ls dist/zipseal-*-py3-none-any.whl)
+          uvx --from "$wheel" zipseal --version
+          uvx --from "$wheel" zipseal --self-test
 
   build-macos:
     name: Build macOS app
@@ -239,7 +245,7 @@ jobs:
           binary="$app/Contents/MacOS/zipseal-gui"
           "$binary" --self-test &
           pid=$!
-          ( sleep 120; kill -9 "$pid" 2>/dev/null ) &
+          ( sleep 120; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
           watchdog=$!
           wait "$pid" && code=0 || code=$?
           kill "$watchdog" 2>/dev/null || true
@@ -410,10 +416,10 @@ jobs:
           selftest() {
             label="$1"
             shift
-            LABEL="$label" bash -euc '
+            LABEL="$label" xvfb-run -a bash -euc '
               "$@" --self-test &
               pid=$!
-              ( sleep 120; kill -9 "$pid" 2>/dev/null ) &
+              ( sleep 120; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
               watchdog=$!
               wait "$pid" && code=0 || code=$?
               kill "$watchdog" 2>/dev/null || true

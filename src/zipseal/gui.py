@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import NamedTuple, TextIO
 
 from zipseal import passwords
-from zipseal.errors import EXIT_USAGE, Cancelled, UsageError, ZipsealError
+from zipseal.errors import EXIT_USAGE, EXIT_WRITE, Cancelled, UsageError, ZipsealError
 from zipseal.job import run_job
 from zipseal.options import Options
 from zipseal.output import Output
@@ -428,8 +428,11 @@ def main() -> int:
         if args != ["--self-test"]:
             print("zipseal: error: --self-test runs on its own", file=sys.stderr)
             return EXIT_USAGE
-        from zipseal.selftest import main as selftest_main
-
+        try:
+            from zipseal.selftest import main as selftest_main
+        except Exception as exc:  # a broken bundle must still print one line
+            print(f"zipseal: self-test failed: {exc}", file=sys.stderr)
+            return EXIT_WRITE
         return selftest_main(check_tk=True)
     from zipseal.gui_view import run  # Tk is imported there, not here (plan: threading)
 
