@@ -77,13 +77,56 @@ def test_cli_rejects_extra_arguments(capsys: pytest.CaptureFixture[str]) -> None
 def test_gui_handles_it_before_importing_the_view(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import zipseal.gui as gui
+    import importlib
 
-    monkeypatch.setattr(sys, "argv", ["zipseal-gui", "--self-test"])
+    # Drop the modules first, so an import at module load would show up too.
+    for name in ("zipseal.gui", "zipseal.gui_view", "tkinter"):
+        sys.modules.pop(name, None)
+    gui = importlib.import_module("zipseal.gui")
     sys.modules.pop("zipseal.gui_view", None)
+    sys.modules.pop("tkinter", None)
+    monkeypatch.setattr(sys, "argv", ["zipseal-gui", "--self-test"])
     assert gui.main() == 0
-    assert "zipseal.gui_view" not in sys.modules
+    assert "zipseal.gui_view" not in sys.modules  # the window was never imported
+    assert "tkinter" in sys.modules  # but the bundled-Tk check did run
     assert capsys.readouterr().out.strip() == selftest.OK_LINE
+
+
+def test_cli_never_imports_tk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sys.modules.pop("tkinter", None)
+    assert cli.main(["--self-test"]) == 0
+    assert "tkinter" not in sys.modules
+
+
+def test_a_too_old_tk_fails_the_gui_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tkinter
+
+    monkeypatch.setattr(tkinter, "TkVersion", 1.0)
+    assert selftest.main(check_tk=True) == EXIT_WRITE
+
+
+def test_a_split_that_does_not_split_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(selftest, "CAP", 10_000_000)
+    seen = _spy_on_temp(monkeypatch)
+    assert selftest.main(check_tk=False) == EXIT_WRITE
+    assert seen and not seen[0].exists()
+
+
+def test_a_manifest_that_misses_a_name_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = selftest._members
+
+    def wrong_manifest(parts, password, hide_names):  # type: ignore[no-untyped-def]
+        found = real(parts, password, hide_names)
+        if selftest.MANIFEST_NAME in found:
+            found[selftest.MANIFEST_NAME] = b"nothing here"
+        return found
+
+    monkeypatch.setattr(selftest, "_members", wrong_manifest)
+    seen = _spy_on_temp(monkeypatch)
+    assert selftest.main(check_tk=False) == EXIT_WRITE
+    assert seen and not seen[0].exists()
 
 
 def test_gui_rejects_extra_arguments(monkeypatch: pytest.MonkeyPatch) -> None:

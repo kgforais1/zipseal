@@ -146,7 +146,8 @@ def main(*, check_tk: bool = False) -> int:
     try:
         check(check_tk=check_tk)
     except Exception as exc:  # no traceback: one line and an exit code
-        print(FAIL_LINE.format(reason=exc), file=sys.stderr)
+        reason = " ".join(str(exc).split()) or type(exc).__name__
+        print(FAIL_LINE.format(reason=reason), file=sys.stderr)
         return EXIT_WRITE
     print(OK_LINE)
     return 0
