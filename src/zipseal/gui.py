@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import NamedTuple, TextIO
 
 from zipseal import passwords
-from zipseal.errors import Cancelled, UsageError, ZipsealError
+from zipseal.errors import EXIT_USAGE, Cancelled, UsageError, ZipsealError
 from zipseal.job import run_job
 from zipseal.options import Options
 from zipseal.output import Output
@@ -427,7 +427,7 @@ def main() -> int:
     if "--self-test" in args:
         if args != ["--self-test"]:
             print("zipseal: error: --self-test runs on its own", file=sys.stderr)
-            return 1
+            return EXIT_USAGE
         from zipseal.selftest import main as selftest_main
 
         return selftest_main(check_tk=True)
