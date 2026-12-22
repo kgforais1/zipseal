@@ -13,7 +13,13 @@ from pathlib import Path
 from typing import NoReturn, TextIO
 
 from zipseal import __version__, passwords
-from zipseal.errors import EXIT_INTERRUPT, EXIT_OK, UsageError, ZipsealError
+from zipseal.errors import (
+    EXIT_INTERRUPT,
+    EXIT_OK,
+    EXIT_USAGE,
+    UsageError,
+    ZipsealError,
+)
 from zipseal.job import run_job
 from zipseal.options import DEFAULT_EXCLUDES, Options
 from zipseal.passwords import Password
@@ -245,6 +251,14 @@ def run(command: Command) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if "--self-test" in args:
+        if args != ["--self-test"]:
+            print("zipseal: error: --self-test runs on its own", file=sys.stderr)
+            return EXIT_USAGE
+        from zipseal.selftest import main as selftest_main
+
+        return selftest_main(check_tk=False)
     try:
         return run(parse_args(argv)) or EXIT_OK
     except ZipsealError as exc:

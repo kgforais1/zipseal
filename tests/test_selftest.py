@@ -1,0 +1,93 @@
+"""`--self-test`: the headless end-to-end check and its two entry points."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+import zipseal.selftest as selftest
+from zipseal import cli
+from zipseal.errors import EXIT_WRITE, WriteError
+
+
+def test_self_test_passes_and_says_so(capsys: pytest.CaptureFixture[str]) -> None:
+    assert selftest.main(check_tk=False) == 0
+    assert capsys.readouterr().out.strip() == selftest.OK_LINE
+
+
+def test_self_test_failure_is_one_line_and_exit_3(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def boom(*_args: object, **_kwargs: object) -> int:
+        raise WriteError("simulated failure")
+
+    monkeypatch.setattr(selftest, "run_job", boom)
+    assert selftest.main(check_tk=False) == EXIT_WRITE
+    captured = capsys.readouterr()
+    assert "zipseal: self-test failed: simulated failure" in captured.err
+    assert captured.out == ""
+
+
+def _spy_on_temp(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    import tempfile
+
+    seen: list[Path] = []
+    real = tempfile.TemporaryDirectory
+
+    def spy(*args: str, **kwargs: object) -> tempfile.TemporaryDirectory[str]:
+        folder = real(*args, **kwargs)  # type: ignore[arg-type]
+        seen.append(Path(folder.name))
+        return folder
+
+    monkeypatch.setattr(selftest.tempfile, "TemporaryDirectory", spy)
+    return seen
+
+
+def test_the_temp_folder_is_removed_on_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _spy_on_temp(monkeypatch)
+    assert selftest.main(check_tk=False) == 0
+    assert seen and not seen[0].exists()
+
+
+def test_the_temp_folder_is_removed_on_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _spy_on_temp(monkeypatch)
+
+    def boom(*_args: object, **_kwargs: object) -> int:
+        raise WriteError("simulated failure")
+
+    monkeypatch.setattr(selftest, "run_job", boom)
+    assert selftest.main(check_tk=False) == EXIT_WRITE
+    assert seen and not seen[0].exists()
+
+
+def test_cli_runs_the_self_test_without_inputs(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # No paths and no -o: the parser would reject them, so this proves the
+    # flag is intercepted before parsing.
+    assert cli.main(["--self-test"]) == 0
+    assert capsys.readouterr().out.strip() == selftest.OK_LINE
+
+
+def test_cli_rejects_extra_arguments(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["--self-test", "extra"]) == 1
+    assert "--self-test runs on its own" in capsys.readouterr().err
+
+
+def test_gui_handles_it_before_importing_the_view(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import zipseal.gui as gui
+
+    monkeypatch.setattr(sys, "argv", ["zipseal-gui", "--self-test"])
+    sys.modules.pop("zipseal.gui_view", None)
+    assert gui.main() == 0
+    assert "zipseal.gui_view" not in sys.modules
+    assert capsys.readouterr().out.strip() == selftest.OK_LINE
+
+
+def test_gui_rejects_extra_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+    import zipseal.gui as gui
+
+    monkeypatch.setattr(sys, "argv", ["zipseal-gui", "--self-test", "extra"])
+    assert gui.main() == 1

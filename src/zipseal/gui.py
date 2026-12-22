@@ -416,7 +416,21 @@ class Controller:
 
 
 def main() -> int:
-    """Open the window: the `zipseal-gui` script entry point."""
+    """Open the window: the `zipseal-gui` script entry point.
+
+    `--self-test` runs the headless check and proves Tk is bundled, without
+    importing `gui_view`.
+    """
+    import sys
+
+    args = sys.argv[1:]
+    if "--self-test" in args:
+        if args != ["--self-test"]:
+            print("zipseal: error: --self-test runs on its own", file=sys.stderr)
+            return 1
+        from zipseal.selftest import main as selftest_main
+
+        return selftest_main(check_tk=True)
     from zipseal.gui_view import run  # Tk is imported there, not here (plan: threading)
 
     return run()
