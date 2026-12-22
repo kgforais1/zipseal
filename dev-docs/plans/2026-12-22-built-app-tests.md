@@ -106,38 +106,38 @@ Ranked by value; the first six join this branch, the last waits.
 
 ## Chunks (each a commit, each reviewed)
 
-- [ ] **1. This plan**, plus one line in the Windows port's Slice 5 saying the
+- [x] **1. This plan**, plus one line in the Windows port's Slice 5 saying the
       artifact smoke runs `--self-test` before launching. (done in 782d152)
-- [ ] **2. `src/zipseal/selftest.py` and `--self-test` in the CLI.** The
+- [x] **2. `src/zipseal/selftest.py` and `--self-test` in the CLI.** The
       grammar, output, variants and in-memory comparison above; `cli.py`
       intercepts it before parsing. Tests: the happy path, a forced failure
       (a monkeypatched verify), the temp folder removed after both, and the
       usage errors.
-- [ ] **3. `zipseal-gui --self-test`.** `gui.main` handles it before importing
+- [x] **3. `zipseal-gui --self-test`.** `gui.main` handles it before importing
       `gui_view`, runs the core check plus the Tk check. The packaging test
       asserts the import placement (`selftest` imported literally, not
       dynamically) and that Tk is not imported for the core path; only the
       release smoke can prove the bundle.
-- [ ] **4. `release.yml` smokes.** macOS: `timeout 120 "$binary" --self-test`
+- [x] **4. `release.yml` smokes.** macOS: `timeout 120 "$binary" --self-test`
       without `continue-on-error`, the launch check still advisory. Linux:
       `--self-test` for the AppImage (`--appimage-extract-and-run`) and the
       tarball inside the existing `xvfb-run`, with a timeout, before the
       window check.
-- [ ] **5. The `gui` marker under xvfb.** One Ubuntu 3.13 step: install
+- [x] **5. The `gui` marker under xvfb.** One Ubuntu 3.13 step: install
       `xvfb`, prove the display and Tk (`xvfb-run -a python -c "import
       tkinter; tkinter.Tk().destroy()"`), then `xvfb-run -a uv run pytest -m gui
       -q -rs` and fail unless the summary shows at least one passed test (the
       module's `importorskip` would otherwise turn a broken Tk into green
       skips).
-- [ ] **6. CLI subprocess tests.** `tests/test_cli_process.py`, running
+- [x] **6. CLI subprocess tests.** `tests/test_cli_process.py`, running
       `uv run zipseal ...` (the console script is installed in the test job):
       `--version`, `--self-test`, a usage error and a missing input, asserting
       exit codes and that no password material appears.
-- [ ] **7. Core matrix additions** (items 1, 2, 4, 5 above), each in its
+- [x] **7. Core matrix additions** (items 1, 2, 4, 5 above), each in its
       existing file.
-- [ ] **8. Wheel-install smoke** in `pypi.yml` and the `release.yml` package
+- [x] **8. Wheel-install smoke** in `pypi.yml` and the `release.yml` package
       job: a clean venv, the built wheel, the console script and `--self-test`.
-- [ ] **9. Docs and ticks.** `SPEC.md` §4 gains `--self-test` (and the exit
+- [x] **9. Docs and ticks.** `SPEC.md` §4 gains `--self-test` (and the exit
       code note), `user-docs` mentions it as an install check, `AGENTS.md`,
       `CHANGELOG.dev.md`, and these boxes.
 

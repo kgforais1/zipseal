@@ -21,6 +21,7 @@ A folder is stored under its own name, so `~/data/reports` becomes
 | `--manifest` | Add `MANIFEST.txt` to every part, listing which part holds each file. |
 | `--force` | Replace existing outputs. Old outputs are restored if the run fails. |
 | `--dry-run` | Show what would be written. Write nothing. |
+| `--self-test` | Run alone. Checks this installation end to end (creates, verifies and reopens a few archives in a temporary folder, then deletes them) and prints one line. |
 
 Sizes accept plain bytes, decimal units (`KB`, `MB`, `GB`, `TB`, or `K`, `M`,
 `G`, `T`) and binary units (`KiB`, `MiB`, `GiB`, `TiB`). Units are not case
