@@ -102,7 +102,7 @@ def _check_variant(label: str, options: Options, password: str, expected: dict) 
     if code != 0:
         raise RuntimeError(f"{label}: exit {code}")
     parts = _parts(options.output)
-    if not parts and not options.output.exists():
+    if not parts:  # every shape ends in .zip, single part included
         raise RuntimeError(f"{label}: no output")
     if label == "split":
         if len(parts) <= 1:
