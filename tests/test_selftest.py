@@ -82,13 +82,13 @@ def test_cli_rejects_extra_arguments_before_the_flag(
 
 
 @pytest.mark.parametrize("flag", ["-h", "--help", "--version"])
-def test_cli_lets_help_and_version_win_over_self_test(
-    flag: str, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("self_test_first", [False, True], ids=["flag-first", "self-test-first"])
+def test_cli_rejects_help_and_version_with_self_test(
+    flag: str, self_test_first: bool, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with pytest.raises(SystemExit) as exit_info:
-        cli.main([flag, "--self-test"])
-    assert exit_info.value.code == 0
-    assert "--self-test runs on its own" not in capsys.readouterr().err
+    argv = ["--self-test", flag] if self_test_first else [flag, "--self-test"]
+    assert cli.main(argv) == 1
+    assert "--self-test runs on its own" in capsys.readouterr().err
 
 
 def test_double_dash_makes_self_test_a_path(capsys: pytest.CaptureFixture[str]) -> None:

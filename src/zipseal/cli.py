@@ -257,11 +257,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if "--self-test" in args:
         self_test_at = args.index("--self-test")
         dashdash_at = args.index("--") if "--" in args else len(args)
-        # Help and version before `--` belong to argparse.
-        before_dashdash = args[:dashdash_at]
-        help_or_version = any(arg in ("-h", "--help", "--version") for arg in before_dashdash)
         # `--` before `--self-test` makes it a path, so let the parser see it.
-        if not help_or_version and dashdash_at > self_test_at:
+        # Help and version are terminal actions only when `--self-test` is
+        # absent, matching the window's usage-error rule.
+        if dashdash_at > self_test_at:
             if len(args) != 1:
                 print("zipseal: error: --self-test runs on its own", file=sys.stderr)
                 return EXIT_USAGE
