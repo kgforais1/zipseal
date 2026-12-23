@@ -35,7 +35,7 @@ get and what the unsigned download means.
       it to `xfail`); a test failing for any other reason is a bug to fix. The
       known categories besides the named ones: `test_fs.py` (constructs
       `PosixBackend`), `test_safe_writes.py` (monkeypatches `PosixBackend`),
-      `test_single_archive.py` (symlink, FIFO, follow), `test_passwords.py`
+      `test_single_archive.py` (symlink, FIFO, follow, mode), `test_passwords.py`
       (`0o600` assertions), `test_launcher.py` (POSIX launcher), and the
       7-Zip/`bsdtar`/GUI skips that stay macOS/Linux-only. Drop the separate
       `check-windows` job only once the matrix is green (the marked tests run
@@ -88,7 +88,8 @@ get and what the unsigned download means.
    full suite on Windows runs the marked tests, so the separate job is
    redundant.
 2. **How much triage is acceptable?** Proposal: only tests whose cause is
-   genuinely POSIX-only, each with a reason. The known categories are chmod,
+   genuinely POSIX-only, each with a reason. The known categories are chmod
+   and other mode assertions (`test_passwords.py`, `test_single_archive.py`),
    FIFO, symlink privilege, undecodable names, `st_dev`, a module that builds
    `PosixBackend` (test_fs.py, test_safe_writes.py), the POSIX launcher, and
    the 7-Zip/`bsdtar`/GUI tests that stay macOS/Linux-only. A test that fails

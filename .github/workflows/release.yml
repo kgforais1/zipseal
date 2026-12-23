@@ -126,7 +126,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-2025]
         python: ["3.11", "3.13"]
         exclude:
           # Same as ci.yml: one macOS job covers the OS, and a capacity
