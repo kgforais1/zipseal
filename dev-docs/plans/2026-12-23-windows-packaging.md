@@ -40,7 +40,7 @@ get and what the unsigned download means.
       7-Zip/`bsdtar`/GUI skips that stay macOS/Linux-only. Drop the separate
       `check-windows` job only once the matrix is green (the marked tests run
       there in the full suite).
-- [ ] **3. The Windows release build.** Redo #26's `build-windows` job on the
+- [x] **3. The Windows release build.** Redo #26's `build-windows` job on the
       current `release.yml`: `windows-2025`, the uv-managed Python, the onedir
       freeze, **pack the zip**, and upload it. The icon and version resource
       must actually be wired: `packaging/zipseal-gui.spec`'s `EXE()` passes
@@ -58,7 +58,7 @@ get and what the unsigned download means.
       then launches the exe, confirms the process is alive, and closes it (a
       launch-only smoke never passes, and there is no desktop to check a
       window on). Only a tag proves the publish path.
-- [ ] **4. Docs.** `README.md` and `user-docs/gui.md` offer the Windows zip in
+- [x] **4. Docs.** `README.md` and `user-docs/gui.md` offer the Windows zip in
       the downloads table (unsigned, SmartScreen guidance), and
       `user-docs/troubleshooting-app.md` no longer says there is no Windows
       build; `SPEC.md`'s status and §6.5 no longer say the Windows app is
@@ -66,7 +66,7 @@ get and what the unsigned download means.
       artifact, the runner image and the **pending acceptance** (durable: the
       plan will be archived); `CHANGELOG.md` (user-visible) and
       `CHANGELOG.dev.md`.
-- [ ] **5. Acceptance.** The manual Windows 11 VM acceptance (download,
+- [x] **5. Acceptance.** The manual Windows 11 VM acceptance (download,
       unzip, run, create with a generated password, open in 7-Zip) needs a
       Windows machine. It is recorded as pending in `releasing.md` and
       `TODO.md` for the maintainer, not only here, since this plan will be

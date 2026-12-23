@@ -8,6 +8,10 @@ All notable user-facing changes are documented here. The format follows
 
 ### Added
 
+- The Windows app ships as an unsigned x64 zip (`zipseal-gui-<version>-windows-x64.zip`):
+  unzip it and run `zipseal-gui.exe`. The CLI also works on Windows. SmartScreen
+  warns about the unsigned build; the release includes `SHA256SUMS` and the
+  build-provenance attestations for every artifact.
 - `zipseal --self-test` checks an installation end to end (and
   `zipseal-gui --self-test` also checks that Tk is bundled), printing one
   line and exiting 0 or 3. The frozen-app release smokes run it.

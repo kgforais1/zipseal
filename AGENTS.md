@@ -13,10 +13,11 @@ cap. `zipseal-gui` is a Tkinter window over the same core. The design lives in
 ## Status
 
 v0.3.1 is the latest published release (macOS and Linux); the CLI is
-published on PyPI and remains source-installable. The Windows app is deferred.
+published on PyPI and remains source-installable. The Windows app ships as an
+unsigned x64 zip.
 The v1 plan is complete and archived in
 [`dev-docs/plans/archive/`](dev-docs/plans/archive/). The frozen GUI
-executables plan covers macOS and Linux; Windows is deferred. Future work is
+executables plan covers macOS, Linux and Windows. Future work is
 in [`TODO.md`](TODO.md).
 
 ## Read this first

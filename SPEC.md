@@ -1,7 +1,7 @@
 # zipseal — plan and design specification
 
 Status: implemented; v0.3.1 released 2026-12-10 (macOS and Linux); the CLI
-is published on PyPI. The Windows app remains deferred. Drafted 2026-10-07.
+is published on PyPI. The Windows app ships as an unsigned zip. Drafted 2026-10-07.
 Last reviewed: 2026-11-28
 
 `zipseal` is a CLI that takes files and folders and writes them into one
@@ -117,16 +117,15 @@ runs `uv run --managed-python zipseal-gui` from the clone when double-clicked in
 `scripts/set-icon.sh` gives it the `src/zipseal/icon.svg` icon.
 
 Frozen downloads need neither Python nor `uv`. A `v*` tag builds the macOS
-DMG and the Linux AppImage and tarball, smoke-tests them, and creates a draft
-release; the maintainer accepts the draft and publishes it. The CLI is
-published on PyPI and remains source-installable. The Windows zip is deferred
-until the core filesystem port lands (see `TODO.md`).
+DMG, the Linux AppImage and tarball, and the Windows zip, smoke-tests them,
+and creates a draft release; the maintainer accepts the draft and publishes
+it. The CLI is published on PyPI and remains source-installable.
 
 | Platform | Artifact | Install |
 |---|---|---|
 | macOS (Apple silicon) | `zipseal-gui-<version>-macos-arm64.dmg` | Open the DMG and drag `zipseal-gui.app` to Applications. Signed and notarized; macOS 11 or later. |
 | Linux (x86_64, v0.3.0+) | `zipseal-gui-<version>-linux-x86_64.AppImage` and `.tar.gz` | `chmod +x` the AppImage; without FUSE use `--appimage-extract-and-run`. The tarball runs from any folder. glibc 2.35 or later. |
-| Windows (x64) | Deferred | No artifact until the core filesystem port lands. |
+| Windows (x64) | `zipseal-gui-<version>-windows-x64.zip` | Unzip and run `zipseal-gui.exe`. Unsigned: SmartScreen warns. |
 
 Linux artifacts are published starting with v0.3.0. The CLI is published on
 PyPI and remains source-installable.

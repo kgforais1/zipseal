@@ -329,7 +329,8 @@ contains is accepted on a machine with no **user-installed** Python on `PATH`
 (no uv-managed, pyenv or Homebrew interpreter) — launch it, create an archive
 with a generated password, open it. The Apple-provided `/usr/bin/python3` may
 be present on macOS; it ships with the OS and is not a user install. Linux
-uses the M3 environment below; Windows is deferred.
+uses the M3 environment below; the Windows zip is accepted on a Windows 11
+VM, and that acceptance is **pending** (recorded in `TODO.md`).
 
 - **M1 (local macOS, done 2026-11-15, macOS 26 / darwin 25.6.0):** the unsigned
   app and DMG from `dist/0.1.0/` were opened; a synthetic quarantine xattr
@@ -396,6 +397,7 @@ uses the M3 environment below; Windows is deferred.
 |---|---|---|
 | `build-macos`, `sign-macos` | `macos-15` | 2026-11-15 |
 | `build-linux` | `ubuntu-24.04`; container `ubuntu@sha256:f64b2ffc2f10ab8f8505aa56b2664bd846cbb9df87c7e2532e30f7667021c0e6` (22.04) | 2026-11-21 |
+| `build-windows` | `windows-2025` | 2026-12-23 |
 | `publish` | `ubuntu-24.04` (pinned; not `-latest`) | 2026-11-16 |
 | `check-hooks` | `ubuntu-latest` (same as `ci.yml`; the `uv sync` step is hardened, see below) | 2026-11-16 |
 | `check-audit` | `ubuntu-latest` (identical to `ci.yml`; nothing hardened) | 2026-11-16 |
