@@ -254,17 +254,24 @@ def run(command: Command) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    if args[:1] == ["--self-test"]:
-        if len(args) != 1:
-            print("zipseal: error: --self-test runs on its own", file=sys.stderr)
-            return EXIT_USAGE
-        try:
-            from zipseal.selftest import main as selftest_main
-        except Exception as exc:  # a broken install must still print one line
-            reason = " ".join(str(exc).split()) or type(exc).__name__
-            print(f"zipseal: self-test failed: {reason}", file=sys.stderr)
-            return EXIT_WRITE
-        return selftest_main(check_tk=False)
+    if "--self-test" in args:
+        self_test_at = args.index("--self-test")
+        dashdash_at = args.index("--") if "--" in args else len(args)
+        # Help and version before `--` belong to argparse.
+        before_dashdash = args[:dashdash_at]
+        help_or_version = any(arg in ("-h", "--help", "--version") for arg in before_dashdash)
+        # `--` before `--self-test` makes it a path, so let the parser see it.
+        if not help_or_version and dashdash_at > self_test_at:
+            if len(args) != 1:
+                print("zipseal: error: --self-test runs on its own", file=sys.stderr)
+                return EXIT_USAGE
+            try:
+                from zipseal.selftest import main as selftest_main
+            except Exception as exc:  # a broken install must still print one line
+                reason = " ".join(str(exc).split()) or type(exc).__name__
+                print(f"zipseal: self-test failed: {reason}", file=sys.stderr)
+                return EXIT_WRITE
+            return selftest_main(check_tk=False)
     try:
         return run(parse_args(argv)) or EXIT_OK
     except ZipsealError as exc:

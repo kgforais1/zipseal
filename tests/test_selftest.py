@@ -74,10 +74,34 @@ def test_cli_rejects_extra_arguments(capsys: pytest.CaptureFixture[str]) -> None
     assert "--self-test runs on its own" in capsys.readouterr().err
 
 
+def test_cli_rejects_extra_arguments_before_the_flag(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["extra", "--self-test"]) == 1
+    assert "--self-test runs on its own" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help", "--version"])
+def test_cli_lets_help_and_version_win_over_self_test(
+    flag: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main([flag, "--self-test"])
+    assert exit_info.value.code == 0
+    assert "--self-test runs on its own" not in capsys.readouterr().err
+
+
+def test_double_dash_makes_self_test_a_path(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["--", "--self-test"]) == 1
+    assert "required: -o/--output" in capsys.readouterr().err
+
+
 def test_gui_handles_it_before_importing_the_view(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     import importlib
+
+    pytest.importorskip("tkinter")
 
     # Drop the modules first, so an import at module load would show up too.
     for name in ("zipseal.gui", "zipseal.gui_view", "tkinter"):
@@ -101,7 +125,7 @@ def test_cli_never_imports_tk(
 
 
 def test_a_too_old_tk_fails_the_gui_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    import tkinter
+    tkinter = pytest.importorskip("tkinter")
 
     monkeypatch.setattr(tkinter, "TkVersion", 1.0)
     assert selftest.main(check_tk=True) == EXIT_WRITE
@@ -132,5 +156,6 @@ def test_a_manifest_that_misses_a_name_fails(monkeypatch: pytest.MonkeyPatch) ->
 def test_gui_rejects_extra_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
     import zipseal.gui as gui
 
+    # No Tk here: the usage error comes back before selftest is imported.
     monkeypatch.setattr(sys, "argv", ["zipseal-gui", "--self-test", "extra"])
     assert gui.main() == 1
