@@ -93,7 +93,8 @@ def from_file(path: Path, warn: TextIO | None = None) -> Password:
     except (OSError, UnicodeDecodeError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) else "not valid UTF-8"
         raise UsageError(f"cannot read password file {path}: {reason}") from None
-    if mode & (stat.S_IRWXG | stat.S_IRWXO):
+    # Windows has no POSIX mode bits; its DACL governs access instead.
+    if os.name != "nt" and mode & (stat.S_IRWXG | stat.S_IRWXO):
         print(
             f"zipseal: warning: password file {path} is readable by other users; "
             "consider chmod 600",

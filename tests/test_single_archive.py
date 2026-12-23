@@ -219,6 +219,7 @@ def test_parent_folder_swapped_fails(tree: Path, tmp_path: Path) -> None:
             write_archive(options, c, lambda _: Password(PASSWORD), err=io.StringIO())
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no mkfifo")
 def test_file_swapped_for_fifo_fails_fast(tree: Path, tmp_path: Path) -> None:
     out = tmp_path / "out/bundle.zip"
     options = args_for([tree], out)
@@ -363,6 +364,7 @@ def test_symlinked_ancestor_is_followed_by_default(tmp_path: Path) -> None:
     assert extract(out) == {"data/a.txt": b"a"}
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the name holds characters Windows filenames cannot")
 def test_name_that_looks_like_a_zip64_locator(tmp_path: Path) -> None:
     """A file name ending in a fake Zip64 locator must not break verification."""
     name = "x" * 3 + "PK\x06\x07" + "y" * 5  # lands exactly 20 bytes before the EOCD

@@ -10,6 +10,8 @@ import pytest
 
 from zipseal.fs import POSIX, PosixBackend, Stat, get_backend
 
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="tests the POSIX backend directly")
+
 
 def fd_count() -> int:
     for directory in ("/dev/fd", "/proc/self/fd"):
