@@ -92,7 +92,7 @@ def from_file(path: Path, warn: TextIO | None = None) -> Password:
     try:
         with path.open(encoding="utf-8", newline="") as fh:
             mode = os.fstat(fh.fileno()).st_mode  # the file actually read, not a re-lookup
-            if os.name == "nt":
+            if os.name == "nt":  # pragma: no cover - Windows tests cover it
                 import msvcrt
 
                 from zipseal._winapi_security import readable_by_others

@@ -201,11 +201,15 @@ def readable_by_others(handle: int) -> bool:
     )
     if result != ERROR_SUCCESS:
         return False
-    known = [owner] + [sid for text in TRUSTED_SIDS if (sid := _known_sid(text))]
+    allocated = [sid for text in TRUSTED_SIDS if (sid := _known_sid(text))]
+    known = [owner] + allocated
     try:
+        if not dacl:
+            # A NULL DACL grants everyone full control.
+            return True
         info = ACL_SIZE_INFORMATION()
         if not advapi32.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info), 2):
-            return False
+            return True
         for index in range(info.AceCount):
             ace = wintypes.LPVOID()
             if not advapi32.GetAce(dacl, index, ctypes.byref(ace)):
@@ -222,3 +226,5 @@ def readable_by_others(handle: int) -> bool:
         return False
     finally:
         kernel32.LocalFree(sd)
+        for sid in allocated:
+            kernel32.LocalFree(sid)

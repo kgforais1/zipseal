@@ -8,6 +8,9 @@ All notable user-facing changes are documented here. The format follows
 
 ### Added
 
+- On Windows, `--password-file` now warns when the file's permissions let other
+  users read it, as the mode-bit warning already did on macOS and Linux.
+
 - The Windows app ships as an unsigned x64 zip (`zipseal-gui-<version>-windows-x64.zip`):
   unzip it and run `zipseal-gui.exe`. The CLI also works on Windows. SmartScreen
   warns about the unsigned build; the release includes `SHA256SUMS` and the

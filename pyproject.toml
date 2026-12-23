@@ -70,6 +70,7 @@ omit = [
     "*/gui_view.py",
     "*/fs_windows.py",
     "*/_winapi.py",
+    "*/_winapi_security.py",
 ]
 
 [tool.coverage.report]
