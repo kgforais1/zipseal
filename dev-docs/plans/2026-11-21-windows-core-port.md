@@ -54,7 +54,8 @@ the roadmap; the checklist for the current slice is below it.
 - Slice 3: Windows source opening and race tests.
 - Slice 4: Windows output create/verify/reopen, ACL and publication.
 - Slice 5: `windows-2025` matrix, Windows test triage, artifact smoke,
-  packaging, acceptance, docs.
+  packaging, acceptance, docs. Planned in
+  [the packaging plan](2026-12-23-windows-packaging.md).
 
 ## Slice 1 — spike, interface, POSIX backend
 
