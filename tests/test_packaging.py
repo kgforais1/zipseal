@@ -103,6 +103,15 @@ def test_artifact_globs_match_release_names(glob: str, name: str) -> None:
     assert matcher.match(f"dist/0.1.0/{name}")
 
 
+def test_gui_handles_self_test_before_tk() -> None:
+    """The frozen window's --self-test must not depend on importing Tk."""
+    source = (REPO_ROOT / "src/zipseal/gui.py").read_text(encoding="utf-8")
+    selftest = source.index("from zipseal.selftest import")
+    view = source.index("from zipseal.gui_view import")
+    assert selftest < view
+    assert "importlib" not in source.split("--self-test")[0]
+
+
 def test_tracked_artifact_under_dist_is_rejected(tmp_path: Path, capsys) -> None:
     root = tmp_path / "repo"
     artifact = root / ARTIFACT

@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import NamedTuple, TextIO
 
 from zipseal import passwords
-from zipseal.errors import Cancelled, UsageError, ZipsealError
+from zipseal.errors import EXIT_USAGE, EXIT_WRITE, Cancelled, UsageError, ZipsealError
 from zipseal.job import run_job
 from zipseal.options import Options
 from zipseal.output import Output
@@ -416,7 +416,25 @@ class Controller:
 
 
 def main() -> int:
-    """Open the window: the `zipseal-gui` script entry point."""
+    """Open the window: the `zipseal-gui` script entry point.
+
+    `--self-test` runs the headless check and proves Tk is bundled, without
+    importing `gui_view`.
+    """
+    import sys
+
+    args = sys.argv[1:]
+    if "--self-test" in args:
+        if args != ["--self-test"]:
+            print("zipseal: error: --self-test runs on its own", file=sys.stderr)
+            return EXIT_USAGE
+        try:
+            from zipseal.selftest import main as selftest_main
+        except Exception as exc:  # a broken bundle must still print one line
+            reason = " ".join(str(exc).split()) or type(exc).__name__
+            print(f"zipseal: self-test failed: {reason}", file=sys.stderr)
+            return EXIT_WRITE
+        return selftest_main(check_tk=True)
     from zipseal.gui_view import run  # Tk is imported there, not here (plan: threading)
 
     return run()

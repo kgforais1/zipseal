@@ -64,9 +64,15 @@ An item that needs more than a few lines of thought gets a plan in
   collection and compare it (plus size) when opening, or hash the source once
   during collection. `SPEC.md` §6.5's "A source that changes between
   collection and reading stops the run" is broader than what is enforced.
-- Add CLI end-to-end tests for the process contract (exit codes, `--force`,
-  `--no-verify`, partial failures): most tests call `cli.main` in-process, so
-  few assert the actual command-line behaviour.
+- Add an output-parent swap test and Unicode names to the round-trip strategy:
+  both were left open in
+  [the built-app tests plan](dev-docs/plans/archive/2026-12-22-built-app-tests.md).
+  macOS normalises names on disk, so the Unicode case needs care.
+- Finish the CLI end-to-end tests for the process contract (`--force`,
+  `--no-verify`, partial failures): `tests/test_cli_process.py` now covers
+  `--version`, `--self-test`, a usage error, a missing input, no-TTY stdin
+  and the generated-password streams
+  ([plan](dev-docs/plans/archive/2026-12-22-built-app-tests.md)).
 - Add a kill-mid-write test (SIGKILL, not `KeyboardInterrupt`) proving that,
   during the write phase, no part of this run is published under its final
   name and the next run stops on the leftover `.temp` file, as SPEC §6.8

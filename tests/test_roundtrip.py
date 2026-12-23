@@ -112,8 +112,8 @@ def _members(path: Path) -> tuple[dict[str, bytes], set[str]]:
     deadline=None,
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
-@given(tree=TREE)
-def test_roundtrip(tree: dict[str, bytes | None], tmp_path: Path) -> None:
+@given(tree=TREE, level=st.sampled_from([0, 1, 6, 9]))
+def test_roundtrip(tree: dict[str, bytes | None], level: int, tmp_path: Path) -> None:
     # Hypothesis reuses tmp_path across examples, so each gets its own tree.
     work = Path(tempfile.mkdtemp(dir=tmp_path))
     src = work / "src"
@@ -121,7 +121,7 @@ def test_roundtrip(tree: dict[str, bytes | None], tmp_path: Path) -> None:
     expected = _materialise(tree, src)
     (work / "out").mkdir()
     out = work / "out/b.zip"
-    archive([src], out)
+    archive([src], out, "--level", str(level))
     files, dirs = _members(out)
     assert files == expected
     assert dirs == _dir_entries(src)

@@ -81,6 +81,28 @@ jobs:
         run: brew install sevenzip
       - run: uv sync --locked
       - run: uv run pytest -q
+      - name: Install xvfb (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update -o Acquire::Retries=3 &&
+               sudo apt-get install -y -o Acquire::Retries=3 xvfb; then
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep "$((attempt * 5))"
+            fi
+          done
+          command -v xvfb-run >/dev/null || { echo "::error::xvfb is missing"; exit 1; }
+      - name: GUI tests under xvfb (Linux, 3.13)
+        if: runner.os == 'Linux' && matrix.python == '3.13'
+        run: |
+          # Prove the display and Tk first: test_gui_view skips when Tk is
+          # missing, which would turn a broken setup into green skips.
+          xvfb-run -a uv run python -c "import tkinter; tkinter.Tk().destroy()"
+          set -o pipefail
+          xvfb-run -a uv run pytest -m gui -q -rs | tee gui.log
+          grep -qE '[0-9]+ passed' gui.log || { echo "::error::no GUI test ran"; exit 1; }
 
   coverage:
     name: Test coverage
@@ -163,3 +185,5 @@ jobs:
         run: |
           wheel=$(ls dist/zipseal-*-py3-none-any.whl)
           uvx --from "$wheel" zipseal --version
+          # An isolated env built from the wheel, then the full headless check.
+          uvx --from "$wheel" zipseal --self-test

@@ -130,6 +130,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- `zipseal --self-test` (and `zipseal-gui --self-test`) checks an
+  installation end to end: four archive shapes created, verified and
+  reopened in memory in a temporary folder, with a random unprinted
+  password. The frozen-app release smokes and the wheel smoke run it, the
+  GUI tests run under xvfb in CI, and the CLI gained subprocess tests.
+  See [the plan](dev-docs/plans/archive/2026-12-22-built-app-tests.md).
 - The Windows backend now covers the output path too: `create_exclusive`
   creates with a protected owner-only DACL (read back and checked, deleted
   through the handle on failure), `open_for_verify` reopens without following

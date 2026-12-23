@@ -13,7 +13,14 @@ from pathlib import Path
 from typing import NoReturn, TextIO
 
 from zipseal import __version__, passwords
-from zipseal.errors import EXIT_INTERRUPT, EXIT_OK, UsageError, ZipsealError
+from zipseal.errors import (
+    EXIT_INTERRUPT,
+    EXIT_OK,
+    EXIT_USAGE,
+    EXIT_WRITE,
+    UsageError,
+    ZipsealError,
+)
 from zipseal.job import run_job
 from zipseal.options import DEFAULT_EXCLUDES, Options
 from zipseal.passwords import Password
@@ -21,6 +28,7 @@ from zipseal.sizes import parse_size
 
 EPILOG = """\
 examples:
+  zipseal --self-test                                     # check this install
   zipseal reports/ notes.txt -o bundle.zip --generate-password
   zipseal reports/ -o bundle.zip --max-size 20MB          # parts for email
   zipseal reports/ -o bundle.zip --max-size 20MB --hide-names
@@ -245,6 +253,24 @@ def run(command: Command) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if "--self-test" in args:
+        self_test_at = args.index("--self-test")
+        dashdash_at = args.index("--") if "--" in args else len(args)
+        # `--` before `--self-test` makes it a path, so let the parser see it.
+        # Help and version are terminal actions only when `--self-test` is
+        # absent, matching the window's usage-error rule.
+        if dashdash_at > self_test_at:
+            if len(args) != 1:
+                print("zipseal: error: --self-test runs on its own", file=sys.stderr)
+                return EXIT_USAGE
+            try:
+                from zipseal.selftest import main as selftest_main
+            except Exception as exc:  # a broken install must still print one line
+                reason = " ".join(str(exc).split()) or type(exc).__name__
+                print(f"zipseal: self-test failed: {reason}", file=sys.stderr)
+                return EXIT_WRITE
+            return selftest_main(check_tk=False)
     try:
         return run(parse_args(argv)) or EXIT_OK
     except ZipsealError as exc:

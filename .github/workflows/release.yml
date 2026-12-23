@@ -192,6 +192,12 @@ jobs:
       - run: uv sync --locked --no-build --no-install-project --group ci
       - run: uv export --locked --no-dev --group build --no-group ci --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
       - run: uv run --locked --no-build --no-sync --group ci pip-audit -r "$RUNNER_TEMP/req.txt"
+      - name: Smoke the wheel
+        run: |
+          uv build
+          wheel=$(ls dist/zipseal-*-py3-none-any.whl)
+          uvx --from "$wheel" zipseal --version
+          uvx --from "$wheel" zipseal --self-test
 
   build-macos:
     name: Build macOS app
@@ -230,6 +236,20 @@ jobs:
             "tk": "$tk"
           }
           JSON
+      # A real gate: --self-test creates, verifies and reopens an archive in
+      # memory without a window, so it works on a runner with no window
+      # server. The watchdog bounds a hung binary (macOS has no `timeout`).
+      - name: Self-test the built app
+        run: |
+          app="dist/${{ steps.version.outputs.version }}/zipseal-gui.app"
+          binary="$app/Contents/MacOS/zipseal-gui"
+          "$binary" --self-test &
+          pid=$!
+          ( sleep 120; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+          watchdog=$!
+          wait "$pid" && code=0 || code=$?
+          kill "$watchdog" 2>/dev/null || true
+          test "$code" -eq 0
       # Advisory: the runner has no interactive window server, and the plan's
       # contract lets this check be advisory because the job still gates on
       # codesign/spctl/stapler and the manual acceptance. The smoke test runs
@@ -391,6 +411,23 @@ jobs:
               wait "$pid" 2>/dev/null || true
             ' _ "$@"
           }
+          # The functional gate first: no display is needed for it, but it
+          # runs the same artifact the window check runs.
+          selftest() {
+            label="$1"
+            shift
+            LABEL="$label" xvfb-run -a bash -euc '
+              "$@" --self-test &
+              pid=$!
+              ( sleep 120; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+              watchdog=$!
+              wait "$pid" && code=0 || code=$?
+              kill "$watchdog" 2>/dev/null || true
+              test "$code" -eq 0
+            ' _ "$@"
+          }
+          selftest "AppImage" "$appimage" --appimage-extract-and-run
+          selftest "tarball" "$fresh/tar/zipseal-gui/zipseal-gui"
           smoke "AppImage" "$appimage" --appimage-extract-and-run
           smoke "tarball" "$fresh/tar/zipseal-gui/zipseal-gui"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
