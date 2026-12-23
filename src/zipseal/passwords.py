@@ -86,21 +86,28 @@ def from_env(name: str, environ: Mapping[str, str] | None = None) -> Password:
 def from_file(path: Path, warn: TextIO | None = None) -> Password:
     """Read the first line, without its line ending.
 
-    Warn if others can read the file (POSIX mode bits only).
+    Warn if others can read the file: POSIX mode bits, or the DACL on Windows.
     """
     warn = warn or sys.stderr
     try:
         with path.open(encoding="utf-8", newline="") as fh:
             mode = os.fstat(fh.fileno()).st_mode  # the file actually read, not a re-lookup
+            if os.name == "nt":
+                import msvcrt
+
+                from zipseal._winapi_security import readable_by_others
+
+                exposed = readable_by_others(msvcrt.get_osfhandle(fh.fileno()))
+            else:
+                exposed = bool(mode & (stat.S_IRWXG | stat.S_IRWXO))
             line = fh.readline()
     except (OSError, UnicodeDecodeError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) else "not valid UTF-8"
         raise UsageError(f"cannot read password file {path}: {reason}") from None
-    # Windows has no POSIX mode bits; its DACL governs access instead.
-    if os.name != "nt" and mode & (stat.S_IRWXG | stat.S_IRWXO):
+    if exposed:
+        hint = "move it to a private folder" if os.name == "nt" else "consider chmod 600"
         print(
-            f"zipseal: warning: password file {path} is readable by other users; "
-            "consider chmod 600",
+            f"zipseal: warning: password file {path} is readable by other users; {hint}",
             file=warn,
         )
     value = line.removesuffix("\n").removesuffix("\r")

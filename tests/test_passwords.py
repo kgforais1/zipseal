@@ -94,6 +94,42 @@ def test_file_readable_by_others_warns(tmp_path: Path) -> None:
     assert SECRET not in warn.getvalue()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows ACLs")
+def test_windows_acl_warns_when_others_can_read(tmp_path: Path) -> None:
+    import subprocess
+
+    f = tmp_path / "pw"
+    f.write_text(SECRET)
+    # Everyone may read; the SID form is locale-independent.
+    subprocess.run(
+        ["icacls", str(f), "/inheritance:r", "/grant", "*S-1-1-0:(R)"],
+        check=True,
+        capture_output=True,
+    )
+    warn = io.StringIO()
+    passwords.from_file(f, warn)
+    assert "readable by other users" in warn.getvalue()
+    assert "private folder" in warn.getvalue()
+    assert SECRET not in warn.getvalue()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows ACLs")
+def test_windows_acl_is_quiet_for_the_owner(tmp_path: Path) -> None:
+    import subprocess
+
+    f = tmp_path / "pw"
+    f.write_text(SECRET)
+    user = os.environ["USERNAME"]
+    subprocess.run(
+        ["icacls", str(f), "/inheritance:r", "/grant:r", f"{user}:F"],
+        check=True,
+        capture_output=True,
+    )
+    warn = io.StringIO()
+    passwords.from_file(f, warn)
+    assert "readable by other users" not in warn.getvalue()
+
+
 def test_file_empty_first_line(tmp_path: Path) -> None:
     f = tmp_path / "pw"
     f.write_text("\n" + SECRET)
