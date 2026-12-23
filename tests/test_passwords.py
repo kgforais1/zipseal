@@ -83,6 +83,7 @@ def test_file_keeps_trailing_spaces(tmp_path: Path) -> None:
     assert passwords.from_file(f).value == SECRET + "  "
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no POSIX mode bits")
 def test_file_readable_by_others_warns(tmp_path: Path) -> None:
     f = tmp_path / "pw"
     f.write_text(SECRET)

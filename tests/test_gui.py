@@ -122,13 +122,14 @@ def force_failure(monkeypatch: pytest.MonkeyPatch, message: str = "forced failur
 
 
 def test_build_options_maps_every_field(tmp_path: Path) -> None:
+    follow = os.name != "nt"  # --follow-symlinks is rejected on Windows
     options = build_options(
         spec(
             tmp_path,
             max_size=25_000_000,
             level=0,
             excludes="*.tmp\n\n  *.log  \n",
-            follow_symlinks=True,
+            follow_symlinks=follow,
             hide_names=True,
             force=True,
             dry_run=True,
@@ -139,7 +140,7 @@ def test_build_options_maps_every_field(tmp_path: Path) -> None:
     assert options.max_size == 25_000_000
     assert options.level == 0
     assert options.excludes == ["*.tmp", "*.log"]
-    assert options.follow_symlinks is True
+    assert options.follow_symlinks is follow
     assert options.hide_names is True
     assert options.force is True
     assert options.dry_run is True
@@ -543,6 +544,9 @@ def test_save_as_opens_in_the_folder_with_only_the_name(tmp_path: Path) -> None:
     assert save_as_start(f"  {tmp_path}/bundle.zip ") == (str(tmp_path), "bundle.zip")
     assert save_as_start("bundle.zip") == ("", "bundle.zip")
     assert save_as_start("") == ("", "")
-    assert save_as_start("~no-such-user-zipseal.zip") == ("", "~no-such-user-zipseal.zip")
+    home, name = save_as_start("~no-such-user-zipseal.zip")
+    assert name == "~no-such-user-zipseal.zip"
+    if os.name != "nt":
+        assert home == ""
     # A folder that does not exist yet is left to the dialog's default.
     assert save_as_start(f"{tmp_path}/missing/bundle.zip") == ("", "bundle.zip")

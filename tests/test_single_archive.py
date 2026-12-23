@@ -56,7 +56,8 @@ def test_round_trip(tree: Path, tmp_path: Path) -> None:
     assert files["src/empty/"] == b""
     assert files["src/zero.txt"] == b""
     assert files["src/café/日本.txt"] == b"unicode"
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(out.stat().st_mode) == 0o600
     assert leftovers(out.parent) == []
 
 
@@ -270,6 +271,7 @@ def test_final_name_appearing_mid_run_not_overwritten(
     assert leftovers(out.parent) == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="--follow-symlinks is rejected on Windows")
 def test_symlinked_root_and_folder_followed(tmp_path: Path) -> None:
     make_tree(tmp_path, {"real/a.txt": "a", "other/b.txt": "b"})
     (tmp_path / "real/linked").symlink_to(tmp_path / "other")
