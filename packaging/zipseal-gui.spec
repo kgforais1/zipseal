@@ -13,6 +13,7 @@ on ``sys.path``: it would shadow the PyPI ``packaging`` distribution.
 
 import importlib.util
 import os
+import sys
 from pathlib import Path
 
 _spec_dir = Path(SPECPATH)
@@ -53,6 +54,16 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+# The Windows exe carries the icon and the version resource; on other
+# platforms PyInstaller has no use for them.
+if sys.platform == "win32":
+    _windows_resources = {
+        "icon": str(build.WINDOWS_ICO),
+        "version": str(build.write_windows_version_info(_version)),
+    }
+else:
+    _windows_resources = {}
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -69,6 +80,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    **_windows_resources,
 )
 coll = COLLECT(
     exe,

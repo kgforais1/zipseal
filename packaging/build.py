@@ -46,6 +46,8 @@ BUNDLE_ID = "io.github.kgforais1.zipseal-gui"
 # The binary refuses to load below it.
 MACOS_MINIMUM_SYSTEM_VERSION = "11.0"
 MACOS_ICNS = REPO_ROOT / "build" / "icons" / "icon.icns"
+WINDOWS_ICO = REPO_ROOT / "build" / "icons" / "icon.ico"
+WINDOWS_VERSION_INFO = REPO_ROOT / "build" / "windows" / "version_info.txt"
 
 TARGETS = ("macos", "windows", "linux")
 
@@ -126,6 +128,13 @@ def render_windows_version_info(version: str) -> str:
     """Return the Windows version resource text with the version filled in."""
     template = (PACKAGING_DIR / "windows" / "version_info.txt").read_text(encoding="utf-8")
     return substitute_version(template, version)
+
+
+def write_windows_version_info(version: str) -> Path:
+    """Write the rendered resource where PyInstaller can read it from a file."""
+    WINDOWS_VERSION_INFO.parent.mkdir(parents=True, exist_ok=True)
+    WINDOWS_VERSION_INFO.write_text(render_windows_version_info(version), encoding="utf-8")
+    return WINDOWS_VERSION_INFO
 
 
 def collect_data_files() -> list[tuple[str, str]]:
