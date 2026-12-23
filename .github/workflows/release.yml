@@ -467,7 +467,9 @@ jobs:
         id: version
         shell: bash
         run: |
-          version=$(uv run --locked --no-build --no-sync --no-project --python ${{ env.BUILD_PYTHON }} python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          # tr -d '\r': native Windows Python ends its output with CRLF, and
+          # command substitution strips only the LF.
+          version=$(uv run --locked --no-build --no-sync --no-project --python ${{ env.BUILD_PYTHON }} python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])' | tr -d '\r')
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: uv python install ${{ env.BUILD_PYTHON }}
       - name: Freeze the app (unsigned)
@@ -476,17 +478,29 @@ jobs:
         shell: bash
         run: |
           version="${{ steps.version.outputs.version }}"
-          tk=$(uv run --python ${{ env.BUILD_PYTHON }} --group build python -c 'import tkinter; print(tkinter.TkVersion)')
-          pyinstaller=$(uv run --python ${{ env.BUILD_PYTHON }} --group build python -c 'import PyInstaller; print(PyInstaller.__version__)')
-          cat > "dist/$version/build-info-windows.json" <<JSON
-          {
-            "artifact": "zipseal-gui-$version-windows-x64.zip",
-            "python": "${{ env.BUILD_PYTHON }}",
-            "pyinstaller": "$pyinstaller",
-            "runner": "windows-2025",
-            "tk": "$tk"
-          }
-          JSON
+          # tr -d '\r' on each: native Windows Python prints CRLF.
+          tk=$(uv run --python ${{ env.BUILD_PYTHON }} --group build python -c 'import tkinter; print(tkinter.TkVersion)' | tr -d '\r')
+          pyinstaller=$(uv run --python ${{ env.BUILD_PYTHON }} --group build python -c 'import PyInstaller; print(PyInstaller.__version__)' | tr -d '\r')
+          uv run --python ${{ env.BUILD_PYTHON }} --no-project python - \
+            "$version" "${{ env.BUILD_PYTHON }}" "$pyinstaller" "$tk" \
+            > "dist/$version/build-info-windows.json" <<'PY'
+          import json
+          import sys
+
+          version, python_version, pyinstaller, tk = sys.argv[1:5]
+          json.dump(
+              {
+                  "artifact": f"zipseal-gui-{version}-windows-x64.zip",
+                  "python": python_version,
+                  "pyinstaller": pyinstaller,
+                  "runner": "windows-2025",
+                  "tk": tk,
+              },
+              sys.stdout,
+              indent=2,
+          )
+          print()
+          PY
       - name: Pack the zip
         shell: pwsh
         run: |
