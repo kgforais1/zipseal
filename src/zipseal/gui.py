@@ -21,6 +21,7 @@ fields are cleared after every run; nothing is persisted; and error dialogs show
 from __future__ import annotations
 
 import io
+import os
 import queue
 import threading
 import time
@@ -280,10 +281,19 @@ def save_as_start(current: str) -> tuple[str, str]:
     if not text:
         return "", ""
     path = Path(text)
-    try:
-        path = path.expanduser()
-    except RuntimeError:  # "~name" with no such user is a literal name
-        pass
+    # Windows has no per-user "~name" convention, and its expanduser can
+    # silently mangle such a name, so only "~", "~/..." and "~\\..." expand there.
+    windows_ambiguous = (
+        os.name == "nt"
+        and text.startswith("~")
+        and not text.startswith(("~/", "~\\"))
+        and text != "~"
+    )
+    if not windows_ambiguous:
+        try:
+            path = path.expanduser()
+        except RuntimeError:  # "~name" with no such user is a literal name
+            pass
     folder = path.parent
     return (str(folder) if folder != Path() and folder.is_dir() else ""), path.name
 

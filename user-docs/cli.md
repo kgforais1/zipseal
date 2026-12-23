@@ -38,7 +38,7 @@ Choose at most one. Without any, zipseal prompts.
 |---|---|
 | `--password-prompt` | Ask twice, with typing hidden. Refuses to run if the terminal cannot hide input. |
 | `--password-env VAR` | Read the password from environment variable `VAR`. |
-| `--password-file PATH` | Read the first line of a file. Warns if other users can read it. |
+| `--password-file PATH` | Read the first line of a file. Warns if other users can read it (on Windows it cannot check this; the file's permissions decide). |
 | `--generate-password` | Make a random 24-character password and print it once to stderr. |
 
 There is no option that takes the password itself on the command line. That

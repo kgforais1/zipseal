@@ -69,7 +69,7 @@ zipseal [OPTIONS] PATH [PATH ...] -o OUTPUT
 | `--max-size SIZE` | none (one zip) | Cap per part. Accepts raw bytes, decimal suffixes `KB`/`MB`/`GB`/`TB` (and bare `K`/`M`/`G`/`T`), or binary suffixes `KiB`/`MiB`/`GiB`/`TiB`. Suffixes are case-insensitive. Anything else is a usage error. |
 | `--password-prompt` | default | Prompt twice with `getpass` and require a match. If `getpass` cannot turn off echo, it would fall back to visible input. That warning (`GetPassWarning`) is treated as an error, and the run stops before reading anything. |
 | `--password-env VAR` | — | Read the password from an environment variable. |
-| `--password-file PATH` | — | Read the first line of a file. Warn if the file is group- or world-readable. |
+| `--password-file PATH` | — | Read the first line of a file. Warn if the file is group- or world-readable (POSIX mode bits; Windows has none, so it does not warn there and the file's ACL governs access). |
 | `--generate-password` | off | Make a random password with `secrets` (default 24 characters) and print it once to stderr. |
 | `--level 0-9` | 6 | Deflate level. `0` stores without compression. |
 | `--exclude GLOB` | `.DS_Store`, `._*`, `Thumbs.db` | Repeatable. `--no-default-excludes` turns off the defaults. |
