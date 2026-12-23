@@ -202,7 +202,9 @@ def readable_by_others(handle: int) -> bool:
     if result != ERROR_SUCCESS:
         return False
     allocated = [sid for text in TRUSTED_SIDS if (sid := _known_sid(text))]
-    known = [owner] + allocated
+    # The owner can be the Administrators group, so trust the process user too.
+    _sid_buffer, me = user_sid()
+    known = [owner, me] + allocated
     try:
         if not dacl:
             # A NULL DACL grants everyone full control.
