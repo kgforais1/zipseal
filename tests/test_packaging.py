@@ -500,6 +500,11 @@ def test_build_rejects_a_non_ascii_version(monkeypatch, tmp_path: Path) -> None:
 
     with pytest.raises(SystemExit, match="not one to four numbers"):
         version_tuple("\u0661")
+    assert version_tuple("65535") == "65535, 0, 0, 0"
+    with pytest.raises(SystemExit, match="above 65535"):
+        version_tuple("65536")
+    with pytest.raises(SystemExit, match="above 65535"):
+        version_tuple("1.2.3.65536")
     assert icons.generated == []
     assert recorder.calls == []
 

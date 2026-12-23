@@ -69,7 +69,7 @@ zipseal [OPTIONS] PATH [PATH ...] -o OUTPUT
 | `--max-size SIZE` | none (one zip) | Cap per part. Accepts raw bytes, decimal suffixes `KB`/`MB`/`GB`/`TB` (and bare `K`/`M`/`G`/`T`), or binary suffixes `KiB`/`MiB`/`GiB`/`TiB`. Suffixes are case-insensitive. Anything else is a usage error. |
 | `--password-prompt` | default | Prompt twice with `getpass` and require a match. If `getpass` cannot turn off echo, it would fall back to visible input. That warning (`GetPassWarning`) is treated as an error, and the run stops before reading anything. |
 | `--password-env VAR` | — | Read the password from an environment variable. |
-| `--password-file PATH` | — | Read the first line of a file. Warn if the file is group- or world-readable (POSIX mode bits), or on Windows if the DACL lets another user read file data (the owner, SYSTEM, Administrators and OWNER RIGHTS are trusted; a DACL that cannot be read skips the warning). |
+| `--password-file PATH` | — | Read the first line of a file. Warn if the file is group- or world-readable (POSIX mode bits), or on Windows if the DACL lets another user read file data (the process user, the owner, SYSTEM, Administrators and OWNER RIGHTS are trusted; a DACL that cannot be read skips the warning). |
 | `--generate-password` | off | Make a random password with `secrets` (default 24 characters) and print it once to stderr. |
 | `--level 0-9` | 6 | Deflate level. `0` stores without compression. |
 | `--exclude GLOB` | `.DS_Store`, `._*`, `Thumbs.db` | Repeatable. `--no-default-excludes` turns off the defaults. |
@@ -125,7 +125,7 @@ it. The CLI is published on PyPI and remains source-installable.
 |---|---|---|
 | macOS (Apple silicon) | `zipseal-gui-<version>-macos-arm64.dmg` | Open the DMG and drag `zipseal-gui.app` to Applications. Signed and notarized; macOS 11 or later. |
 | Linux (x86_64, v0.3.0+) | `zipseal-gui-<version>-linux-x86_64.AppImage` and `.tar.gz` | `chmod +x` the AppImage; without FUSE use `--appimage-extract-and-run`. The tarball runs from any folder. glibc 2.35 or later. |
-| Windows (x64) | `zipseal-gui-<version>-windows-x64.zip` | Unzip and run `zipseal-gui.exe`. Unsigned: SmartScreen warns. |
+| Windows (x64) | `zipseal-gui-<version>-windows-x64.zip` (from the next release) | Unzip and run `zipseal-gui.exe`. Unsigned: SmartScreen warns. |
 
 Linux artifacts are published starting with v0.3.0. The CLI is published on
 PyPI and remains source-installable.

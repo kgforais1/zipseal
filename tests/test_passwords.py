@@ -119,9 +119,14 @@ def test_windows_acl_metadata_only_is_quiet(tmp_path: Path) -> None:
 
     f = tmp_path / "pw"
     f.write_text(SECRET)
-    # Everyone may read attributes, but not file data.
+    # The owner keeps full control; Everyone may read attributes but not data.
     subprocess.run(
-        ["icacls", str(f), "/inheritance:r", "/grant", "*S-1-1-0:(RA)"],
+        ["icacls", str(f), "/inheritance:r", "/grant:r", f"{os.environ['USERNAME']}:F"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["icacls", str(f), "/grant", "*S-1-1-0:(RA)"],
         check=True,
         capture_output=True,
     )
