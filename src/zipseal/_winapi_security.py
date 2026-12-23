@@ -145,8 +145,10 @@ advapi32.EqualSid.argtypes = [wintypes.LPVOID, wintypes.LPVOID]
 
 TOKEN_QUERY = 0x0008
 TOKEN_USER = 1
-# Any of these in an allow ACE lets its holder read the file.
-READ_BITS = 0x00000001 | 0x80000000 | 0x10000000 | 0x120089
+# Any of these in an allow ACE lets its holder read file data: FILE_READ_DATA,
+# GENERIC_READ and GENERIC_ALL. Metadata-only rights (FILE_READ_ATTRIBUTES,
+# READ_CONTROL, SYNCHRONIZE) do not count.
+READ_BITS = 0x00000001 | 0x80000000 | 0x10000000
 # SIDs that are not "other users" in the sense the POSIX check means:
 # SYSTEM, Administrators and OWNER RIGHTS.
 TRUSTED_SIDS = ("S-1-5-18", "S-1-5-32-544", "S-1-3-4")
@@ -202,10 +204,10 @@ def readable_by_others(handle: int) -> bool:
     if result != ERROR_SUCCESS:
         return False
     allocated = [sid for text in TRUSTED_SIDS if (sid := _known_sid(text))]
-    # The owner can be the Administrators group, so trust the process user too.
-    _sid_buffer, me = user_sid()
-    known = [owner, me] + allocated
     try:
+        # The owner can be the Administrators group, so trust the process user too.
+        _sid_buffer, me = user_sid()
+        known = [owner, me] + allocated
         if not dacl:
             # A NULL DACL grants everyone full control.
             return True

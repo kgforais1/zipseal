@@ -53,7 +53,7 @@ files from the [latest release](https://github.com/kgforais1/zipseal/releases/la
 |---|---|---|
 | macOS (Apple silicon) | `zipseal-gui-<version>-macos-arm64.dmg` | Open the DMG, drag `zipseal-gui.app` to Applications, and launch it. The app is signed and notarized. |
 | Linux (x86_64, v0.3.0+) | `zipseal-gui-<version>-linux-x86_64.AppImage` or `.tar.gz` | `chmod +x` the AppImage and run it. Without FUSE, use `--appimage-extract-and-run`. The tarball extracts to a `zipseal-gui/` folder and runs from anywhere. Needs glibc 2.35 or later. |
-| Windows (x64) | `zipseal-gui-<version>-windows-x64.zip` | Unzip it and run `zipseal-gui.exe`. The build is unsigned, so SmartScreen and some antivirus tools warn; see [troubleshooting](https://github.com/kgforais1/zipseal/blob/main/user-docs/troubleshooting-app.md). |
+| Windows (x64) | `zipseal-gui-<version>-windows-x64.zip` (from the next release) | Unzip it and run `zipseal-gui.exe`. The build is unsigned, so SmartScreen and some antivirus tools warn; see [troubleshooting](https://github.com/kgforais1/zipseal/blob/main/user-docs/troubleshooting-app.md). |
 
 Linux artifacts are published starting with v0.3.0. The CLI is published on
 PyPI and remains available as a source install. See

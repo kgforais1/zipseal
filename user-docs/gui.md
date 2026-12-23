@@ -16,7 +16,7 @@ frozen app needs no Python and no `uv`.
 |---|---|---|
 | macOS (Apple silicon) | `zipseal-gui-<version>-macos-arm64.dmg` | Open the DMG, drag `zipseal-gui.app` to Applications, and launch it. The app is signed and notarized; macOS 11 or later. |
 | Linux (x86_64, v0.3.0 or later) | `zipseal-gui-<version>-linux-x86_64.AppImage` or `.tar.gz` | `chmod +x` the AppImage and run it. Without FUSE, run it with `--appimage-extract-and-run` (see [app troubleshooting](troubleshooting-app.md)). The tarball extracts to a `zipseal-gui/` folder and runs from anywhere. Needs glibc 2.35 or later. |
-| Windows (x64) | `zipseal-gui-<version>-windows-x64.zip` | Unzip it and run `zipseal-gui.exe`. Unsigned, so SmartScreen warns; see [app troubleshooting](troubleshooting-app.md). |
+| Windows (x64) | `zipseal-gui-<version>-windows-x64.zip` (from the next release) | Unzip it and run `zipseal-gui.exe`. Unsigned, so SmartScreen warns; see [app troubleshooting](troubleshooting-app.md). |
 
 The Linux artifacts are published starting with v0.3.0. The
 [CLI](../README.md#install-the-cli) is published on PyPI and remains

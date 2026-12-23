@@ -97,7 +97,11 @@ def from_file(path: Path, warn: TextIO | None = None) -> Password:
 
                 from zipseal._winapi_security import readable_by_others
 
-                exposed = readable_by_others(msvcrt.get_osfhandle(fh.fileno()))
+                try:
+                    exposed = readable_by_others(msvcrt.get_osfhandle(fh.fileno()))
+                except OSError:
+                    # Advisory: a failed token query only skips the warning.
+                    exposed = False
             else:
                 exposed = bool(mode & (stat.S_IRWXG | stat.S_IRWXO))
             line = fh.readline()

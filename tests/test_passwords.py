@@ -114,6 +114,23 @@ def test_windows_acl_warns_when_others_can_read(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows ACLs")
+def test_windows_acl_metadata_only_is_quiet(tmp_path: Path) -> None:
+    import subprocess
+
+    f = tmp_path / "pw"
+    f.write_text(SECRET)
+    # Everyone may read attributes, but not file data.
+    subprocess.run(
+        ["icacls", str(f), "/inheritance:r", "/grant", "*S-1-1-0:(RA)"],
+        check=True,
+        capture_output=True,
+    )
+    warn = io.StringIO()
+    passwords.from_file(f, warn)
+    assert "readable by other users" not in warn.getvalue()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows ACLs")
 def test_windows_acl_is_quiet_for_the_owner(tmp_path: Path) -> None:
     import subprocess
 

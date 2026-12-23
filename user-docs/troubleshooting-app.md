@@ -17,7 +17,7 @@ The frozen window does not show a version. The download filename and the
 |---|---|---|
 | macOS | `zipseal-gui-<version>-macos-arm64.dmg` | macOS 11 or later, Apple silicon; signed and notarized |
 | Linux (v0.3.0 or later) | `zipseal-gui-<version>-linux-x86_64.AppImage` or `.tar.gz` | x86_64; glibc 2.35 or later |
-| Windows | `zipseal-gui-<version>-windows-x64.zip` | x64; unsigned, so SmartScreen warns |
+| Windows | `zipseal-gui-<version>-windows-x64.zip` (from the next release) | x64; unsigned, so SmartScreen warns |
 
 The Linux artifacts are published starting with v0.3.0. The
 [CLI](../README.md#install-the-cli) is published on PyPI and remains
