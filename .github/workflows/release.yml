@@ -9,7 +9,8 @@
 # finally publishes a DRAFT release. The maintainer accepts the artifact by
 # hand and publishes the draft; nothing here publishes a final release.
 #
-# A workflow_dispatch rehearsal runs the gates, build-macos and build-linux:
+# A workflow_dispatch rehearsal runs the gates, build-macos, build-linux and
+# build-windows:
 # sign-macos and publish are event-guarded, so a dispatch never sees the Apple
 # secrets and never creates a release. A dispatch is accepted only on
 # refs/heads/main: check-hooks fails any other ref, and the build jobs are also
@@ -511,11 +512,14 @@ jobs:
           Stop-Process -Id $app.Id -Force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
+          # A re-run replaces the earlier attempt's artifact instead of 409ing.
+          overwrite: true
           name: zipseal-gui-windows-zip
           path: dist/${{ steps.version.outputs.version }}/zipseal-gui-*.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
+          overwrite: true
           name: zipseal-gui-windows-info
           path: dist/${{ steps.version.outputs.version }}/build-info-windows.json
           if-no-files-found: error

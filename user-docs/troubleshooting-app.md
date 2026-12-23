@@ -77,8 +77,7 @@ Wayland display; over SSH, use the CLI instead.
 The Windows app ships as an unsigned x64 zip. SmartScreen and Smart App Control
 may warn about a new, unsigned PyInstaller executable, and some antivirus tools
 flag PyInstaller builds as false positives. The release includes `SHA256SUMS` and build
-provenance; compare the download before deciding. The Windows build will get
-its own troubleshooting notes when it ships.
+provenance; compare the download before deciding.
 
 ## Where does it write?
 

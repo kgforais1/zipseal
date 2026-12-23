@@ -214,8 +214,10 @@ disk through stdin, never argv, and are deleted after use.
 2. After the PR merges, pull `main`, then tag and push the tag as `kgrizz-git`:
    `git tag v<version> && git push origin v<version>`.
 3. `release.yml` runs: the three check jobs re-run `ci.yml`'s gates, then
-   `build-macos` freezes the unsigned `.app` and `build-linux` builds and
-   smoke-tests the AppImage and tarball. `sign-macos` waits for the
+   `build-macos` freezes the unsigned `.app`, `build-linux` builds and
+   smoke-tests the AppImage and tarball, and `build-windows` freezes the
+   Windows app, packs the zip and smokes the extracted artifact
+   (`--self-test`, then launch). `sign-macos` waits for the
    maintainer's approval on the `release` environment
    (one-account control, accepted 2026-11-17 — see the environment section).
    Approve only after confirming the run's commit is on `main`; that approval
@@ -238,8 +240,9 @@ disk through stdin, never argv, and are deleted after use.
 4. Wait until every `release.yml` run for the tag has finished. While a draft
    is being checked or published, no run may be in progress.
 5. Check the draft's final assets: the DMG, the Linux AppImage and `.tar.gz`,
-   `build-info.json`, `build-info-linux.json` and `SHA256SUMS` are all
-   present and the checksums match.
+   the Windows zip, `build-info.json`, `build-info-linux.json`,
+   `build-info-windows.json` and `SHA256SUMS` are all present and the
+   checksums match.
 6. Do the manual acceptance below on a machine with no user-installed Python
    on `PATH` (no uv-managed, pyenv or Homebrew interpreter; Apple's
    `/usr/bin/python3` may be present).
@@ -366,11 +369,12 @@ VM, and that acceptance is **pending** (recorded in `TODO.md`).
     app's PATH was not measured because it was not launched. The literal
     no-user-installed-Python condition remains open; the strict M2 check
     stays open for a clean VM.
-- **M3 (Linux; Windows deferred, from the draft release):** run the Linux
-  artifacts in a clean Linux VM with no system Python; create an archive with
-  a generated password and open it in 7-Zip or `bsdtar`. Record the date and
-  OS here. The Windows zip is not part of a release until the core filesystem
-  port lands.
+- **M3 (Linux, from the draft release):** run the Linux artifacts in a clean
+  Linux VM with no system Python; create an archive with a generated password
+  and open it in 7-Zip or `bsdtar`. Record the date and OS here.
+- **M4 (Windows, from the draft release):** run the Windows zip on a Windows 11
+  VM; create an archive with a generated password and open it in 7-Zip.
+  Record the date and Windows version here. **Pending** (see `TODO.md`).
   - **v0.3.0 Linux deviation (2026-11-22; 7z t verified 2026-11-23, Ubuntu
     22.04.5 LTS amd64 container on Docker/Colima, no system Python):** the
     maintainer accepts the clean-container check as the Linux acceptance for
