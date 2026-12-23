@@ -84,7 +84,10 @@ def from_env(name: str, environ: Mapping[str, str] | None = None) -> Password:
 
 
 def from_file(path: Path, warn: TextIO | None = None) -> Password:
-    """Read the first line, without its line ending. Warn if others can read the file."""
+    """Read the first line, without its line ending.
+
+    Warn if others can read the file (POSIX mode bits only).
+    """
     warn = warn or sys.stderr
     try:
         with path.open(encoding="utf-8", newline="") as fh:

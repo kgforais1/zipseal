@@ -73,7 +73,7 @@ zipseal [OPTIONS] PATH [PATH ...] -o OUTPUT
 | `--generate-password` | off | Make a random password with `secrets` (default 24 characters) and print it once to stderr. |
 | `--level 0-9` | 6 | Deflate level. `0` stores without compression. |
 | `--exclude GLOB` | `.DS_Store`, `._*`, `Thumbs.db` | Repeatable. `--no-default-excludes` turns off the defaults. |
-| `--follow-symlinks` | off | By default, symlinks are skipped with a warning. |
+| `--follow-symlinks` | off | By default, symlinks are skipped with a warning. Not supported on Windows. |
 | `--order {path,size}` | `path` | `path` keeps related files together. `size` packs largest-first for fewer parts. |
 | `--hide-names` | off | Nest each part's real zip inside an encrypted outer zip, so names are unreadable without the password (see §6.7). |
 | `--manifest` | off | Add `MANIFEST.txt` inside each part. It lists every file and which part holds it. Part numbers are zero-padded to the width of the largest possible part count (the number of entries), so the manifest's size is known before packing and is the same in every part. |

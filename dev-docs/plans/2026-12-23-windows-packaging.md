@@ -25,8 +25,8 @@ get and what the unsigned download means.
 
 ## Chunks (each a commit, each reviewed)
 
-- [ ] **1. This plan**, plus a pointer from the port plan's Slice 5 line.
-- [ ] **2. The full Windows matrix with triage.** Add `windows-2025` to the
+- [x] **1. This plan**, plus a pointer from the port plan's Slice 5 line.
+- [x] **2. The full Windows matrix with triage.** Add `windows-2025` to the
       test matrix in **both** `ci.yml` (3.11 and 3.13) and `release.yml`'s
       `check-test` (tag runs must not publish untested-on-Windows), and run the
       whole fast suite. Record the failure inventory in this plan from the
@@ -74,13 +74,15 @@ get and what the unsigned download means.
 
 ### Triage inventory
 
-The first full `windows-2025` run (PR #57, 3.13) had **41 failures**; the next
+The final run on `74b4c02` is green for both Python versions on
+`windows-2025`, so the separate `check-windows` job is dropped. The first
+full `windows-2025` run (PR #57, 3.13) had **41 failures**; the next
 run left **5 on 3.11** that the first fixes did not cover. Every one:
 
 | Tests | Cause | Disposition |
 |---|---|---|
-| `test_fs.py` (18: `test_create_exclusive`, `..._race_is_won_once`, `test_follow_symlinks`, `test_missing_path_raises_file_not_found`, `test_open_dir_at_rejects_file_and_leaks_nothing`, `test_open_dir_at_symlink_to_dir`, `test_open_for_verify_never_follows`, `test_open_leaf_at_leaves_the_type_decision_to_the_caller`, `test_open_root_and_identity`, `test_read_pread_rewind_write_fsync`, `test_set_blocking`, `test_stat_mode_is_permission_bits_only`, `test_walk_abandonment_closes_the_current_handle`, `test_walk_ancestors_stay_open_while_descending`, `test_walk_break_closes_the_handle`, `test_walk_exception_in_body_closes_the_handle`, `test_walk_full_iteration_leaks_no_handles`, `test_walk_relparts_and_pruning`) | The module builds `PosixBackend`, whose `O_DIRECTORY`/`O_NOFOLLOW`/`dir_fd` do not exist on Windows | Module `skipif(os.name == "nt", "tests the POSIX backend directly")` |
-| `test_launcher.py` (7: `test_launcher_finds_uv_outside_path`, `..._handles_spaced_clone_and_foreign_cwd`, `..._is_tracked_as_executable_shell_script`, `..._runs_uv_from_path`, `..._without_uv_explains_and_exits[eof]`, `...[return]`, `test_set_icon_keeps_file_bytes`) | The launcher and icon helper are POSIX shell scripts | Module `skipif(platform.system() == "Windows")` |
+| `test_fs.py` (whole module, 23 tests; 18 failed, the other 5 also stop running: `test_create_exclusive`, `..._race_is_won_once`, `test_follow_symlinks`, `test_missing_path_raises_file_not_found`, `test_open_dir_at_rejects_file_and_leaks_nothing`, `test_open_dir_at_symlink_to_dir`, `test_open_for_verify_never_follows`, `test_open_leaf_at_leaves_the_type_decision_to_the_caller`, `test_open_root_and_identity`, `test_read_pread_rewind_write_fsync`, `test_set_blocking`, `test_stat_mode_is_permission_bits_only`, `test_walk_abandonment_closes_the_current_handle`, `test_walk_ancestors_stay_open_while_descending`, `test_walk_break_closes_the_handle`, `test_walk_exception_in_body_closes_the_handle`, `test_walk_full_iteration_leaks_no_handles`, `test_walk_relparts_and_pruning`) | The module builds `PosixBackend`, whose `O_DIRECTORY`/`O_NOFOLLOW`/`dir_fd` do not exist on Windows | Module `skipif(os.name == "nt", "tests the POSIX backend directly")` |
+| `test_launcher.py` (whole module, 10 tests; 7 failed: `test_launcher_finds_uv_outside_path`, `..._handles_spaced_clone_and_foreign_cwd`, `..._is_tracked_as_executable_shell_script`, `..._runs_uv_from_path`, `..._without_uv_explains_and_exits[eof]`, `...[return]`, `test_set_icon_keeps_file_bytes`) | The launcher and icon helper are POSIX shell scripts | Module `skipif(platform.system() == "Windows")` |
 | `test_safe_writes.py` (6: `..._a_published_part_that_cannot_be_removed...`, `..._a_temp_file_that_cannot_be_deleted...`, `..._backup_deletion_failure_after_commit...`, `test_disk_full_is_a_write_error`, `test_failure_mid_part_leaves_nothing`, `test_force_failure_restores_originals`) | They patched `PosixBackend`, so the injected failure never fired on Windows | Fixed: `BACKEND = type(fs.get_backend())`; now they run on both |
 | `test_passwords.py::test_file_first_line[...]` (4) and `test_file_readable_by_others_warns` | Windows has no POSIX mode bits, so the file looks group/world readable and warns (or the warning test fails once it does not) | Product fix: warn only off Windows; the ACL governs access. The readable-by-others test skips on Windows |
 | `test_gui.py::test_build_options_maps_every_field` | It sets `follow_symlinks=True`, which is rejected on Windows | Guarded: the field is set and asserted only off Windows |

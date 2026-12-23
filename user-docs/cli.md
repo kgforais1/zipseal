@@ -50,7 +50,7 @@ would leave it in your shell history and visible to other users.
 |---|---|
 | `--exclude GLOB` | Skip matching files and folders. Repeatable. A pattern with `/` matches the archive path; otherwise it matches the name. |
 | `--no-default-excludes` | Stop skipping `.DS_Store`, `._*` and `Thumbs.db`. |
-| `--follow-symlinks` | Follow symlinks. By default they are skipped with a warning. |
+| `--follow-symlinks` | Follow symlinks. By default they are skipped with a warning. Not supported on Windows. |
 | `--level 0-9` | Compression level. Default 6. `0` means no compression. |
 | `--no-verify` | Skip decrypting each part after writing. The size cap is still checked. |
 
