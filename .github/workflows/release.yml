@@ -192,7 +192,18 @@ jobs:
       # --no-group ci keeps the audit scope to app + build.
       - run: uv sync --locked --no-build --no-install-project --group ci
       - run: uv export --locked --no-dev --group build --no-group ci --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
-      - run: uv run --locked --no-build --no-sync --group ci pip-audit -r "$RUNNER_TEMP/req.txt"
+      # Pillow is build-only (icons.py packs the app's own SVG rasters into the
+      # .ico) and GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 needs ImageMath on a
+      # crafted TIFF, so it does not apply here. Pillow 13.0.0 is the latest
+      # release and has no fix yet; ignore this one advisory until then, and
+      # fail the job on or after 2027-03-01 so the ignore cannot outlive a fix.
+      - name: Pillow advisory ignore expiry
+        run: |
+          if [ "$(date -u +%Y%m%d)" -ge 20270301 ]; then
+            echo "::error::CVE-2026-137940 ignore expired; check for a Pillow fix and remove --ignore-vuln"
+            exit 1
+          fi
+      - run: uv run --locked --no-build --no-sync --group ci pip-audit -r "$RUNNER_TEMP/req.txt" --ignore-vuln CVE-2026-137940
       - name: Smoke the wheel
         run: |
           uv build

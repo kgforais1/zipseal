@@ -510,6 +510,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- `release.yml`'s `check-audit` ignores the build-only Pillow advisory
+  GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (no fixed release yet; zipseal only
+  opens its own rendered PNGs) and fails the job on or after 2027-03-01 so the
+  ignore cannot outlast a fix.
 - `check-pins` scans the substitution in a case arm whose pattern is quoted
   (`case x in "x") "$(uvx …)";; esac`). The quote delimiters are now part of
   the token walk, and a glued `)` counts as a case-pattern terminator only
