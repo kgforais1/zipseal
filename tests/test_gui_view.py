@@ -138,7 +138,8 @@ def test_create_archive_round_trip_through_the_window(
     view._start(dry_run=False)
     deadline = time.monotonic() + 30
     while view.status.get() not in ("done", "failed") and time.monotonic() < deadline:
-        view._poll()
+        for event in view.controller.poll():
+            view._handle(event)
         view.root.update()
         time.sleep(0.01)
     assert view.status.get() == "done"

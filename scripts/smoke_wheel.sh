@@ -28,6 +28,7 @@ uvx --from "$wheel" zipseal "$work/input" \
 uv run --no-project --with "$wheel" python - "$work" <<'PY'
 import os
 import sys
+import zipfile
 from pathlib import Path
 
 from stream_unzip import stream_unzip
@@ -36,6 +37,10 @@ root = Path(sys.argv[1])
 parts = sorted((root / "out").glob("bundle*.zip"))
 if len(parts) != 1:
     raise SystemExit(f"wheel round trip: expected one part, got {len(parts)}")
+with zipfile.ZipFile(parts[0]) as archive:
+    infos = archive.infolist()
+if not infos or not all(info.flag_bits & 0x01 and info.compress_type == 99 for info in infos):
+    raise SystemExit("wheel round trip: archive is not AES encrypted")
 found = {}
 password = os.environ["ZIPSEAL_WHEEL_TEST_PASSWORD"].encode()
 for name, _, chunks in stream_unzip([parts[0].read_bytes()], password=password):

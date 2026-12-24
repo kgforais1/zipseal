@@ -2,7 +2,7 @@
 
 Date: 2026-12-24
 Status: complete
-Linked: [`2026-12-23-windows-packaging.md`](2026-12-23-windows-packaging.md) (Slice 5 smokes/M4),
+Linked: [`2026-12-23-windows-packaging.md`](../2026-12-23-windows-packaging.md) (Slice 5 smokes/M4),
 `TODO.md` "Raise the coverage gate"
 
 ## Goal
@@ -167,7 +167,7 @@ run unmarked on every matrix job; a real Tk view test stays under `gui`.
   skipped on macOS and run on Linux). `zipcheck.py`, `output.py` and every
   other measured module are at 100%. The gate moved from 90% to **99%** and
   the matching `TODO.md` item is gone.
-- Tests: 903 passed, 55 skipped, 49 deselected locally (`-m gui` adds 9).
+- Tests: 903 passed, 55 skipped, 49 deselected locally (`-m gui` adds 13).
 - New end-to-end coverage: an unmarked controller create/reopen round trip
   and a `@pytest.mark.gui` view-level round trip through the window under
   xvfb; `scripts/smoke_wheel.sh` drives the installed CLI create/reopen in
