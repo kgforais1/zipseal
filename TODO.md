@@ -1,6 +1,6 @@
 # TODO
 
-Last reviewed: 2026-12-05
+Last reviewed: 2026-12-24
 
 Future work only. Each item is something nobody has started or finished.
 
@@ -73,6 +73,13 @@ An item that needs more than a few lines of thought gets a plan in
   `--version`, `--self-test`, a usage error, a missing input, no-TTY stdin
   and the generated-password streams
   ([plan](dev-docs/plans/archive/2026-12-22-built-app-tests.md)).
+- Remove the temporary `--ignore-vuln CVE-2026-137940` from `release.yml`'s
+  `pip-audit` once Pillow ships a fix for GHSA-rr9w-vmjp-9cg9 (ImageMath
+  `INT32_MIN / -1` on a crafted TIFF). Pillow is build-only here (it packs
+  the app's own SVG rasters into the `.ico`) and 13.0.0 is the latest release
+  with no fix yet. The workflow's expiry guard fails on or after 2027-03-01 so the
+  ignore cannot be forgotten; Dependabot's security updates will open a Pillow
+  bump PR when a fixed release exists.
 - Run the manual Windows 11 VM acceptance for the unsigned Windows zip
   (download, unzip, run, create with a generated password, open in 7-Zip),
   then record the date and Windows version in `dev-docs/releasing.md`
