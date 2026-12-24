@@ -55,4 +55,4 @@ if found != expected:
     )
 print(f"zipseal: wheel round trip ok: {len(found)} entries")
 PY
-echo "zipseal: wheel smoke ok: $name (version, self-test, 3-entry round trip)"
+echo "zipseal: wheel smoke ok: $name (version, self-test, CLI round trip)"

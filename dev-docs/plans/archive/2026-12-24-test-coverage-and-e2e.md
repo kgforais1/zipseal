@@ -163,9 +163,10 @@ run unmarked on every matrix job; a real Tk view test stays under `gui`.
 ## Outcome (2026-12-24)
 
 - Coverage rose from 94.31% (local baseline; 94.53% on the worktree) to
-  **99.89%** locally (`1825/1827` statements; only `collect.py:294-295` are
-  skipped on macOS and run on Linux). `zipcheck.py`, `output.py` and every
-  other measured module are at 100%. The gate moved from 90% to **99%** and
+  about **99.9%** locally (`1824–1825` of 1827 statements run to run;
+  `collect.py:294-295` are skipped on macOS and run on Linux, and
+  `zipcheck.py:197` varies with the hypothesis fuzz). All measured modules are
+  at 99% or above, almost all at 100%. The gate moved from 90% to **99%** and
   the matching `TODO.md` item is gone.
 - Tests: 903 passed, 55 skipped, 49 deselected locally (`-m gui` adds 13).
 - New end-to-end coverage: an unmarked controller create/reopen round trip
