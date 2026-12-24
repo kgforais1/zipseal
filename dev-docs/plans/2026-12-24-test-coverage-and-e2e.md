@@ -9,10 +9,10 @@ Linked: [`2026-12-23-windows-packaging.md`](2026-12-23-windows-packaging.md) (Sl
 
 Make the tests prove more of the real failure surface and more of the real
 shipped artifacts, not just the happy path: cover the uncovered error/edge
-branches in core modules, add a real GUI end-to-end smoke that drives an
-archive through the window, and make the built-artifact smokes perform a real
-create/open round trip instead of only `--self-test` plus "process stayed
-alive".
+branches in core modules, add real GUI end-to-end coverage (a controller-level
+create/reopen round trip plus a Tk view smoke), extend the wheel smoke with a
+CLI create/reopen round trip through the installed entry point, and keep
+`--self-test` as the frozen-app gate (they ship no CLI).
 
 ## Baseline (measured 2026-12-24, `main` @ 6edcad9)
 
@@ -52,10 +52,10 @@ constructs the condition, not a pragma:
   method combinations, and size/offset validation errors. Tests should craft
   small malformed zip bytes (or mutate a valid one) and assert the
   `VerifyError`/reason.
-- `write.py` (96%, missing 168,248-252,255,293): the "does not fit in an empty
-  part" branch for an over-cap single entry, the `fd is not None` close-on-setup
-  failure path, and the outer-zip/write failure cleanup path. Use a tiny cap
-  and a failing backend/write stub.
+- `write.py` (96%; use `--cov-report=term-missing` at implementation time):
+  the "does not fit in an empty part" branch for an over-cap single entry, the
+  `fd is not None` close-on-setup failure path, and the outer-zip/write
+  failure cleanup path. Use a tiny cap and a failing backend/write stub.
 - `output.py` (89%), `collect.py` (92%), `verify.py` (93%), `cli.py` (91%),
   `gui.py` (95%), `selftest.py` (94%): cover the remaining defensive/error
   branches (refused/occupied output cases, collect error paths, verify error
@@ -106,8 +106,8 @@ run unmarked on every matrix job; a real Tk view test stays under `gui`.
   matrix jobs and needs no display.
 - Add a `@pytest.mark.gui` view-level smoke that drives the actual `gui_view`
   Tk widgets/actions under xvfb into the same round trip, so the view wiring is
-  exercised, not just the controller. Keep it deterministic (no real file
-  dialogs; inject paths / use the controller helpers as the view would).
+  exercised, not just the controller. Keep it deterministic: set widget
+  values / stub `filedialog`, then drive `Controller.start(JobSpec)`.
 - No network, no real home-directory paths, no real passwords.
 
 ### D. Release/CI wiring and docs
