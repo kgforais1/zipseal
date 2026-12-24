@@ -2,8 +2,8 @@
 
 Date: 2026-12-24
 Status: complete
-Linked: [`2026-12-23-windows-packaging.md`](../2026-12-23-windows-packaging.md) (Slice 5 smokes/M4),
-`TODO.md` "Raise the coverage gate"
+Linked: [`2026-12-23-windows-packaging.md`](../2026-12-23-windows-packaging.md) (Slice 5
+smokes/M4); PR #58
 
 ## Goal
 
