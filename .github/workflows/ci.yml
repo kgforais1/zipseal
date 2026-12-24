@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-2025]
         python: ["3.11", "3.13"]
         exclude:
           # macOS runners are the scarcest and get capacity-cancelled often.
@@ -136,23 +136,6 @@ jobs:
       - run: uv sync --locked --no-build --group ci
       # The threshold and the omitted modules are in pyproject.toml.
       - run: uv run --locked --no-build --group ci --no-sync pytest -q --cov=zipseal
-
-  check-windows:
-    name: Tests (Python 3.13, windows-2025)
-    runs-on: windows-2025
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:
-          python-version: "3.13"
-          version-file: .github/uv.toml
-      - run: uv sync --locked
-      # The Windows backend covers collection, source reads and the output
-      # path; these are its backend and archive suites.
-      - run: uv run pytest tests/test_fs_windows.py tests/test_windows_archive.py tests/test_collect.py
 
   audit:
     name: Dependency audit

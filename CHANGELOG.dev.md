@@ -130,6 +130,15 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- The whole fast suite runs on `windows-2025` x Python 3.11/3.13 in `ci.yml`
+  and in the release gates, replacing the separate `check-windows` job. The
+  POSIX-only tests carry per-test or per-module skips with reasons, and the
+  triage is inventoried in
+  [the packaging plan](dev-docs/plans/2026-12-23-windows-packaging.md).
+- `release.yml` builds the Windows app (`windows-2025`), packs the zip, and
+  smokes the extracted artifact (`--self-test`, then launch); `publish`
+  attaches it with the other platforms' checksums, notes and attestations.
+  The Windows icon and version resource are wired in the PyInstaller spec.
 - `zipseal --self-test` (and `zipseal-gui --self-test`) checks an
   installation end to end: four archive shapes created, verified and
   reopened in memory in a temporary folder, with a random unprinted

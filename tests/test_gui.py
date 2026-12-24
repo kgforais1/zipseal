@@ -122,13 +122,14 @@ def force_failure(monkeypatch: pytest.MonkeyPatch, message: str = "forced failur
 
 
 def test_build_options_maps_every_field(tmp_path: Path) -> None:
+    follow = os.name != "nt"  # --follow-symlinks is rejected on Windows
     options = build_options(
         spec(
             tmp_path,
             max_size=25_000_000,
             level=0,
             excludes="*.tmp\n\n  *.log  \n",
-            follow_symlinks=True,
+            follow_symlinks=follow,
             hide_names=True,
             force=True,
             dry_run=True,
@@ -139,7 +140,7 @@ def test_build_options_maps_every_field(tmp_path: Path) -> None:
     assert options.max_size == 25_000_000
     assert options.level == 0
     assert options.excludes == ["*.tmp", "*.log"]
-    assert options.follow_symlinks is True
+    assert options.follow_symlinks is follow
     assert options.hide_names is True
     assert options.force is True
     assert options.dry_run is True

@@ -17,7 +17,7 @@ The frozen window does not show a version. The download filename and the
 |---|---|---|
 | macOS | `zipseal-gui-<version>-macos-arm64.dmg` | macOS 11 or later, Apple silicon; signed and notarized |
 | Linux (v0.3.0 or later) | `zipseal-gui-<version>-linux-x86_64.AppImage` or `.tar.gz` | x86_64; glibc 2.35 or later |
-| Windows | Not yet available | The core filesystem port has not landed yet |
+| Windows | `zipseal-gui-<version>-windows-x64.zip` (from the next release) | x64; unsigned, so SmartScreen warns |
 
 The Linux artifacts are published starting with v0.3.0. The
 [CLI](../README.md#install-the-cli) is published on PyPI and remains
@@ -74,15 +74,10 @@ Wayland display; over SSH, use the CLI instead.
 
 ## Windows
 
-There is no Windows build yet. The Windows app is deferred until the core
-filesystem port lands (see [`TODO.md`](../TODO.md)). There is no Windows asset
-on the release page yet.
-
-When a Windows build ships, SmartScreen and Smart App Control may warn about a
-new, unsigned PyInstaller executable, and some antivirus tools flag PyInstaller
-builds as false positives. The release will include `SHA256SUMS` and build
-provenance; compare the download before deciding. The Windows build will get
-its own troubleshooting notes when it ships.
+The Windows app ships as an unsigned x64 zip. SmartScreen and Smart App Control
+may warn about a new, unsigned PyInstaller executable, and some antivirus tools
+flag PyInstaller builds as false positives. The release includes `SHA256SUMS` and build
+provenance; compare the download before deciding.
 
 ## Where does it write?
 

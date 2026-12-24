@@ -10,6 +10,8 @@ import pytest
 
 from zipseal.fs import POSIX, PosixBackend, Stat, get_backend
 
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="tests the POSIX backend directly")
+
 
 def fd_count() -> int:
     for directory in ("/dev/fd", "/proc/self/fd"):
@@ -377,7 +379,6 @@ def test_stat_mode_is_permission_bits_only(root: Path, backend: PosixBackend) ->
     assert found.kind == "file"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows backend lands later")
 def test_get_backend_is_posix_here() -> None:
     assert get_backend() is POSIX
     assert POSIX.__class__ is PosixBackend

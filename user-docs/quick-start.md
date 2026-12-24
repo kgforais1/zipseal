@@ -4,10 +4,11 @@ Last reviewed: 2026-12-10
 
 ## Install
 
-zipseal runs on macOS and Linux and needs Python 3.11 or later and
-[`uv`](https://docs.astral.sh/uv/). Windows is not supported yet: the CLI
-cannot create archives there, and the window from a source install opens but
-cannot create them either.
+zipseal runs on macOS, Linux and Windows and needs Python 3.11 or later and
+[`uv`](https://docs.astral.sh/uv/). The published package (0.3.1) predates
+Windows support, so on Windows install from source until the next release
+(this also needs [Git](https://git-scm.com/) on your `PATH`):
+`uv tool install git+https://github.com/kgforais1/zipseal.git`.
 
 The CLI is published on PyPI and remains source-installable. Run it without
 installing:

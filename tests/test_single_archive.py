@@ -56,7 +56,8 @@ def test_round_trip(tree: Path, tmp_path: Path) -> None:
     assert files["src/empty/"] == b""
     assert files["src/zero.txt"] == b""
     assert files["src/café/日本.txt"] == b"unicode"
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(out.stat().st_mode) == 0o600
     assert leftovers(out.parent) == []
 
 
@@ -219,6 +220,7 @@ def test_parent_folder_swapped_fails(tree: Path, tmp_path: Path) -> None:
             write_archive(options, c, lambda _: Password(PASSWORD), err=io.StringIO())
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no mkfifo")
 def test_file_swapped_for_fifo_fails_fast(tree: Path, tmp_path: Path) -> None:
     out = tmp_path / "out/bundle.zip"
     options = args_for([tree], out)
@@ -269,6 +271,7 @@ def test_final_name_appearing_mid_run_not_overwritten(
     assert leftovers(out.parent) == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="--follow-symlinks is rejected on Windows")
 def test_symlinked_root_and_folder_followed(tmp_path: Path) -> None:
     make_tree(tmp_path, {"real/a.txt": "a", "other/b.txt": "b"})
     (tmp_path / "real/linked").symlink_to(tmp_path / "other")
@@ -363,6 +366,7 @@ def test_symlinked_ancestor_is_followed_by_default(tmp_path: Path) -> None:
     assert extract(out) == {"data/a.txt": b"a"}
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the name holds characters Windows filenames cannot")
 def test_name_that_looks_like_a_zip64_locator(tmp_path: Path) -> None:
     """A file name ending in a fake Zip64 locator must not break verification."""
     name = "x" * 3 + "PK\x06\x07" + "y" * 5  # lands exactly 20 bytes before the EOCD
