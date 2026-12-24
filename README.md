@@ -69,7 +69,7 @@ if a download will not start.
 ### Install the CLI
 
 The CLI is published on PyPI and remains source-installable. It needs Python
-3.11 or later, [`uv`](https://docs.astral.sh/uv/), and [Git](https://git-scm.com/).
+3.11 or later and [`uv`](https://docs.astral.sh/uv/).
 
 Run it without installing:
 
@@ -83,7 +83,8 @@ Or install it:
 uv tool install zipseal
 ```
 
-The source install remains available for unreleased code:
+The source install remains available for unreleased code, and also needs
+[Git](https://git-scm.com/) on your `PATH`:
 
 ```sh
 uv tool install git+https://github.com/kgforais1/zipseal.git
