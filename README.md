@@ -69,7 +69,7 @@ if a download will not start.
 ### Install the CLI
 
 The CLI is published on PyPI and remains source-installable. It needs Python
-3.11 or later and [`uv`](https://docs.astral.sh/uv/).
+3.11 or later, [`uv`](https://docs.astral.sh/uv/), and [Git](https://git-scm.com/).
 
 Run it without installing:
 
