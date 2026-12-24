@@ -137,7 +137,7 @@ run unmarked on every matrix job; a real Tk view test stays under `gui`.
 ## Chunks (each a commit, each reviewed)
 
 - [ ] **1. This plan.**
-- [ ] **2. zipcheck/write edge-case coverage.** Add malformed-zip and
+- [x] **2. zipcheck/write edge-case coverage.** Add malformed-zip and
       write-failure tests covering the listed uncovered branches; confirm each
       asserts a real error path.
 - [ ] **3. output/collect/verify/cli/gui/selftest edge-case coverage.** Cover
