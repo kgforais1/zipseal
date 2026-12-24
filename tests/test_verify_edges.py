@@ -31,14 +31,14 @@ def part(tmp_path: Path) -> tuple[Path, list[EntryRecord]]:
 
 def test_verify_part_rejects_a_hash_mismatch(part: tuple[Path, list[EntryRecord]]) -> None:
     path, records = part
-    wrong = [EntryRecord(r.arcname, r.size, r.is_dir, b"\\x00" * 32) for r in records]
+    wrong = [EntryRecord(r.arcname, r.size, r.is_dir, b"\x00" * 32) for r in records]
     with pytest.raises(VerifyError, match="does not match its source"):
         verify_part(path, Password(PASSWORD), wrong)
 
 
 def test_verify_part_rejects_missing_entries(part: tuple[Path, list[EntryRecord]]) -> None:
     path, records = part
-    extra = EntryRecord("extra.txt", 0, False, b"\\x00" * 32)
+    extra = EntryRecord("extra.txt", 0, False, b"\x00" * 32)
     with pytest.raises(VerifyError, match="entries are missing"):
         verify_part(path, Password(PASSWORD), [*records, extra])
 
@@ -67,3 +67,10 @@ def test_verify_inner_drains_the_payload_and_rejects_extra_entries(
     ]
     with pytest.raises(VerifyError, match="holds more than payload.zip"):
         _verify_inner("p.zip", outer_with_extra, [], (len(empty), len(empty)))
+
+
+def test_verify_part_rejects_an_unexpected_entry(part: tuple[Path, list[EntryRecord]]) -> None:
+    path, records = part
+    wrong = [EntryRecord("other.txt", r.size, r.is_dir, r.sha256) for r in records]
+    with pytest.raises(VerifyError, match="unexpected entry"):
+        verify_part(path, Password(PASSWORD), wrong)

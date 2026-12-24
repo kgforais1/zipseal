@@ -1,7 +1,7 @@
 # Plan: raise coverage of edge/failure cases and end-to-end smokes
 
 Date: 2026-12-24
-Status: draft
+Status: complete
 Linked: [`2026-12-23-windows-packaging.md`](2026-12-23-windows-packaging.md) (Slice 5 smokes/M4),
 `TODO.md` "Raise the coverage gate"
 
@@ -148,7 +148,7 @@ run unmarked on every matrix job; a real Tk view test stays under `gui`.
 - [x] **5. Built-artifact round-trip smokes.** Wheel: CLI create/reopen via
       `--password-env`. Frozen apps: keep `--self-test` as the round-trip gate;
       document that only the windowed GUI binary ships.
-- [ ] **6. Docs and gate check.** Update releasing/docs; record measured
+- [x] **6. Docs and gate check.** Update releasing/docs; record measured
       coverage delta; archive plan / update TODO when done.
 
 ## Verification
@@ -159,6 +159,23 @@ run unmarked on every matrix job; a real Tk view test stays under `gui`.
 - `uv run --group ci pre-commit run --all-files` clean.
 - CI green on Ubuntu/macOS/Windows matrix; release-workflow smoke changes proven
   by a `main` dispatch rehearsal (no publish).
+
+## Outcome (2026-12-24)
+
+- Coverage rose from 94.31% (local baseline; 94.53% on the worktree) to
+  **99.89%** locally (`1825/1827` statements; only `collect.py:294-295` are
+  skipped on macOS and run on Linux). `zipcheck.py`, `output.py` and every
+  other measured module are at 100%. The gate moved from 90% to **99%** and
+  the matching `TODO.md` item is gone.
+- Tests: 903 passed, 55 skipped, 49 deselected locally (`-m gui` adds 9).
+- New end-to-end coverage: an unmarked controller create/reopen round trip
+  and a `@pytest.mark.gui` view-level round trip through the window under
+  xvfb; `scripts/smoke_wheel.sh` drives the installed CLI create/reopen in
+  both `ci.yml` and `release.yml`, and the frozen-app smokes log what they
+  proved while keeping `--self-test` as their gate (only the windowed binary
+  ships).
+- Open questions resolved: gate raised to 99%; frozen apps keep `--self-test`
+  (no CLI binary ships); the slow/Zip64 suite stays manual as before.
 
 ## Open questions for review
 
