@@ -10,12 +10,13 @@ is Tk, and any test that needs a real display carries the `gui` marker, which
 
 import os
 import queue
+import stat
 import threading
 import time
 from pathlib import Path
 
 import pytest
-from helpers import leftovers, make_tree
+from helpers import extract, leftovers, make_tree
 
 from zipseal import gui, passwords, pipeline
 from zipseal.errors import Cancelled, UsageError, WriteError
@@ -573,3 +574,28 @@ def test_an_unexpected_exception_is_reported_as_a_bug(
     assert messages(events) == [gui.UNEXPECTED]
     assert controller.take_generated_password() is None
     assert "RuntimeError: job bug" in capsys.readouterr().err
+
+
+def test_controller_round_trips_an_archive(tmp_path: Path) -> None:
+    src = tmp_path / "in2"
+    make_tree(
+        src,
+        {
+            "hello.txt": b"hello\r\n",
+            "binary.bin": bytes(range(256)),
+            "café/日本.txt": b"unicode",
+            "empty/": b"",
+        },
+    )
+    controller = Controller()
+    events = start(controller, spec(tmp_path, paths=[src]), password=PASSWORD, confirm=PASSWORD)
+    assert isinstance(events[-1], Done)
+    out = tmp_path / "out" / "b.zip"
+    files = extract(out, PASSWORD)
+    assert files["in2/hello.txt"] == b"hello\r\n"
+    assert files["in2/binary.bin"] == bytes(range(256))
+    assert files["in2/café/日本.txt"] == b"unicode"
+    assert files["in2/empty/"] == b""
+    if os.name != "nt":
+        assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    assert any(isinstance(event, ProgressUpdate) and event.phase == "verified" for event in events)

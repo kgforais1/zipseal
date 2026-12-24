@@ -142,7 +142,7 @@ run unmarked on every matrix job; a real Tk view test stays under `gui`.
       asserts a real error path.
 - [x] **3. output/collect/verify/cli/gui/selftest edge-case coverage.** Cover
       remaining defensive/error branches with real setups.
-- [ ] **4. GUI end-to-end smoke.** An unmarked controller-level create/reopen
+- [x] **4. GUI end-to-end smoke.** An unmarked controller-level create/reopen
       round trip (runs on every matrix job) plus a `@pytest.mark.gui`
       view-level smoke under xvfb.
 - [ ] **5. Built-artifact round-trip smokes.** Wheel: CLI create/reopen via
