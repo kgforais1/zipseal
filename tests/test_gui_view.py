@@ -136,10 +136,9 @@ def test_create_archive_round_trip_through_the_window(
     view.password.insert(0, PASSWORD)
     view.confirm.insert(0, PASSWORD)
     view._start(dry_run=False)
+    view._poll()  # start the window's own polling loop once
     deadline = time.monotonic() + 30
     while view.status.get() not in ("done", "failed") and time.monotonic() < deadline:
-        for event in view.controller.poll():
-            view._handle(event)
         view.root.update()
         time.sleep(0.01)
     assert view.status.get() == "done"
