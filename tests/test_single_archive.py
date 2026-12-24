@@ -400,3 +400,32 @@ def test_no_progress_lines_when_not_a_tty(tree: Path, tmp_path: Path) -> None:
     with collect_for(options) as c:
         write_archive(options, c, lambda _: Password(PASSWORD), err=err)
     assert "writing part" not in err.getvalue()
+
+
+def test_open_source_rejects_a_synthetic_entry() -> None:
+    from zipseal.collect import DOS_MIN, Collection, FileEntry
+    from zipseal.sources import open_source
+
+    entry = FileEntry(None, (), "MANIFEST.txt", 1, DOS_MIN, 0o644, False, ())
+    with pytest.raises(WriteError, match="synthetic entries cannot be read"):
+        open_source(Collection(), entry)
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Windows open_leaf_at rejects a directory before the type check",
+)
+def test_open_source_checks_the_file_type_when_identity_matches(tree: Path, tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from zipseal.sources import open_source
+
+    options = args_for([tree], tmp_path / "out" / "bundle.zip")
+    with collect_for(options) as c:
+        entry = next(e for e in c.entries if e.arcname == "src/a.txt")
+        (tree / "a.txt").unlink()
+        (tree / "a.txt").mkdir()
+        identity = c.backend.stat_path(tree / "a.txt").identity
+        forged = replace(entry, chain=(*entry.chain[:-1], identity))
+        with pytest.raises(WriteError, match="the file type changed since it was collected"):
+            open_source(c, forged)

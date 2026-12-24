@@ -107,3 +107,45 @@ def test_queued_progress_does_not_hide_cancelling(view) -> None:  # type: ignore
     view._set_busy(True, cancellable=True)  # the next run shows progress again
     view._handle(ProgressUpdate("started", 1, 0))
     assert view.status.get() == "writing part 1 …"
+
+
+@pytest.mark.gui
+def test_create_archive_round_trip_through_the_window(
+    view, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    import os
+    import stat
+    import time
+
+    from helpers import PASSWORD, extract, make_tree
+
+    src = tmp_path / "in"
+    make_tree(
+        src,
+        {
+            "hello.txt": b"hello\r\n",
+            "binary.bin": bytes(range(256)),
+            "café/日本.txt": b"unicode",
+            "empty/": b"",
+        },
+    )
+    out = tmp_path / "out" / "b.zip"
+    out.parent.mkdir()
+    view._add([src])
+    view.output.insert(0, str(out))
+    view.password.insert(0, PASSWORD)
+    view.confirm.insert(0, PASSWORD)
+    view._start(dry_run=False)
+    view._poll()  # start the window's own polling loop once
+    deadline = time.monotonic() + 30
+    while view.status.get() not in ("done", "failed") and time.monotonic() < deadline:
+        view.root.update()
+        time.sleep(0.01)
+    assert view.status.get() == "done"
+    files = extract(out)
+    assert files["in/hello.txt"] == b"hello\r\n"
+    assert files["in/binary.bin"] == bytes(range(256))
+    assert files["in/café/日本.txt"] == b"unicode"
+    assert files["in/empty/"] == b""
+    if os.name != "nt":
+        assert stat.S_IMODE(out.stat().st_mode) == 0o600

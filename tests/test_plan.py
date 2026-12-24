@@ -93,3 +93,8 @@ def test_zip64_choice() -> None:
     assert plan.cost(e, index=0, offset=plan.ZIP32_LIMIT - 50, central_so_far=0).zip64
     assert plan.cost(e, index=0, offset=0, central_so_far=plan.ZIP32_LIMIT - 10).zip64
     assert plan.cost(entry("big", 5 * 2**30), index=0, offset=0, central_so_far=0).zip64
+
+
+def test_admit_fresh_refuses_an_entry_that_does_not_fit() -> None:
+    with pytest.raises(RuntimeError, match="fits_alone"):
+        plan._admit_fresh(plan.PartBudget(plan.Layout(max_size=1)), entry("big", 10_000))

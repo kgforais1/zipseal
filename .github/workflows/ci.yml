@@ -167,6 +167,4 @@ jobs:
       - name: Smoke the wheel
         run: |
           wheel=$(ls dist/zipseal-*-py3-none-any.whl)
-          uvx --from "$wheel" zipseal --version
-          # An isolated env built from the wheel, then the full headless check.
-          uvx --from "$wheel" zipseal --self-test
+          scripts/smoke_wheel.sh "$wheel"

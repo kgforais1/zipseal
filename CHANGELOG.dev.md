@@ -7,6 +7,18 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Added
 
+- Tests cover the remaining statement branches across `zipcheck.py`,
+  `write.py`, `output.py`, `collect.py`, `verify.py`, `cli.py`, `gui.py`,
+  `selftest.py`, `pipeline.py`, `plan.py` and `sources.py`; statement coverage
+  rose from about 94% to about 99.9% and the gate moved from 90% to 99%
+  ([plan](dev-docs/plans/archive/2026-12-24-test-coverage-and-e2e.md)). New
+  end-to-end tests round-trip an archive through the GUI controller (unmarked,
+  all matrix jobs) and through the Tk view under xvfb.
+- `scripts/smoke_wheel.sh` smokes the built wheel through the installed CLI:
+  `--version`, `--self-test`, then a real create/reopen round trip with the
+  password passed only through `--password-env`. `ci.yml` and `release.yml`
+  call it, and the frozen-app smoke steps log what they proved (artifact and
+  shapes); `releasing.md` notes those apps ship only the windowed binary.
 - `release.yml` gains `build-linux`: it builds in a digest-pinned
   `ubuntu:22.04` container on `ubuntu-24.04`, measures the glibc floor from
   the bundled Python/Tcl/Tk, packages an AppImage (pinned `appimagetool`
