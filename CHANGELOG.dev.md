@@ -7,6 +7,11 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Added
 
+- `scripts/smoke_wheel.sh` smokes the built wheel through the installed CLI:
+  `--version`, `--self-test`, then a real create/reopen round trip with the
+  password passed only through `--password-env`. `ci.yml` and `release.yml`
+  call it, and the frozen-app smoke steps log what they proved (artifact and
+  shapes); `releasing.md` notes those apps ship only the windowed binary.
 - `release.yml` gains `build-linux`: it builds in a digest-pinned
   `ubuntu:22.04` container on `ubuntu-24.04`, measures the glibc floor from
   the bundled Python/Tcl/Tk, packages an AppImage (pinned `appimagetool`

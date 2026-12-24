@@ -145,7 +145,7 @@ run unmarked on every matrix job; a real Tk view test stays under `gui`.
 - [x] **4. GUI end-to-end smoke.** An unmarked controller-level create/reopen
       round trip (runs on every matrix job) plus a `@pytest.mark.gui`
       view-level smoke under xvfb.
-- [ ] **5. Built-artifact round-trip smokes.** Wheel: CLI create/reopen via
+- [x] **5. Built-artifact round-trip smokes.** Wheel: CLI create/reopen via
       `--password-env`. Frozen apps: keep `--self-test` as the round-trip gate;
       document that only the windowed GUI binary ships.
 - [ ] **6. Docs and gate check.** Update releasing/docs; record measured
