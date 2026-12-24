@@ -140,7 +140,7 @@ run unmarked on every matrix job; a real Tk view test stays under `gui`.
 - [x] **2. zipcheck/write edge-case coverage.** Add malformed-zip and
       write-failure tests covering the listed uncovered branches; confirm each
       asserts a real error path.
-- [ ] **3. output/collect/verify/cli/gui/selftest edge-case coverage.** Cover
+- [x] **3. output/collect/verify/cli/gui/selftest edge-case coverage.** Cover
       remaining defensive/error branches with real setups.
 - [ ] **4. GUI end-to-end smoke.** An unmarked controller-level create/reopen
       round trip (runs on every matrix job) plus a `@pytest.mark.gui`

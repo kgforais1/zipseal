@@ -547,3 +547,29 @@ def test_save_as_opens_in_the_folder_with_only_the_name(tmp_path: Path) -> None:
     assert save_as_start("~no-such-user-zipseal.zip") == ("", "~no-such-user-zipseal.zip")
     # A folder that does not exist yet is left to the dialog's default.
     assert save_as_start(f"{tmp_path}/missing/bundle.zip") == ("", "bundle.zip")
+
+
+def test_existing_outputs_hides_a_folder_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zipseal.fs import get_backend
+
+    def boom(self: object, path: Path) -> list[str]:
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(type(get_backend()), "listdir", boom)
+    assert existing_outputs(options_for(tmp_path)) == []
+
+
+def test_an_unexpected_exception_is_reported_as_a_bug(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def boom(*args: object, **kwargs: object) -> int:
+        raise RuntimeError("job bug")
+
+    monkeypatch.setattr(gui, "run_job", boom)
+    controller = Controller()
+    events = start(controller, spec(tmp_path), generate=True)
+    assert messages(events) == [gui.UNEXPECTED]
+    assert controller.take_generated_password() is None
+    assert "RuntimeError: job bug" in capsys.readouterr().err
