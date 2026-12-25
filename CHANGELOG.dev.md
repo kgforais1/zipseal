@@ -142,6 +142,9 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- Pruned completed Windows-port items from `TODO.md`: the Windows GUI zip,
+  the Windows backend, Windows CLI support and the Windows archive matrix
+  have all shipped, and the stale draft PR #26 is closed.
 - The whole fast suite runs on `windows-2025` x Python 3.11/3.13 in `ci.yml`
   and in the release gates, replacing the separate `check-windows` job. The
   POSIX-only tests carry per-test or per-module skips with reasons, and the

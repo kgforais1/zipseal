@@ -18,20 +18,6 @@ An item that needs more than a few lines of thought gets a plan in
 ## Later
 
 - Add drag-and-drop to the GUI via `tkinterdnd2` ([GUI plan](dev-docs/plans/2026-10-10-gui.md)).
-- Ship the Windows GUI as a downloadable zip once the core filesystem port
-  lands. The macOS and Linux apps are covered by the executables plan; the
-  CLI remains source-installable from GitHub with `uv tool install`.
-  ([executables plan](dev-docs/plans/2026-11-02-gui-executables.md),
-  [Windows port plan](dev-docs/plans/2026-11-21-windows-core-port.md)).
-- Port the core's filesystem layer to Windows before shipping the Windows
-  GUI: the `collect`/`sources`/`verify`/`output` paths use POSIX-only
-  `O_DIRECTORY`, `O_NOFOLLOW`, `dir_fd` and `os.fwalk`, so the Windows app
-  launches but cannot create archives. A production-parity backend
-  abstraction is estimated at 15–26 person-days (3–5 focused weeks); a weak
-  stdlib prototype is not shippable under the current security claims.
-  PR #26 is the draft build half; see
-  [the plan](dev-docs/plans/2026-11-21-windows-core-port.md) and
-  [the investigation](dev-docs/investigations/2026-11-21-windows-core-portability.md).
 - Reject archive path components that end in a dot or a space on Windows:
   extraction normalises them, so a name like `report.` can collide with
   `report` and round-trip wrongly. The collision check only folds case today.
@@ -41,12 +27,6 @@ An item that needs more than a few lines of thought gets a plan in
   `NtQueryDirectoryFile` waits synchronously on the SMB server, so collection
   can hang for the OS retry period. A cancellable wait or a preflight
   reachability probe would give a bounded failure.
-- Make the CLI exit with a clear "Windows is not supported yet" message
-  instead of raising `AttributeError` from the POSIX-only filesystem layer
-  when a Windows user tries to create an archive. The README now states the
-  limit; a startup guard would be kinder. Do it with
-  [the port](dev-docs/plans/2026-11-21-windows-core-port.md), or sooner if a
-  Windows user reports the traceback.
 - Ship Linux arm64 and Windows arm64 GUI executables once someone asks —
   deferred as non-goals in the
   [executables plan](dev-docs/plans/2026-11-02-gui-executables.md), where the
@@ -89,8 +69,6 @@ An item that needs more than a few lines of thought gets a plan in
   name and the next run stops on the leftover `.temp` file, as SPEC §6.8
   requires, once a way to kill a child deterministically exists. (With
   `--force`, old final-named parts remain until publish.)
-- Run the full Windows archive path once Slice 4 lands: create, verify and
-  open on `windows-2025` (the current job only collects and reads sources).
 - Consider `--format 7z`, `--oversize=volumes` and `--tight` (`SPEC.md` §6.2, §6.4, §6.7).
 - Run the `7zz` interop tests on Linux: the `ubuntu-latest` image's `7zip`
   package ships `7z`, `7za` and `7zr`, not `7zz`, so `tests/test_sevenzip.py`
