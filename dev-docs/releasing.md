@@ -1,6 +1,6 @@
 # Releasing zipseal-gui
 
-Last reviewed: 2026-12-02
+Last reviewed: 2026-12-24
 
 The operator's runbook for the frozen GUI apps. The design and the phase order
 are in
@@ -217,7 +217,11 @@ disk through stdin, never argv, and are deleted after use.
    `build-macos` freezes the unsigned `.app`, `build-linux` builds and
    smoke-tests the AppImage and tarball, and `build-windows` freezes the
    Windows app, packs the zip and smokes the extracted artifact
-   (`--self-test`, then launch). `sign-macos` waits for the
+   (`--self-test`, then launch). The frozen apps ship only the windowed
+   `zipseal-gui` binary (`console=False`), so `--self-test` (create, verify
+   and reopen four shapes in memory) is their functional gate plus the launch
+   check; the wheel smoke in `check-audit` is what drives the installed CLI
+   create/reopen round trip (`scripts/smoke_wheel.sh`). `sign-macos` waits for the
    maintainer's approval on the `release` environment
    (one-account control, accepted 2026-11-17 — see the environment section).
    Approve only after confirming the run's commit is on `main`; that approval

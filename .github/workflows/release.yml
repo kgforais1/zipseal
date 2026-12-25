@@ -192,13 +192,23 @@ jobs:
       # --no-group ci keeps the audit scope to app + build.
       - run: uv sync --locked --no-build --no-install-project --group ci
       - run: uv export --locked --no-dev --group build --no-group ci --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
-      - run: uv run --locked --no-build --no-sync --group ci pip-audit -r "$RUNNER_TEMP/req.txt"
+      # Pillow is build-only (icons.py packs the app's own SVG rasters into the
+      # .ico) and GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 needs ImageMath on a
+      # crafted TIFF, so it does not apply here. Pillow 13.0.0 is the latest
+      # release and has no fix yet; ignore this one advisory until then, and
+      # fail the job on or after 2027-03-01 so the ignore cannot outlive a fix.
+      - name: Pillow advisory ignore expiry
+        run: |
+          if [ "$(date -u +%Y%m%d)" -ge 20270301 ]; then
+            echo "::error::CVE-2026-137940 ignore expired; check for a Pillow fix and remove --ignore-vuln"
+            exit 1
+          fi
+      - run: uv run --locked --no-build --no-sync --group ci pip-audit -r "$RUNNER_TEMP/req.txt" --ignore-vuln CVE-2026-137940
       - name: Smoke the wheel
         run: |
           uv build
           wheel=$(ls dist/zipseal-*-py3-none-any.whl)
-          uvx --from "$wheel" zipseal --version
-          uvx --from "$wheel" zipseal --self-test
+          scripts/smoke_wheel.sh "$wheel"
 
   build-macos:
     name: Build macOS app
@@ -239,7 +249,9 @@ jobs:
           JSON
       # A real gate: --self-test creates, verifies and reopens an archive in
       # memory without a window, so it works on a runner with no window
-      # server. The watchdog bounds a hung binary (macOS has no `timeout`).
+      # server. Frozen apps ship only this windowed binary (console=False);
+      # the wheel smoke in check-audit is the one that drives the CLI entry
+      # point. The watchdog bounds a hung binary (macOS has no `timeout`).
       - name: Self-test the built app
         run: |
           app="dist/${{ steps.version.outputs.version }}/zipseal-gui.app"
@@ -251,6 +263,7 @@ jobs:
           wait "$pid" && code=0 || code=$?
           kill "$watchdog" 2>/dev/null || true
           test "$code" -eq 0
+          echo "zipseal: self-test ok: zipseal-gui.app (4 shapes, exit $code)"
       # Advisory: the runner has no interactive window server, and the plan's
       # contract lets this check be advisory because the job still gates on
       # codesign/spctl/stapler and the manual acceptance. The smoke test runs
@@ -408,12 +421,15 @@ jobs:
                 kill "$pid" 2>/dev/null || true
                 exit 1
               fi
+              echo "zipseal: window found: $LABEL"
               kill "$pid" 2>/dev/null || true
               wait "$pid" 2>/dev/null || true
             ' _ "$@"
           }
           # The functional gate first: no display is needed for it, but it
-          # runs the same artifact the window check runs.
+          # runs the same artifact the window check runs. Frozen apps ship only
+          # this windowed binary (console=False); the wheel smoke in
+          # check-audit drives the CLI entry point.
           selftest() {
             label="$1"
             shift
@@ -425,6 +441,7 @@ jobs:
               wait "$pid" && code=0 || code=$?
               kill "$watchdog" 2>/dev/null || true
               test "$code" -eq 0
+              echo "zipseal: self-test ok: $LABEL (4 shapes, exit $code)"
             ' _ "$@"
           }
           selftest "AppImage" "$appimage" --appimage-extract-and-run
@@ -508,7 +525,8 @@ jobs:
           Compress-Archive -Path "dist/$version/zipseal-gui" -DestinationPath "dist/$version/zipseal-gui-$version-windows-x64.zip"
       # Prove the artifact, not the build tree: extract it, self-test it
       # (a real gate; the windowed exe has no console, so the exit code is the
-      # signal), then launch it and confirm it stays alive.
+      # signal), then launch it and confirm it stays alive. Frozen apps ship
+      # only this windowed binary; the wheel smoke drives the CLI entry point.
       - name: Smoke the extracted artifact
         shell: pwsh
         run: |
@@ -520,9 +538,11 @@ jobs:
           if (-not $exe) { Write-Error "no zipseal-gui.exe in the extracted zip"; exit 1 }
           $check = Start-Process -FilePath $exe.FullName -ArgumentList "--self-test" -PassThru -Wait
           if ($check.ExitCode -ne 0) { Write-Error "--self-test exited $($check.ExitCode)"; exit 1 }
+          Write-Host "zipseal: self-test ok: zipseal-gui.exe (4 shapes, exit 0)"
           $app = Start-Process -FilePath $exe.FullName -PassThru
           Start-Sleep -Seconds 10
           if ($app.HasExited) { Write-Error "the app exited during the launch smoke"; exit 1 }
+          Write-Host "zipseal: launch ok: zipseal-gui.exe alive after 10s"
           Stop-Process -Id $app.Id -Force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

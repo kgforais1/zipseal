@@ -159,3 +159,87 @@ def test_gui_rejects_extra_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
     # No Tk here: the usage error comes back before selftest is imported.
     monkeypatch.setattr(sys, "argv", ["zipseal-gui", "--self-test", "extra"])
     assert gui.main() == 1
+
+
+def test_members_rejects_a_part_that_is_not_hidden_names(tmp_path: Path) -> None:
+    from helpers import PASSWORD, archive, make_tree
+
+    src = tmp_path / "src"
+    make_tree(src, {"a.txt": b"x"})
+    out = tmp_path / "b.zip"
+    archive([src], out)
+    with pytest.raises(RuntimeError, match="not one payload"):
+        selftest._members([out], PASSWORD, True)
+
+
+def test_check_variant_reports_a_failed_or_empty_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zipseal.options import Options
+
+    options = Options(paths=[], output=tmp_path / "out" / "bundle.zip")
+    monkeypatch.setattr(selftest, "run_job", lambda *args, **kwargs: 1)
+    with pytest.raises(RuntimeError, match="plain: exit 1"):
+        selftest._check_variant("plain", options, "test-password-long", {})
+
+    monkeypatch.setattr(selftest, "run_job", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(selftest, "_parts", lambda output: [])
+    with pytest.raises(RuntimeError, match="plain: no output"):
+        selftest._check_variant("plain", options, "test-password-long", {})
+
+
+def test_check_variant_reports_output_mismatches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zipseal.options import Options
+
+    options = Options(paths=[], output=tmp_path / "out" / "bundle.zip")
+    monkeypatch.setattr(selftest, "run_job", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(selftest, "_parts", lambda output: [tmp_path / "x.zip"])
+    monkeypatch.setattr(
+        selftest,
+        "_members",
+        lambda *args: {"input/a.txt": b"wrong", "input/empty/": b""},
+    )
+    with pytest.raises(RuntimeError, match="plain: contents differ"):
+        selftest._check_variant("plain", options, "test-password-long", {"a.txt": b"right"})
+
+    monkeypatch.setattr(selftest, "_members", lambda *args: {"input/a.txt": b"right"})
+    with pytest.raises(RuntimeError, match="plain: no empty folder entry"):
+        selftest._check_variant("plain", options, "test-password-long", {"a.txt": b"right"})
+
+
+def test_gui_self_test_reports_a_broken_import(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import builtins
+
+    import zipseal.gui as gui
+
+    real_import = builtins.__import__
+
+    def fake_import(name: str, *args: object, **kwargs: object) -> object:
+        if name.startswith("zipseal.selftest"):
+            raise RuntimeError("broken bundle")
+        return real_import(name, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    monkeypatch.setattr(sys, "argv", ["zipseal-gui", "--self-test"])
+    assert gui.main() == EXIT_WRITE
+    captured = capsys.readouterr()
+    assert "zipseal: self-test failed: broken bundle" in captured.err
+    assert captured.out == ""
+
+
+def test_gui_main_hands_off_to_the_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    import zipseal
+    import zipseal.gui as gui
+
+    fake = types.ModuleType("zipseal.gui_view")
+    fake.run = lambda: 7  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "zipseal.gui_view", fake)
+    monkeypatch.setattr(zipseal, "gui_view", fake, raising=False)
+    monkeypatch.setattr(sys, "argv", ["zipseal-gui"])
+    assert gui.main() == 7
