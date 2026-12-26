@@ -149,6 +149,9 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- `--gui-smoke` clicks Create archive and runs the normal `View.run()` loop,
+  and a timeout reports the deadline and last status.
+- The Windows release smoke bounds `--self-test` and `--gui-smoke` at 120s.
 - Pruned completed Windows-port items from `TODO.md`: the Windows GUI zip,
   the Windows backend, Windows CLI support and the Windows archive matrix
   have all shipped, and the stale draft PR #26 is closed.

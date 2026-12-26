@@ -556,7 +556,12 @@ jobs:
           Expand-Archive -Path "dist/$version/zipseal-gui-$version-windows-x64.zip" -DestinationPath $fresh
           $exe = Get-ChildItem -Path $fresh -Filter zipseal-gui.exe -Recurse | Select-Object -First 1
           if (-not $exe) { Write-Error "no zipseal-gui.exe in the extracted zip"; exit 1 }
-          $check = Start-Process -FilePath $exe.FullName -ArgumentList "--self-test" -PassThru -Wait
+          $check = Start-Process -FilePath $exe.FullName -ArgumentList "--self-test" -PassThru
+          if (-not $check.WaitForExit(120000)) {
+            Stop-Process -Id $check.Id -Force
+            Write-Error "--self-test timed out"
+            exit 1
+          }
           if ($check.ExitCode -ne 0) { Write-Error "--self-test exited $($check.ExitCode)"; exit 1 }
           Write-Host "zipseal: self-test ok: zipseal-gui.exe (4 shapes, exit 0)"
           $gui = Start-Process -FilePath $exe.FullName -ArgumentList "--gui-smoke" -PassThru

@@ -531,11 +531,7 @@ def set_icon(root: tk.Tk) -> bool:
 
 
 def smoke(timeout: float = 60.0) -> None:
-    """Drive the window through one create-and-reopen round trip.
-
-    Fills the real fields from a synthetic tree, pumps its polling loop, then
-    decrypts the output and compares every byte; needs a display.
-    """
+    """Click Create archive, run View.run(), then decrypt and compare every byte."""
     password = secrets.token_urlsafe(24)
     with tempfile.TemporaryDirectory(prefix="zipseal-gui-smoke-") as folder:
         work = Path(folder)
@@ -560,19 +556,24 @@ def smoke(timeout: float = 60.0) -> None:
             view.output.insert(0, str(out))
             view.password.insert(0, password)
             view.confirm.insert(0, password)
-            view._start(dry_run=False)
-            view._poll()
             deadline = time.monotonic() + timeout
-            while (
-                not failures
-                and view.status.get() not in ("done", "failed")
-                and time.monotonic() < deadline
-            ):
-                root.update()
-                time.sleep(0.01)
-            if failures or view.status.get() != "done":
+
+            def watch() -> None:
+                finished = view.status.get() in ("done", "failed")
+                if failures or finished or time.monotonic() >= deadline:
+                    root.quit()
+                else:
+                    root.after(POLL_MS, watch)
+
+            root.after(0, view.run_button.invoke)
+            root.after(POLL_MS, watch)
+            view.run()
+            status = view.status.get()
+            if failures or status != "done":
                 view.controller.cancel()
-                reason = failures[0] if failures else view.status.get() or "timed out"
+                reason = failures[0] if failures else status or "failed"
+                if not failures and status != "failed" and time.monotonic() >= deadline:
+                    reason = f"timed out after {timeout:g}s (last status: {status or 'none'})"
                 raise RuntimeError(reason)
         finally:
             messagebox.showerror = show_error
