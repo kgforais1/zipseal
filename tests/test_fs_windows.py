@@ -588,6 +588,20 @@ def test_open_source_reads_every_entry(tree: Path) -> None:
             assert sum(len(chunk) for chunk in chunks) == entry.size
 
 
+def test_same_size_rewrite_is_refused(tree: Path) -> None:
+    c, _ = run([tree / "tree"], tree)
+    with c:
+        entry = next(e for e in c.entries if e.arcname == "tree/a.txt")
+        path = tree / "tree" / "a.txt"
+        before = c.backend.stat_path(path).mtime
+        assert entry.source_mtime == before
+        path.write_bytes(b"b")  # same length as b"a"
+        os.utime(path, (before + 2, before + 2))
+        with pytest.raises(WriteError, match="file modification time changed"):
+            for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                pass
+
+
 def test_source_swapped_for_junction_is_refused(tree: Path) -> None:
     c, _ = run([tree / "tree"], tree)
     with c:

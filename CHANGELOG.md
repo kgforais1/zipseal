@@ -11,6 +11,13 @@ All notable user-facing changes are documented here. The format follows
 - `zipseal-gui --gui-smoke` needs a display and drives the real window through
   a synthetic create-and-reopen round trip with an internal random password.
 
+### Changed
+
+- A source whose size or modification time changed since collection
+  (including a source rewritten in place at the same size or only `touch`ed)
+  now stops the run
+  ([plan](dev-docs/plans/archive/2026-12-26-source-rewrite-detection.md)).
+
 ## [0.4.0] - 2026-12-26
 
 ### Added

@@ -1,6 +1,6 @@
 # TODO
 
-Last reviewed: 2026-12-24
+Last reviewed: 2026-12-26
 
 Future work only. Each item is something nobody has started or finished.
 
@@ -13,7 +13,10 @@ An item that needs more than a few lines of thought gets a plan in
 
 ## Next
 
-- Nothing scheduled. Pick from Later.
+- Explore distribution and promotion options beyond GitHub Releases, PyPI and
+  the unsigned GUI zips: the Microsoft Store (MSIX), Apple code signing and
+  notarization for the macOS app, and other publication channels worth
+  pursuing.
 
 ## Later
 
@@ -38,12 +41,6 @@ An item that needs more than a few lines of thought gets a plan in
   mainly needs a check that the arm64 python-build-standalone ships Tcl/Tk.
   Manual acceptance is possible with Windows 11 ARM under Parallels on the
   Apple Silicon Mac.
-- Detect a source rewritten in place to the same size between collection and
-  reading: identity and size still match, the writer hashes the new bytes and
-  verification agrees with them, so nothing fails. Record each file's mtime at
-  collection and compare it (plus size) when opening, or hash the source once
-  during collection. `SPEC.md` §6.5's "A source that changes between
-  collection and reading stops the run" is broader than what is enforced.
 - Add an output-parent swap test and Unicode names to the round-trip strategy:
   both were left open in
   [the built-app tests plan](dev-docs/plans/archive/2026-12-22-built-app-tests.md).

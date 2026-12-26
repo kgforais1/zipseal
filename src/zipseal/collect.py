@@ -34,6 +34,9 @@ class FileEntry:
     mode: int  # permission bits only
     is_dir: bool
     chain: tuple[StatId, ...]  # identity of each component in relparts
+    # Raw fs mtime in seconds for files (None for dirs and synthetic entries);
+    # `mtime` is the clamped zip timestamp, not usable for change detection.
+    source_mtime: float | None = None
 
 
 @dataclass
@@ -148,6 +151,7 @@ class _Walker:
                 mode=st.mode,
                 is_dir=is_dir,
                 chain=chain,
+                source_mtime=None if is_dir else st.mtime,
             )
         )
 

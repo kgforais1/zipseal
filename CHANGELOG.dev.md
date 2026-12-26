@@ -535,6 +535,9 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- Same-size source rewrite tests write replacement bytes with `write_bytes`,
+  so Windows text-mode newline translation cannot change the file size and
+  trip the size check before the modification-time check.
 - `release.yml`'s `check-audit` ignores the build-only Pillow advisory
   GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (no fixed release yet; zipseal only
   opens its own rendered PNGs) and fails the job on or after 2027-03-01 so the

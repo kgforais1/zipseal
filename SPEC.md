@@ -344,16 +344,25 @@ ships unsigned starting with v0.4.0; its manual acceptance is pending (see
 - `.temp` files are opened with `O_CREAT | O_EXCL | O_NOFOLLOW`, so a
   planted file or symlink is never written through.
 - A source that changes between collection and reading stops the run.
-  Collection records the device, inode and type of every file and of every
-  directory on the path to it, plus each file's size. Reading starts from a
-  directory descriptor held since collection. It opens the path one
-  component at a time and `fstat`s each one against the record before going
-  further. On POSIX the leaf is opened with `O_NONBLOCK`, so a file swapped
-  for a FIFO is rejected by type instead of blocking the open; Windows has
-  no `O_NONBLOCK` or `set_blocking`, so the leaf is opened blocking and a
-  swap is caught by the identity and type checks. The writer also counts
-  the bytes it reads. A swapped file or folder, a file replaced by a symlink
-  or FIFO, or a size change all fail.
+  Collection records the identity and type of every file and of every
+  directory on the path to it, plus each file's size and raw modification
+  time. Reading starts from a directory descriptor held since collection. It
+  opens the path one component at a time and `fstat`s each one against the
+  record before going further. On POSIX the leaf is opened with `O_NONBLOCK`,
+  so a file swapped for a FIFO is rejected by type instead of blocking the
+  open; Windows has no `O_NONBLOCK` or `set_blocking`, so the leaf is opened
+  blocking and a swap is caught by the identity and type checks. At the leaf
+  the writer checks identity, type, size and modification time against the
+  record, then counts the bytes it reads; after the last byte it checks size
+  and modification time once more on the open handle. A swapped file or
+  folder, a file replaced by a symlink or FIFO, a size change, or a
+  modification-time change all fail. The check compares filesystem metadata,
+  not contents, so an in-place rewrite that leaves both size and modification
+  time unchanged is not detected: a rewrite within the timestamp resolution
+  of the comparison (filesystem granularity or float rounding, whichever is
+  coarser; about 238 ns at current epoch values), or one whose writer restores
+  the old timestamp. A timestamp-only change such as `touch` also stops the
+  run.
 - Traversal has two policies. The folder that holds each input is opened
   by its path as given, so symlinks above the input (such as macOS's `/tmp`)
   resolve normally. From the input itself downwards, by default, every

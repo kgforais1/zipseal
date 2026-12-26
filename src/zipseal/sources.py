@@ -42,8 +42,13 @@ def open_source(collection: Collection, entry: FileEntry) -> Handle:
             st = backend.fstat(fd)
             if st.identity != ident:
                 raise _changed(entry, "the file" if i == last else "a folder above it")
-            if i == last and st.kind != "file":
-                raise _changed(entry, "the file type")
+            if i == last:
+                if st.kind != "file":
+                    raise _changed(entry, "the file type")
+                if st.size != entry.size:
+                    raise _changed(entry, "the file size")
+                if entry.source_mtime is not None and st.mtime != entry.source_mtime:
+                    raise _changed(entry, "the file modification time")
         backend.set_blocking(fd, True)
         for other in owned[:-1]:
             backend.close(other)
@@ -82,5 +87,13 @@ def read_chunks(
             yield chunk
         if total != entry.size:
             raise _changed(entry, "the file size")
+        try:
+            st = backend.fstat(fd)
+        except OSError:
+            raise _changed(entry, "the file") from None
+        if st.size != entry.size:
+            raise _changed(entry, "the file size")
+        if entry.source_mtime is not None and st.mtime != entry.source_mtime:
+            raise _changed(entry, "the file modification time")
     finally:
         backend.close(fd)
