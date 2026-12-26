@@ -6,6 +6,8 @@ All notable user-facing changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
 ### Added
 
 - On Windows, `--password-file` now warns when the file's permissions let other
