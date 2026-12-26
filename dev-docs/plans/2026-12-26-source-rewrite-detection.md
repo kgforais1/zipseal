@@ -32,22 +32,27 @@ writer and dry runs stay cheap.
   `None`; `open_source` already refuses entries whose `root` is `None`.
   The default at the end keeps every positional `FileEntry(...)` constructor
   working unchanged.
-- `open_source` (`src/zipseal/sources.py`) checks the leaf handle's `fstat`
-  after the existing identity and type checks:
+- `open_source` (`src/zipseal/sources.py`) keeps the existing per-component
+  identity check for every path component. The leaf checks (`i == last`) run
+  after the existing identity and type checks, never on ancestor directories:
   - `st.size != entry.size` → `_changed(entry, "the file size")`.
   - `entry.source_mtime is not None and st.mtime != entry.source_mtime` →
     `_changed(entry, "the file modification time")`.
 
-  The comparison is exact float equality: both sides are `Stat.mtime` from
-  the same backend path (`os.stat`/`os.fstat` on POSIX, `_stat_of` from
-  `BY_HANDLE_FILE_INFORMATION`/`FILE_BASIC_INFORMATION` on Windows), so an
-  untouched file gives the identical value and no arithmetic is involved.
-  No change is needed in `fs.py` or `fs_windows.py`; both already expose
-  `Stat.mtime`.
+  The timestamp comparison is exact float equality. Both sides are
+  `Stat.mtime` from the same backend function (`os.stat`/`os.fstat` on POSIX;
+  on Windows `_stat_of` in `_winapi.py`, which computes
+  `(LastWriteTime - UNIX_EPOCH) / 10_000_000` from `FILE_BASIC_INFORMATION`),
+  so an untouched file yields the identical float: no precision is lost
+  between collection and check. Comparing against `os.stat().st_mtime` on
+  Windows would not be exact, because CPython builds that from seconds and
+  nanoseconds separately and can differ by one ulp. No change is needed in
+  `fs.py` or `fs_windows.py`; both already expose `Stat.mtime`.
 - `read_chunks` keeps the byte-count checks (growth past `entry.size` and a
   short read fail mid-stream, bounding the read to `size + 1` bytes). After
-  the loop reaches `entry.size`, it `fstat`s the same open handle and fails
-  with the same errors if `st.size != entry.size` or
+  the loop reaches `entry.size`, still inside the `try` body and before the
+  `finally` that closes the handle, it `fstat`s the same open handle and
+  fails with the same errors if `st.size != entry.size` or
   `entry.source_mtime is not None and st.mtime != entry.source_mtime`. This
   catches a same-size rewrite that happens while the file is being read, not
   just before it is opened. Whether the read is verified (`--no-verify` or
@@ -59,20 +64,24 @@ writer and dry runs stay cheap.
 ## SPEC change
 
 Rewrite the source-changes bullet in `SPEC.md` §6.5 to match what the code
-enforces:
+enforces (leave the "original sketch" line at §4 that lists `FileEntry` fields
+unchanged; it is explicitly the historical sketch):
 
-- collection records device, inode, type, size and the raw modification time
-  of each file;
+- collection records the identity and type of every file and of every
+  directory on the path to it, plus each file's size and raw modification
+  time ("identity", not POSIX-only device and inode terms, since Windows
+  records volume serial and file index);
 - opening re-checks the path components, the leaf's identity and type, and
   the leaf's size and modification time;
 - the end of the read re-checks size and modification time, so a rewrite
   during the read also stops the run;
 - state the limit plainly: the check compares filesystem metadata, not file
   contents, so an in-place rewrite that leaves both size and modification
-  time unchanged is not detected. That covers a rewrite within the
-  filesystem's timestamp granularity, or one whose writer restores the old
-  timestamp. A timestamp-only change (for example `touch`) also stops the
-  run: the check is conservative.
+  time unchanged is not detected. That covers a rewrite within the timestamp
+  resolution of the comparison (filesystem granularity or float rounding,
+  whichever is coarser; about 238 ns at current epoch values) or one whose
+  writer restores the old timestamp. A timestamp-only change (for example
+  `touch`) also stops the run: the check is conservative.
 
 ## Non-goals
 
@@ -84,41 +93,54 @@ enforces:
 
 ## Tests
 
-- `tests/test_single_archive.py` (POSIX, default suite):
+- `tests/test_single_archive.py` (default suite, runs on macOS, Linux and the
+  `windows-2025` CI leg; the new tests must be Windows-safe and need no
+  `skipif`):
   - Rewrite a collected file in place with different bytes of the same length
     and a later mtime (`os.utime` with the original mtime plus two seconds, so
     the test does not depend on timestamp granularity); `write_archive` raises
     `WriteError` matching `"modification time changed since it was collected"`,
-    writes no output and leaves no `.temp` file.
+    writes no final output and leaves no `.temp` file (`not out.exists()` and
+    `leftovers(out.parent) == []`).
   - Apply the same rewrite from a chunk callback during `read_chunks`; the
-    read ends with the same `WriteError` and the archive run fails.
+    read ends with the same `WriteError` and the archive run fails (covers the
+    post-read mtime check).
   - Rewrite a file whose original and new timestamps are both before the zip
-    range (for example 1970-01-01 and 1975-01-01) at the same size; the run
+    range (for example 1975-01-01 and 1979-01-01) at the same size; the run
     still fails. This proves the comparison uses the raw timestamp, not the
     clamped `FileEntry.mtime` `datetime`.
   - `touch` only (utime advances with the same bytes) also fails, locking in
     the conservative behavior described in SPEC.
-  - Extend or truncate a collected file before `write_archive`: the error is
-    the size error and appears before any output part is created.
+  - Extend or truncate a collected file before `write_archive`: the run fails
+    with the size error; the `.temp` file created before the read is cleaned
+    up, so `not out.exists()` and `leftovers(out.parent) == []` hold.
   - Direct `open_source` call on a rewritten collected entry raises the
     modification-time error (close path cleanup stays covered).
-- `tests/test_collect.py`:
-  - A collected file's `FileEntry.source_mtime` equals `os.stat(path).st_mtime`
-    and a directory entry's is `None`.
+  - Cover the post-read size check deterministically with a proxy
+    `collection.backend` whose `fstat` reports a different size on the
+    post-read call (the byte-count path catches changes during the reads
+    themselves, so only a proxy can reach the final size raise).
+- `tests/test_collect.py` (also runs on `windows-2025`):
+  - A collected file's `FileEntry.source_mtime` equals
+    `collection.backend.stat_path(full_path).mtime` (the same backend path,
+    exact on every platform; do not compare with `os.stat().st_mtime` on
+    Windows) and a directory entry's is `None`.
   - Synthetic entries keep `source_mtime is None`.
 - `tests/test_fs_windows.py` (skipped off Windows, run by `windows-2025`):
   - Mirror the same-size rewrite test through the Windows backend (`run`
-    helper then rewrite same size with a later mtime), expecting the
-    modification-time `WriteError`.
+    helper, capture the collected mtime, rewrite same length, then `os.utime`
+    to the captured mtime plus two seconds), expecting the modification-time
+    `WriteError`.
 
 ## Docs and logs
 
 - `SPEC.md` §6.5 bullet updated as above in the implementation commit that
   adds the checks.
-- `TODO.md`: the item is linked from the plan when the plan lands, and deleted
-  when the work completes.
-- `CHANGELOG.md` under `[Unreleased]` → `Changed`: a source rewritten in place
-  to the same size between collection and reading now stops the run.
+- `TODO.md`: the item is already linked to this plan (`TODO.md`, commit
+  `36a8ca8`); delete it when the work completes.
+- `CHANGELOG.md` under `[Unreleased]` → `Changed`: a source whose size or
+  modification time changed since collection (including an in-place same-size
+  rewrite or a `touch`) now stops the run.
 - Completion: set the status to complete, `git mv` the plan to
   `dev-docs/plans/archive/`, update `TODO.md` and the changelog in the same
   commit.
@@ -129,8 +151,8 @@ enforces:
       `FileEntry.source_mtime`, set it in `collect._add`, add the
       `test_collect.py` assertions. No behavior change yet.
 - [ ] **2. Enforce it on open and after the read.** Add the `open_source` and
-      `read_chunks` checks, the POSIX and Windows tests, and the `SPEC.md`
-      §6.5 update.
+      `read_chunks` checks, the `test_single_archive.py` and
+      `tests/test_fs_windows.py` tests, and the `SPEC.md` §6.5 update.
 - [ ] **3. Finish.** Changelog, delete the TODO item, mark the plan complete and
       move it to `dev-docs/plans/archive/`; then the full local verification
       and a fresh review of the whole diff.
@@ -142,5 +164,7 @@ enforces:
 - `uv run --group ci pytest -q --cov=zipseal` (the coverage gate)
 - `uv run basedpyright`
 - `uv run --group ci pre-commit run --all-files`
-- Windows-specific tests run in the `windows-2025` CI job; they are skipped
-  locally on macOS and must be green there before the PR is ready to merge.
+- Windows: the new `test_single_archive.py` tests run in the `windows-2025`
+  leg of the default suite, and `tests/test_fs_windows.py` is skipped locally
+  on macOS; both must be green on `windows-2025` before the PR is ready to
+  merge.
