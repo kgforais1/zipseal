@@ -29,7 +29,8 @@ would each cost in money and work?
   `releasing.md`, not a signing gap.
 - **Linux GUI:** AppImage and `.tar.gz` (x86_64, glibc 2.35+, v0.3.0+), not
   code-signed; releases include `SHA256SUMS` and GitHub build-provenance
-  attestations. Not in AppImageHub, Flathub or the Snap Store.
+  attestations. No entry found in AppImageHub, Flathub or the Snap Store
+  (Snap/Flathub APIs and the AppImageHub feed checked 2026-12-26).
 - **Windows GUI:** unsigned x64 zip (v0.4.0+); SmartScreen, Smart App Control
   and antivirus false positives are expected and documented. No Authenticode
   signature, MSIX, Microsoft Store listing, winget or Scoop manifest. M4
@@ -49,7 +50,7 @@ would each cost in money and work?
 | 8 | Scoop Extras accepts GUI manifests with `url`/`hash`/`extract_dir`/`shortcuts` and `autoupdate`; contribution is a simple PR, no signing requirement, and suits the existing zip directly. | [Scoop concepts](https://scoop.sh/); [ScoopInstaller/Extras](https://github.com/ScoopInstaller/Extras). |
 | 9 | macOS signing/notarization is already complete in `release.yml`; the remaining macOS work is the strict M2 acceptance and keeping the $99/year Apple Developer Program membership active. App Store distribution is not a fit: the app is sold nowhere, is not sandboxed, and users pick arbitrary input/output files. | [Apple Developer Program enrollment](https://developer.apple.com/help/account/membership/program-enrollment/); `release.yml` `sign-macos`; `releasing.md`. |
 | 10 | Official `homebrew/cask` requires notability (30 forks/watchers or 75 stars; self-submission 90 forks/watchers or 225 stars) plus livecheck and Gatekeeper-passing download. zipseal (2 stars, 0 forks) is not eligible now. A personal tap (`brew tap kgforais1/zipseal`) is allowed at any time but has little discovery. | [Package Acceptance Policy](https://docs.brew.sh/Package-Acceptance-Policy); [Acceptable Casks](https://docs.brew.sh/Acceptable-Casks); [How to create and maintain a tap](https://docs.brew.sh/How-to-Create-and-Maintain-a-Tap). |
-| 11 | AppImageHub is a free, low-effort catalog: one data file PR linking the release page; it tests the AppImage offline (zipseal already starts offline and shows the main window), requires a passing desktop file and icon and prefers AppStream metainfo. | [Distributing AppImages](https://docs.appimage.org/packaging-guide/distribution.html); [AppImageHub data](https://github.com/AppImage/appimage.github.io). |
+| 11 | AppImageHub is a free, low-effort catalog: one data file PR linking the release page. Its test requires the AppImage to start without network access and show its main window within 30 seconds, plus a passing desktop file and icon, and it prefers AppStream metainfo. zipseal has no network dependency, but record an offline start before relying on the entry. | [Distributing AppImages](https://docs.appimage.org/packaging-guide/distribution.html); [AppImageHub data](https://github.com/AppImage/appimage.github.io). |
 | 12 | Flathub is not a quick win: builds must be entirely from source with no precompiled binaries (so the PyInstaller freeze is out), dependencies and runtime must be source-built, sandbox portals are mandatory, the project needs a meaningful release history, and the AI policy forbids AI agents from opening/automating submissions and requires human-authored manifests. A Tkinter app would also need portal-based file access instead of native Tk dialogs to work well in the sandbox. Defer. | [Flathub requirements](https://docs.flathub.org/docs/for-app-authors/requirements) (checked 2026-12-26). |
 | 13 | Snap Store has a free publisher account and strict confinement with interfaces such as `home` and `x11`; packaging the frozen tree needs a snapcraft spike and a strict-confinement/Tk file-dialog test (external drives, portals). No Snap packaging exists today. Lower priority than AppImageHub, optional if Linux desktop demand appears. | [Snap confinement](https://snapcraft.io/docs/explanation/security/snap-confinement/); [home interface](https://snapcraft.io/docs/reference/interfaces/home-interface/); [x11 interface](https://snapcraft.io/docs/reference/interfaces/x11-interface/). |
 | 14 | Cheap promotion gaps: GitHub repository homepage URL is blank and only three topics are set; PyPI classifiers omit Windows; README already has badges and copy-paste install commands. Screenshots/logos for the Store must be uploaded to Partner Center (repo policy blocks committed raster images). | GitHub API for `kgforais1/zipseal` (2026-12-26); `pyproject.toml`; `README.md`. |
@@ -73,11 +74,13 @@ would each cost in money and work?
 ## Recommendation
 
 1. **Windows Store MSIX first.** Register a free developer account (individual
-   is simplest; company is free too but needs a legal entity and D-U-N-S or
-   business documents), reserve the `zipseal` name, and run a packaging spike
+   is simplest; company is free too but needs D-U-N-S or business documents),
+   reserve the `zipseal` name, and run a packaging spike
    on `windows-2025`: build an MSIX from the existing PyInstaller onedir
    output with `AppxManifest.xml` (`Windows.Desktop`, x64,
-   `runFullTrust` restricted capability, `Windows.FullTrustApplication`),
+   `runFullTrust` restricted capability, `EntryPoint="Windows.FullTrustApplication"`
+   — the documented equivalent of `uap10:TrustLevel="mediumIL"` plus
+   `uap10:RuntimeBehavior="packagedClassicApp"`),
    store logos rendered from the existing icon generator, and
    `makeappx.exe`. Install the package in a clean Windows VM (test-signed or
    sandbox/dev mode) and run `--self-test` and the GUI round trip before
@@ -87,8 +90,8 @@ would each cost in money and work?
    if nothing is collected). Keep the GitHub zip as the direct-download
    fallback; Store updates require a Store submission per release and
    certification takes a few business days.
-2. **Low-cost discovery in parallel:** add an AppImageHub data PR and AppStream
-   metainfo; add winget and Scoop manifests; set the GitHub repository
+2. **Low-cost discovery in parallel:** add an AppImageHub data PR (after
+   confirming the offline start) and AppStream metainfo; add winget and Scoop manifests; set the GitHub repository
    homepage and more topics (`aes-256`, `file-encryption`, `zip`,
    `encryption`, `desktop-app`, `tkinter`); add the Windows OS classifier to
    `pyproject.toml`.
