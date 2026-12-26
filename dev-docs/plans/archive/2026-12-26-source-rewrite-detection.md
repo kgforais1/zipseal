@@ -1,7 +1,7 @@
 # Plan: detect a source rewritten in place at the same size
 
 Date: 2026-12-26
-Status: in-progress
+Status: complete
 Linked: `TODO.md` "Detect a source rewritten in place to the same size…";
 `SPEC.md` §6.5
 
@@ -152,10 +152,10 @@ enforces (leave the "original sketch" line in §5 Architecture that lists
 - [x] **1. Record the raw modification time.** Add
       `FileEntry.source_mtime`, set it in `collect._add`, add the
       `test_collect.py` assertions. No behavior change yet.
-- [ ] **2. Enforce it on open and after the read.** Add the `open_source` and
+- [x] **2. Enforce it on open and after the read.** Add the `open_source` and
       `read_chunks` checks, the `test_single_archive.py` and
       `tests/test_fs_windows.py` tests, and the `SPEC.md` §6.5 update.
-- [ ] **3. Finish.** Changelog, delete the TODO item, mark the plan complete and
+- [x] **3. Finish.** Changelog, delete the TODO item, mark the plan complete and
       move it to `dev-docs/plans/archive/`; then the full local verification
       and a fresh review of the whole diff.
 
