@@ -13,13 +13,20 @@ An item that needs more than a few lines of thought gets a plan in
 
 ## Next
 
-- Explore distribution and promotion options beyond GitHub Releases, PyPI and
-  the unsigned GUI zips: the Microsoft Store (MSIX), Apple code signing and
-  notarization for the macOS app, and other publication channels worth
-  pursuing.
+- Plan and submit the Windows Store MSIX route recommended by
+  [the distribution investigation](dev-docs/investigations/2026-12-26-distribution-and-signing.md):
+  free developer account, packaging spike on `windows-2025`, `runFullTrust`
+  declaration, Store listing and certification.
 
 ## Later
 
+- Add the low-cost discovery items from
+  [the distribution investigation](dev-docs/investigations/2026-12-26-distribution-and-signing.md):
+  AppImageHub entry and AppStream metainfo, winget and Scoop manifests, the
+  GitHub homepage/topics and Windows PyPI classifier, and a SignPath
+  Foundation application (or Azure Artifact Signing) for direct Windows
+  downloads if the zip stays a primary channel. Revisit a Homebrew tap/cask,
+  Flathub and Snap only as demand and notability justify them.
 - Add drag-and-drop to the GUI via `tkinterdnd2` ([GUI plan](dev-docs/plans/2026-10-10-gui.md)).
 - Reject archive path components that end in a dot or a space on Windows:
   extraction normalises them, so a name like `report.` can collide with
