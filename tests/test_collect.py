@@ -213,6 +213,28 @@ def test_output_inside_input_is_skipped(tmp_path: Path) -> None:
         ]
 
 
+def test_source_mtime_records_raw_timestamp(tmp_path: Path) -> None:
+    make(tmp_path, {"d/a.txt": "x", "d/sub/b.txt": "y"})
+    (tmp_path / "d" / "empty").mkdir()
+    old = 157766400.0  # 1975-01-01, before the zip range clamps to DOS_MIN
+    os.utime(tmp_path / "d/a.txt", (old, old))
+    with run([tmp_path / "d"], tmp_path)[0] as c:
+        by = {e.arcname: e for e in c.entries}
+        entry = by["d/a.txt"]
+        assert entry.mtime == DOS_MIN
+        assert entry.source_mtime == c.backend.stat_path(tmp_path / "d/a.txt").mtime
+        assert entry.source_mtime is not None
+        assert entry.source_mtime == old
+        assert by["d/empty/"].source_mtime is None
+
+
+def test_synthetic_entry_source_mtime_is_none() -> None:
+    from zipseal.collect import FileEntry
+
+    entry = FileEntry(None, (), "MANIFEST.txt", 1, DOS_MIN, 0o644, False, ())
+    assert entry.source_mtime is None
+
+
 def test_timestamps_clamped(tmp_path: Path) -> None:
     make(tmp_path, {"d/old.txt": "", "d/new.txt": "", "d/y2038.txt": "", "d/ok.txt": ""})
     os.utime(tmp_path / "d/old.txt", (0, 0))  # 1970
