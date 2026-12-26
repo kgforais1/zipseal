@@ -13,7 +13,10 @@ An item that needs more than a few lines of thought gets a plan in
 
 ## Next
 
-- Nothing scheduled. Pick from Later.
+- Explore distribution and promotion options beyond GitHub Releases, PyPI and
+  the unsigned GUI zips: the Microsoft Store (MSIX), Apple code signing and
+  notarization for the macOS app, and other publication channels worth
+  pursuing.
 
 ## Later
 
