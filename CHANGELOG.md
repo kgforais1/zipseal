@@ -6,6 +6,11 @@ All notable user-facing changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `zipseal-gui --gui-smoke` needs a display and drives the real window through
+  a synthetic create-and-reopen round trip with an internal random password.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added
