@@ -159,7 +159,7 @@ def test_same_size_rewrite_after_collection_fails(tree: Path, tmp_path: Path) ->
     with collect_for(options) as c:
         path = tree / "a.txt"
         before = c.backend.stat_path(path).mtime
-        path.write_text("HELLO\n")  # same size as "hello\n"
+        path.write_bytes(b"HELLO\n")  # same size as b"hello\n"
         os.utime(path, (before + 2, before + 2))
         with pytest.raises(WriteError, match="file modification time changed"):
             write_archive(options, c, lambda _: Password(PASSWORD), err=io.StringIO())
@@ -179,7 +179,7 @@ def test_same_size_rewrite_during_read_is_refused(tree: Path, tmp_path: Path) ->
             nonlocal rewritten
             if not rewritten:
                 rewritten = True
-                path.write_text("HELLO\n")
+                path.write_bytes(b"HELLO\n")
                 os.utime(path, (before + 2, before + 2))
 
         with pytest.raises(WriteError, match="file modification time changed"):
@@ -200,7 +200,7 @@ def test_same_size_rewrite_between_pre_1980_timestamps_fails(tree: Path, tmp_pat
         entry = next(e for e in c.entries if e.arcname == "src/a.txt")
         assert entry.mtime == DOS_MIN
         assert entry.source_mtime == old
-        path.write_text("HELLO\n")
+        path.write_bytes(b"HELLO\n")
         os.utime(path, (new, new))
         with pytest.raises(WriteError, match="file modification time changed"):
             write_archive(options, c, lambda _: Password(PASSWORD), err=io.StringIO())
@@ -227,7 +227,7 @@ def test_open_source_rejects_same_size_rewrite(tree: Path, tmp_path: Path) -> No
         entry = next(e for e in c.entries if e.arcname == "src/a.txt")
         path = tree / "a.txt"
         before = c.backend.stat_path(path).mtime
-        path.write_text("HELLO\n")
+        path.write_bytes(b"HELLO\n")
         os.utime(path, (before + 2, before + 2))
         with pytest.raises(WriteError, match="file modification time changed"):
             open_source(c, entry)

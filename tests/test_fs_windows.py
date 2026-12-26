@@ -595,7 +595,7 @@ def test_same_size_rewrite_is_refused(tree: Path) -> None:
         path = tree / "tree" / "a.txt"
         before = c.backend.stat_path(path).mtime
         assert entry.source_mtime == before
-        path.write_text("b")  # same length as "a"
+        path.write_bytes(b"b")  # same length as b"a"
         os.utime(path, (before + 2, before + 2))
         with pytest.raises(WriteError, match="file modification time changed"):
             for _chunk in read_chunks(c, entry, lambda _chunk: None):
