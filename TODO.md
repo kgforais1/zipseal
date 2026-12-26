@@ -1,6 +1,6 @@
 # TODO
 
-Last reviewed: 2026-12-24
+Last reviewed: 2026-12-26
 
 Future work only. Each item is something nobody has started or finished.
 
@@ -43,7 +43,8 @@ An item that needs more than a few lines of thought gets a plan in
   verification agrees with them, so nothing fails. Record each file's mtime at
   collection and compare it (plus size) when opening, or hash the source once
   during collection. `SPEC.md` §6.5's "A source that changes between
-  collection and reading stops the run" is broader than what is enforced.
+  collection and reading stops the run" is broader than what is enforced
+  ([plan](dev-docs/plans/2026-12-26-source-rewrite-detection.md)).
 - Add an output-parent swap test and Unicode names to the round-trip strategy:
   both were left open in
   [the built-app tests plan](dev-docs/plans/archive/2026-12-22-built-app-tests.md).
