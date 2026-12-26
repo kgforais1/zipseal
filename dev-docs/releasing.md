@@ -1,6 +1,6 @@
 # Releasing zipseal-gui
 
-Last reviewed: 2026-12-24
+Last reviewed: 2026-12-26
 
 The operator's runbook for the frozen GUI apps. The design and the phase order
 are in
@@ -218,9 +218,12 @@ disk through stdin, never argv, and are deleted after use.
    smoke-tests the AppImage and tarball, and `build-windows` freezes the
    Windows app, packs the zip and smokes the extracted artifact
    (`--self-test`, then launch). The frozen apps ship only the windowed
-   `zipseal-gui` binary (`console=False`), so `--self-test` (create, verify
-   and reopen four shapes in memory) is their functional gate plus the launch
-   check; the wheel smoke in `check-audit` is what drives the installed CLI
+   `zipseal-gui` binary (`console=False`): `--self-test` (create, verify and
+   reopen four shapes in memory) runs on all three, and the Linux (xvfb) and
+   Windows smokes also run `--gui-smoke` through a real Tk window for a
+   create/reopen round trip. macOS has no window server on the runner, so it
+   keeps `--self-test` plus an advisory launch; the M2 manual check covers
+   the window. The wheel smoke in `check-audit` drives the installed CLI
    create/reopen round trip (`scripts/smoke_wheel.sh`). `sign-macos` waits for the
    maintainer's approval on the `release` environment
    (one-account control, accepted 2026-11-17 — see the environment section).
@@ -379,6 +382,12 @@ VM, and that acceptance is **pending** (recorded in `TODO.md`).
 - **M4 (Windows, from the draft release):** run the Windows zip on a Windows 11
   VM; create an archive with a generated password and open it in 7-Zip.
   Record the date and Windows version here. **Pending** (see `TODO.md`).
+  - **v0.4.0 publication deviation (2026-12-26):** the draft assets,
+    `SHA256SUMS` and build attestations were verified and the release was
+    published on the maintainer's explicit instruction without new M2, M3 or
+    M4 manual acceptance ("can't do the manual check now. Just publish").
+    `pypi.yml` then published the v0.4.0 CLI. Clean-account/VM acceptance for
+    v0.4.0 remains open.
   - **v0.3.0 Linux deviation (2026-11-22; 7z t verified 2026-11-23, Ubuntu
     22.04.5 LTS amd64 container on Docker/Colima, no system Python):** the
     maintainer accepts the clean-container check as the Linux acceptance for

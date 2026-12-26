@@ -8,7 +8,7 @@
 ![AES-256](https://img.shields.io/badge/encryption-AES--256-2E7D32)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/kgforais1/zipseal/blob/main/LICENSE)
 
-Last reviewed: 2026-12-10
+Last reviewed: 2026-12-26
 
 `zipseal` writes files and folders into AES-256 encrypted zips. It can split
 the output into parts that each stay under a size cap, such as an email
@@ -53,13 +53,14 @@ files from the [latest release](https://github.com/kgforais1/zipseal/releases/la
 |---|---|---|
 | macOS (Apple silicon) | `zipseal-gui-<version>-macos-arm64.dmg` | Open the DMG, drag `zipseal-gui.app` to Applications, and launch it. The app is signed and notarized. |
 | Linux (x86_64, v0.3.0+) | `zipseal-gui-<version>-linux-x86_64.AppImage` or `.tar.gz` | `chmod +x` the AppImage and run it. Without FUSE, use `--appimage-extract-and-run`. The tarball extracts to a `zipseal-gui/` folder and runs from anywhere. Needs glibc 2.35 or later. |
-| Windows (x64) | `zipseal-gui-<version>-windows-x64.zip` (from the next release) | Unzip it and run `zipseal-gui.exe`. The build is unsigned, so SmartScreen and some antivirus tools warn; see [troubleshooting](https://github.com/kgforais1/zipseal/blob/main/user-docs/troubleshooting-app.md). |
+| Windows (x64, v0.4.0+) | `zipseal-gui-<version>-windows-x64.zip` | Unzip it and run `zipseal-gui.exe`. The build is unsigned, so SmartScreen and some antivirus tools warn; see [troubleshooting](https://github.com/kgforais1/zipseal/blob/main/user-docs/troubleshooting-app.md). |
 
-Linux artifacts are published starting with v0.3.0. The CLI is published on
-PyPI and remains available as a source install. See
+Linux artifacts are published starting with v0.3.0 and Windows artifacts
+starting with v0.4.0. The CLI is published on PyPI and remains available as a
+source install. See
 [Install the CLI](#install-the-cli).
 
-`<version>` is the release you downloaded, such as `0.3.0`. The release page
+`<version>` is the release you downloaded, such as `0.4.0`. The release page
 lists the exact filenames. See
 [the zipseal window](https://github.com/kgforais1/zipseal/blob/main/user-docs/gui.md)
 for the Linux first-run note and

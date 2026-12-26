@@ -64,6 +64,8 @@ An item that needs more than a few lines of thought gets a plan in
   (download, unzip, run, create with a generated password, open in 7-Zip),
   then record the date and Windows version in `dev-docs/releasing.md`
   ([packaging plan](dev-docs/plans/2026-12-23-windows-packaging.md)).
+  v0.4.0 shipped without this (and without the M2/M3 manual checks), as
+  recorded there.
 - Add a kill-mid-write test (SIGKILL, not `KeyboardInterrupt`) proving that,
   during the write phase, no part of this run is published under its final
   name and the next run stops on the leftover `.temp` file, as SPEC §6.8

@@ -429,7 +429,8 @@ def main() -> int:
     """Open the window: the `zipseal-gui` script entry point.
 
     `--self-test` runs the headless check and proves Tk is bundled, without
-    importing `gui_view`.
+    importing `gui_view`. `--gui-smoke` drives the real window through one
+    create-and-reopen round trip (needs a display).
     """
     import sys
 
@@ -445,6 +446,20 @@ def main() -> int:
             print(f"zipseal: self-test failed: {reason}", file=sys.stderr)
             return EXIT_WRITE
         return selftest_main(check_tk=True)
+    if "--gui-smoke" in args:
+        if args != ["--gui-smoke"]:
+            print("zipseal: error: --gui-smoke runs on its own", file=sys.stderr)
+            return EXIT_USAGE
+        try:
+            from zipseal.gui_view import smoke
+
+            smoke()
+        except Exception as exc:  # a broken bundle must still print one line
+            reason = " ".join(str(exc).split()) or type(exc).__name__
+            print(f"zipseal: gui smoke failed: {reason}", file=sys.stderr)
+            return EXIT_WRITE
+        print("zipseal: gui smoke ok")
+        return 0
     from zipseal.gui_view import run  # Tk is imported there, not here (plan: threading)
 
     return run()

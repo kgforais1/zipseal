@@ -8,6 +8,13 @@ All notable user-facing changes are documented here. The format follows
 
 ### Added
 
+- `zipseal-gui --gui-smoke` needs a display and drives the real window through
+  a synthetic create-and-reopen round trip with an internal random password.
+
+## [0.4.0] - 2026-12-26
+
+### Added
+
 - On Windows, `--password-file` now warns when the file's permissions let other
   users read it, as the mode-bit warning already did on macOS and Linux.
 
