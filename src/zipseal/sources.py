@@ -87,7 +87,10 @@ def read_chunks(
             yield chunk
         if total != entry.size:
             raise _changed(entry, "the file size")
-        st = backend.fstat(fd)
+        try:
+            st = backend.fstat(fd)
+        except OSError:
+            raise _changed(entry, "the file") from None
         if st.size != entry.size:
             raise _changed(entry, "the file size")
         if entry.source_mtime is not None and st.mtime != entry.source_mtime:

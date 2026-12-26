@@ -264,6 +264,32 @@ def test_size_change_before_final_check_is_refused(
         assert b"".join(received) == b"hello\n"
 
 
+def test_fstat_error_after_read_names_the_source(
+    tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zipseal.fs import get_backend
+
+    options = args_for([tree], tmp_path / "out/bundle.zip")
+    with collect_for(options) as c:
+        entry = next(e for e in c.entries if e.arcname == "src/a.txt")
+        backend = get_backend()
+        real = backend.fstat
+        calls = 0
+        final = len(entry.relparts) + 1
+
+        def fstat(self, handle):  # type: ignore[no-untyped-def]
+            nonlocal calls
+            calls += 1
+            if calls == final:
+                raise OSError("simulated fstat failure")
+            return real(handle)
+
+        monkeypatch.setattr(type(backend), "fstat", fstat)
+        with pytest.raises(WriteError, match="src/a.txt: the file changed since it was collected"):
+            for _chunk in read_chunks(c, entry, lambda _chunk: None):
+                pass
+
+
 def test_growth_during_read_is_refused(tree: Path, tmp_path: Path) -> None:
     """One appended byte after the first chunk is caught, and not yielded."""
     options = args_for([tree], tmp_path / "out/bundle.zip")
