@@ -149,7 +149,7 @@ enforces (leave the "original sketch" line in §5 Architecture that lists
 
 ## Chunks (each a commit, each reviewed)
 
-- [ ] **1. Record the raw modification time.** Add
+- [x] **1. Record the raw modification time.** Add
       `FileEntry.source_mtime`, set it in `collect._add`, add the
       `test_collect.py` assertions. No behavior change yet.
 - [ ] **2. Enforce it on open and after the read.** Add the `open_source` and

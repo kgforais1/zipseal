@@ -149,7 +149,119 @@ def test_shrinking_file_fails(tree: Path, tmp_path: Path) -> None:
         (tree / "sub/text.txt").write_text("short")
         with pytest.raises(WriteError, match="file size changed"):
             write_archive(options, c, lambda _: Password(PASSWORD), err=io.StringIO())
+    assert not out.exists()
     assert leftovers(out.parent) == []
+
+
+def test_same_size_rewrite_after_collection_fails(tree: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out/bundle.zip"
+    options = args_for([tree], out)
+    with collect_for(options) as c:
+        path = tree / "a.txt"
+        before = c.backend.stat_path(path).mtime
+        path.write_text("HELLO\n")  # same size as "hello\n"
+        os.utime(path, (before + 2, before + 2))
+        with pytest.raises(WriteError, match="file modification time changed"):
+            write_archive(options, c, lambda _: Password(PASSWORD), err=io.StringIO())
+    assert not out.exists()
+    assert leftovers(out.parent) == []
+
+
+def test_same_size_rewrite_during_read_is_refused(tree: Path, tmp_path: Path) -> None:
+    options = args_for([tree], tmp_path / "out/bundle.zip")
+    with collect_for(options) as c:
+        entry = next(e for e in c.entries if e.arcname == "src/a.txt")
+        path = tree / "a.txt"
+        before = c.backend.stat_path(path).mtime
+        rewritten = False
+
+        def update(_chunk: bytes) -> None:
+            nonlocal rewritten
+            if not rewritten:
+                rewritten = True
+                path.write_text("HELLO\n")
+                os.utime(path, (before + 2, before + 2))
+
+        with pytest.raises(WriteError, match="file modification time changed"):
+            for _chunk in read_chunks(c, entry, update):
+                pass
+        assert rewritten
+
+
+def test_same_size_rewrite_between_pre_1980_timestamps_fails(tree: Path, tmp_path: Path) -> None:
+    from zipseal.collect import DOS_MIN
+
+    path = tree / "a.txt"
+    old, new = 157766400.0, 283996800.0  # 1975-01-01 and 1979-01-01
+    os.utime(path, (old, old))
+    out = tmp_path / "out/bundle.zip"
+    options = args_for([tree], out)
+    with collect_for(options) as c:
+        entry = next(e for e in c.entries if e.arcname == "src/a.txt")
+        assert entry.mtime == DOS_MIN
+        assert entry.source_mtime == old
+        path.write_text("HELLO\n")
+        os.utime(path, (new, new))
+        with pytest.raises(WriteError, match="file modification time changed"):
+            write_archive(options, c, lambda _: Password(PASSWORD), err=io.StringIO())
+    assert not out.exists()
+
+
+def test_touch_only_after_collection_fails(tree: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out/bundle.zip"
+    options = args_for([tree], out)
+    with collect_for(options) as c:
+        path = tree / "a.txt"
+        before = c.backend.stat_path(path).mtime
+        os.utime(path, (before + 2, before + 2))
+        with pytest.raises(WriteError, match="file modification time changed"):
+            write_archive(options, c, lambda _: Password(PASSWORD), err=io.StringIO())
+    assert not out.exists()
+
+
+def test_open_source_rejects_same_size_rewrite(tree: Path, tmp_path: Path) -> None:
+    from zipseal.sources import open_source
+
+    options = args_for([tree], tmp_path / "out/bundle.zip")
+    with collect_for(options) as c:
+        entry = next(e for e in c.entries if e.arcname == "src/a.txt")
+        path = tree / "a.txt"
+        before = c.backend.stat_path(path).mtime
+        path.write_text("HELLO\n")
+        os.utime(path, (before + 2, before + 2))
+        with pytest.raises(WriteError, match="file modification time changed"):
+            open_source(c, entry)
+
+
+def test_size_change_before_final_check_is_refused(
+    tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from zipseal.fs import get_backend
+
+    options = args_for([tree], tmp_path / "out/bundle.zip")
+    with collect_for(options) as c:
+        entry = next(e for e in c.entries if e.arcname == "src/a.txt")
+        backend = get_backend()
+        real = backend.fstat
+        calls = 0
+        final = len(entry.relparts) + 1  # open checks, then the post-read check
+
+        def fstat(self, handle):  # type: ignore[no-untyped-def]
+            nonlocal calls
+            found = real(handle)
+            calls += 1
+            if calls == final:
+                return replace(found, size=found.size + 1)
+            return found
+
+        monkeypatch.setattr(type(backend), "fstat", fstat)
+        received: list[bytes] = []
+        with pytest.raises(WriteError, match="file size changed"):
+            for _chunk in read_chunks(c, entry, received.append):
+                pass
+        assert b"".join(received) == b"hello\n"
 
 
 def test_growth_during_read_is_refused(tree: Path, tmp_path: Path) -> None:
