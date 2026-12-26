@@ -1,7 +1,7 @@
 # Plan: detect a source rewritten in place at the same size
 
 Date: 2026-12-26
-Status: draft
+Status: in-progress
 Linked: `TODO.md` "Detect a source rewritten in place to the same size…";
 `SPEC.md` §6.5
 
@@ -64,8 +64,8 @@ writer and dry runs stay cheap.
 ## SPEC change
 
 Rewrite the source-changes bullet in `SPEC.md` §6.5 to match what the code
-enforces (leave the "original sketch" line at §4 that lists `FileEntry` fields
-unchanged; it is explicitly the historical sketch):
+enforces (leave the "original sketch" line in §5 Architecture that lists
+`FileEntry` fields unchanged; it is explicitly the historical sketch):
 
 - collection records the identity and type of every file and of every
   directory on the path to it, plus each file's size and raw modification
@@ -102,9 +102,11 @@ unchanged; it is explicitly the historical sketch):
     `WriteError` matching `"modification time changed since it was collected"`,
     writes no final output and leaves no `.temp` file (`not out.exists()` and
     `leftovers(out.parent) == []`).
-  - Apply the same rewrite from a chunk callback during `read_chunks`; the
-    read ends with the same `WriteError` and the archive run fails (covers the
-    post-read mtime check).
+  - Apply the same rewrite from a chunk callback while iterating
+    `read_chunks` directly (the callback cannot be injected through
+    `write_archive`, which supplies its own digest update); the direct read
+    raises the same `WriteError` (covers the post-read mtime check). Run-level
+    failure is covered by the first bullet's `write_archive` test.
   - Rewrite a file whose original and new timestamps are both before the zip
     range (for example 1975-01-01 and 1979-01-01) at the same size; the run
     still fails. This proves the comparison uses the raw timestamp, not the
