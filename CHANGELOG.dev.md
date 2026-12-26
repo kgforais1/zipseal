@@ -7,6 +7,12 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Added
 
+- Investigated distribution, signing and promotion options: Microsoft Store
+  MSIX is the recommended Windows path (free account, Store re-signing, no
+  SmartScreen prompt), with AppImageHub/AppStream, winget/Scoop and metadata
+  as low-cost follow-ups; macOS signing/notarization is already in place,
+  Flathub/Snap are deferred and EV certificates are not useful
+  ([investigation](dev-docs/investigations/2026-12-26-distribution-and-signing.md)).
 - `zipseal-gui --gui-smoke` drives the real Tk window through a synthetic
   create-and-reopen round trip with a random, never-printed password; the
   Linux (xvfb) and Windows frozen-artifact smokes run it in `release.yml`
