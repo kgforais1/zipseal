@@ -1,6 +1,6 @@
 # Releasing zipseal-gui
 
-Last reviewed: 2026-12-02
+Last reviewed: 2026-12-26
 
 The operator's runbook for the frozen GUI apps. The design and the phase order
 are in
@@ -214,8 +214,17 @@ disk through stdin, never argv, and are deleted after use.
 2. After the PR merges, pull `main`, then tag and push the tag as `kgrizz-git`:
    `git tag v<version> && git push origin v<version>`.
 3. `release.yml` runs: the three check jobs re-run `ci.yml`'s gates, then
-   `build-macos` freezes the unsigned `.app` and `build-linux` builds and
-   smoke-tests the AppImage and tarball. `sign-macos` waits for the
+   `build-macos` freezes the unsigned `.app`, `build-linux` builds and
+   smoke-tests the AppImage and tarball, and `build-windows` freezes the
+   Windows app, packs the zip and smokes the extracted artifact
+   (`--self-test`, then launch). The frozen apps ship only the windowed
+   `zipseal-gui` binary (`console=False`): `--self-test` (create, verify and
+   reopen four shapes in memory) runs on all three, and the Linux (xvfb) and
+   Windows smokes also run `--gui-smoke` through a real Tk window for a
+   create/reopen round trip. macOS has no window server on the runner, so it
+   keeps `--self-test` plus an advisory launch; the M2 manual check covers
+   the window. The wheel smoke in `check-audit` drives the installed CLI
+   create/reopen round trip (`scripts/smoke_wheel.sh`). `sign-macos` waits for the
    maintainer's approval on the `release` environment
    (one-account control, accepted 2026-11-17 — see the environment section).
    Approve only after confirming the run's commit is on `main`; that approval
@@ -238,8 +247,9 @@ disk through stdin, never argv, and are deleted after use.
 4. Wait until every `release.yml` run for the tag has finished. While a draft
    is being checked or published, no run may be in progress.
 5. Check the draft's final assets: the DMG, the Linux AppImage and `.tar.gz`,
-   `build-info.json`, `build-info-linux.json` and `SHA256SUMS` are all
-   present and the checksums match.
+   the Windows zip, `build-info.json`, `build-info-linux.json`,
+   `build-info-windows.json` and `SHA256SUMS` are all present and the
+   checksums match.
 6. Do the manual acceptance below on a machine with no user-installed Python
    on `PATH` (no uv-managed, pyenv or Homebrew interpreter; Apple's
    `/usr/bin/python3` may be present).
@@ -329,7 +339,8 @@ contains is accepted on a machine with no **user-installed** Python on `PATH`
 (no uv-managed, pyenv or Homebrew interpreter) — launch it, create an archive
 with a generated password, open it. The Apple-provided `/usr/bin/python3` may
 be present on macOS; it ships with the OS and is not a user install. Linux
-uses the M3 environment below; Windows is deferred.
+uses the M3 environment below; the Windows zip is accepted on a Windows 11
+VM, and that acceptance is **pending** (recorded in `TODO.md`).
 
 - **M1 (local macOS, done 2026-11-15, macOS 26 / darwin 25.6.0):** the unsigned
   app and DMG from `dist/0.1.0/` were opened; a synthetic quarantine xattr
@@ -365,11 +376,18 @@ uses the M3 environment below; Windows is deferred.
     app's PATH was not measured because it was not launched. The literal
     no-user-installed-Python condition remains open; the strict M2 check
     stays open for a clean VM.
-- **M3 (Linux; Windows deferred, from the draft release):** run the Linux
-  artifacts in a clean Linux VM with no system Python; create an archive with
-  a generated password and open it in 7-Zip or `bsdtar`. Record the date and
-  OS here. The Windows zip is not part of a release until the core filesystem
-  port lands.
+- **M3 (Linux, from the draft release):** run the Linux artifacts in a clean
+  Linux VM with no system Python; create an archive with a generated password
+  and open it in 7-Zip or `bsdtar`. Record the date and OS here.
+- **M4 (Windows, from the draft release):** run the Windows zip on a Windows 11
+  VM; create an archive with a generated password and open it in 7-Zip.
+  Record the date and Windows version here. **Pending** (see `TODO.md`).
+  - **v0.4.0 publication deviation (2026-12-26):** the draft assets,
+    `SHA256SUMS` and build attestations were verified and the release was
+    published on the maintainer's explicit instruction without new M2, M3 or
+    M4 manual acceptance ("can't do the manual check now. Just publish").
+    `pypi.yml` then published the v0.4.0 CLI. Clean-account/VM acceptance for
+    v0.4.0 remains open.
   - **v0.3.0 Linux deviation (2026-11-22; 7z t verified 2026-11-23, Ubuntu
     22.04.5 LTS amd64 container on Docker/Colima, no system Python):** the
     maintainer accepts the clean-container check as the Linux acceptance for
@@ -396,10 +414,11 @@ uses the M3 environment below; Windows is deferred.
 |---|---|---|
 | `build-macos`, `sign-macos` | `macos-15` | 2026-11-15 |
 | `build-linux` | `ubuntu-24.04`; container `ubuntu@sha256:f64b2ffc2f10ab8f8505aa56b2664bd846cbb9df87c7e2532e30f7667021c0e6` (22.04) | 2026-11-21 |
+| `build-windows` | `windows-2025` | 2026-12-23 |
 | `publish` | `ubuntu-24.04` (pinned; not `-latest`) | 2026-11-16 |
 | `check-hooks` | `ubuntu-latest` (same as `ci.yml`; the `uv sync` step is hardened, see below) | 2026-11-16 |
 | `check-audit` | `ubuntu-latest` (identical to `ci.yml`; nothing hardened) | 2026-11-16 |
-| `check-test` | matrix `ubuntu-latest` x Python 3.11/3.13 and `macos-latest` x 3.13 (same runners and exclusions as `ci.yml`; the `uv` sync/pytest steps are hardened, see below) | 2026-12-21 |
+| `check-test` | matrix `ubuntu-latest` x Python 3.11/3.13, `macos-latest` x 3.13 and `windows-2025` x 3.11/3.13 (same runners and exclusions as `ci.yml`; the `uv` sync/pytest steps are hardened, see below) | 2026-12-23 |
 
 Only the build/sign/publish images are versioned labels per Decision 6 (a tag
 must not change under the project without a commit). The check jobs share
@@ -430,7 +449,7 @@ must agree, and `check-hooks` enforces that pair.
 ## Dispatch rehearsal
 
 `workflow_dispatch` runs `check-hooks`, `check-test`, `check-audit` and, only if
-those pass, `build-macos` and `build-linux`. It skips `sign-macos` and
+those pass, `build-macos`, `build-linux` and `build-windows`. It skips `sign-macos` and
 `publish`: no `release` environment and no secrets. The tag-equals-version
 check stays tag-push only. `workflow_dispatch` is accepted only on
 `refs/heads/main`. `check-hooks` fails a dispatch on any other ref, and the

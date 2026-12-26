@@ -59,6 +59,9 @@ from zipseal._winapi_security import (
     SECURITY_DESCRIPTOR_REVISION,
     advapi32,
 )
+from zipseal._winapi_security import (
+    user_sid as _user_sid,
+)
 from zipseal.fs import Handle, Stat, Walk
 
 # pyright: reportPossiblyUnboundVariable=false
@@ -67,23 +70,6 @@ if sys.platform == "win32":  # pragma: no cover - off Windows the import above f
 
 SD_BUFFER = 128
 ACL_BUFFER = 512
-
-
-def _user_sid() -> tuple[ctypes.Array, ctypes.c_void_p]:
-    """The process user's SID and the buffer it lives in; keep both alive."""
-    token = ctypes.c_void_p()
-    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        needed = ctypes.c_ulong()
-        advapi32.GetTokenInformation(token, 1, None, 0, ctypes.byref(needed))
-        buffer = ctypes.create_string_buffer(needed.value)
-        if not advapi32.GetTokenInformation(token, 1, buffer, needed.value, ctypes.byref(needed)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        # TOKEN_USER starts with SID_AND_ATTRIBUTES { PSID Sid; DWORD Attr; }.
-        return buffer, ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0]
-    finally:
-        kernel32.CloseHandle(token)
 
 
 def _owner_only_sd(sid: ctypes.c_void_p) -> tuple[ctypes.Array, ctypes.Array]:

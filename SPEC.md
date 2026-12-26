@@ -1,8 +1,9 @@
 # zipseal — plan and design specification
 
-Status: implemented; v0.3.1 released 2026-12-10 (macOS and Linux); the CLI
-is published on PyPI. The Windows app remains deferred. Drafted 2026-10-07.
-Last reviewed: 2026-11-28
+Status: implemented; v0.4.0 released 2026-12-26 (macOS, Linux and Windows);
+the CLI is published on PyPI. The Windows app ships as an unsigned zip.
+Drafted 2026-10-07.
+Last reviewed: 2026-12-26
 
 `zipseal` is a CLI that takes files and folders and writes them into one
 password-protected zip, or into several zips that each stay under a size cap.
@@ -69,23 +70,25 @@ zipseal [OPTIONS] PATH [PATH ...] -o OUTPUT
 | `--max-size SIZE` | none (one zip) | Cap per part. Accepts raw bytes, decimal suffixes `KB`/`MB`/`GB`/`TB` (and bare `K`/`M`/`G`/`T`), or binary suffixes `KiB`/`MiB`/`GiB`/`TiB`. Suffixes are case-insensitive. Anything else is a usage error. |
 | `--password-prompt` | default | Prompt twice with `getpass` and require a match. If `getpass` cannot turn off echo, it would fall back to visible input. That warning (`GetPassWarning`) is treated as an error, and the run stops before reading anything. |
 | `--password-env VAR` | — | Read the password from an environment variable. |
-| `--password-file PATH` | — | Read the first line of a file. Warn if the file is group- or world-readable. |
+| `--password-file PATH` | — | Read the first line of a file. Warn if the file is group- or world-readable (POSIX mode bits), or on Windows if the DACL lets another user read file data (the process user, the owner, SYSTEM, Administrators and OWNER RIGHTS are trusted; a DACL that cannot be read skips the warning). |
 | `--generate-password` | off | Make a random password with `secrets` (default 24 characters) and print it once to stderr. |
 | `--level 0-9` | 6 | Deflate level. `0` stores without compression. |
 | `--exclude GLOB` | `.DS_Store`, `._*`, `Thumbs.db` | Repeatable. `--no-default-excludes` turns off the defaults. |
-| `--follow-symlinks` | off | By default, symlinks are skipped with a warning. |
+| `--follow-symlinks` | off | By default, symlinks are skipped with a warning. Not supported on Windows. |
 | `--order {path,size}` | `path` | `path` keeps related files together. `size` packs largest-first for fewer parts. |
 | `--hide-names` | off | Nest each part's real zip inside an encrypted outer zip, so names are unreadable without the password (see §6.7). |
 | `--manifest` | off | Add `MANIFEST.txt` inside each part. It lists every file and which part holds it. Part numbers are zero-padded to the width of the largest possible part count (the number of entries), so the manifest's size is known before packing and is the same in every part. |
 | `--no-verify` | verify on | Skip the post-write decrypt check. |
 | `--force` | off | Overwrite existing output files. |
 | `--dry-run` | off | Print the planned parts and their contents. Write nothing. |
+| `--self-test` | off | Run alone. Create, verify and reopen small archives (plain, split, hidden names, manifest) in a temporary folder, compare them in memory, delete them, and print one line. The exit code is `0` on success, `1` for a usage error, `3` on failure. The window's `zipseal-gui --self-test` also checks that Tk is bundled. |
 
 There is deliberately no `--password VALUE` flag. A value on the command line
 lands in shell history and is visible to other users through `ps`.
 
 Exit codes: `0` success, `1` usage error, `2` input error (missing path,
-oversized file), `3` write or verify failure.
+oversized file), `3` write or verify failure. `--self-test` and `--gui-smoke`
+use `0`, `1` and `3`.
 
 ## 5. Architecture
 
@@ -115,19 +118,19 @@ runs `uv run --managed-python zipseal-gui` from the clone when double-clicked in
 `scripts/set-icon.sh` gives it the `src/zipseal/icon.svg` icon.
 
 Frozen downloads need neither Python nor `uv`. A `v*` tag builds the macOS
-DMG and the Linux AppImage and tarball, smoke-tests them, and creates a draft
-release; the maintainer accepts the draft and publishes it. The CLI is
-published on PyPI and remains source-installable. The Windows zip is deferred
-until the core filesystem port lands (see `TODO.md`).
+DMG, the Linux AppImage and tarball, and the Windows zip, smoke-tests them,
+and creates a draft release; the maintainer accepts the draft and publishes
+it. The CLI is published on PyPI and remains source-installable.
 
 | Platform | Artifact | Install |
 |---|---|---|
 | macOS (Apple silicon) | `zipseal-gui-<version>-macos-arm64.dmg` | Open the DMG and drag `zipseal-gui.app` to Applications. Signed and notarized; macOS 11 or later. |
 | Linux (x86_64, v0.3.0+) | `zipseal-gui-<version>-linux-x86_64.AppImage` and `.tar.gz` | `chmod +x` the AppImage; without FUSE use `--appimage-extract-and-run`. The tarball runs from any folder. glibc 2.35 or later. |
-| Windows (x64) | Deferred | No artifact until the core filesystem port lands. |
+| Windows (x64, v0.4.0+) | `zipseal-gui-<version>-windows-x64.zip` | Unzip and run `zipseal-gui.exe`. Unsigned: SmartScreen warns. |
 
-Linux artifacts are published starting with v0.3.0. The CLI is published on
-PyPI and remains source-installable.
+Linux artifacts are published starting with v0.3.0 and Windows artifacts
+starting with v0.4.0. The CLI is published on PyPI and remains
+source-installable.
 
 `dev-docs/plans/2026-11-02-gui-executables.md` is the plan, and
 `dev-docs/releasing.md` is the operator's runbook.
@@ -159,6 +162,11 @@ testable without a display. `gui_view.py` is the Tk window and the only module
 that imports Tk; `gui.main` imports it, so importing `zipseal.gui` needs no
 display. The view reads the window into a `JobSpec`, calls the controller, and
 drains the queue with `after()`. The worker never touches a widget.
+
+`zipseal-gui --self-test` runs the headless core check and proves Tk imports.
+`zipseal-gui --gui-smoke` needs a display and drives the real window through a
+synthetic create-and-reopen round trip with a random password that is never
+printed; the Linux and Windows release smokes run it on the frozen artifacts.
 
 **Overwrite.** When the output name or one of its old part names exists and
 `Overwrite existing files` is unticked, the window asks before running
@@ -321,7 +329,8 @@ published by hard link. Remaining Windows limits: volumes without a usable
 file identity (a zero serial or index) are refused, a DACL that cannot be set
 (FAT/exFAT, some SMB shares) is refused rather than weakened, and the
 owner-only DACL means another account cannot read the output. The Windows app
-remains deferred until its packaging and acceptance land.
+ships unsigned starting with v0.4.0; its manual acceptance is pending (see
+`dev-docs/releasing.md`).
 
 - Each part is written under a temporary name, such as
   `NAME-volume01.zip.temp`. No part is renamed until every part has been

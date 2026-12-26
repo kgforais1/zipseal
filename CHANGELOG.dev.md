@@ -7,6 +7,25 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Added
 
+- `zipseal-gui --gui-smoke` drives the real Tk window through a synthetic
+  create-and-reopen round trip with a random, never-printed password; the
+  Linux (xvfb) and Windows frozen-artifact smokes run it in `release.yml`
+  (macOS keeps `--self-test` because its runner has no window server).
+- v0.4.0 prepared, tagged, published to GitHub and PyPI; the release docs now
+  mark v0.4.0 as latest (Windows `v0.4.0+`) and record the deferred manual
+  acceptance in `dev-docs/releasing.md`.
+- Tests cover the remaining statement branches across `zipcheck.py`,
+  `write.py`, `output.py`, `collect.py`, `verify.py`, `cli.py`, `gui.py`,
+  `selftest.py`, `pipeline.py`, `plan.py` and `sources.py`; statement coverage
+  rose from about 94% to about 99.9% and the gate moved from 90% to 99%
+  ([plan](dev-docs/plans/archive/2026-12-24-test-coverage-and-e2e.md)). New
+  end-to-end tests round-trip an archive through the GUI controller (unmarked,
+  all matrix jobs) and through the Tk view under xvfb.
+- `scripts/smoke_wheel.sh` smokes the built wheel through the installed CLI:
+  `--version`, `--self-test`, then a real create/reopen round trip with the
+  password passed only through `--password-env`. `ci.yml` and `release.yml`
+  call it, and the frozen-app smoke steps log what they proved (artifact and
+  shapes); `releasing.md` notes those apps ship only the windowed binary.
 - `release.yml` gains `build-linux`: it builds in a digest-pinned
   `ubuntu:22.04` container on `ubuntu-24.04`, measures the glibc floor from
   the bundled Python/Tcl/Tk, packages an AppImage (pinned `appimagetool`
@@ -130,6 +149,27 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Changed
 
+- `--gui-smoke` clicks Create archive and runs the normal `View.run()` loop,
+  and a timeout reports the deadline and last status.
+- The Windows release smoke bounds `--self-test` and `--gui-smoke` at 120s.
+- Pruned completed Windows-port items from `TODO.md`: the Windows GUI zip,
+  the Windows backend, Windows CLI support and the Windows archive matrix
+  have all shipped, and the stale draft PR #26 is closed.
+- The whole fast suite runs on `windows-2025` x Python 3.11/3.13 in `ci.yml`
+  and in the release gates, replacing the separate `check-windows` job. The
+  POSIX-only tests carry per-test or per-module skips with reasons, and the
+  triage is inventoried in
+  [the packaging plan](dev-docs/plans/2026-12-23-windows-packaging.md).
+- `release.yml` builds the Windows app (`windows-2025`), packs the zip, and
+  smokes the extracted artifact (`--self-test`, then launch); `publish`
+  attaches it with the other platforms' checksums, notes and attestations.
+  The Windows icon and version resource are wired in the PyInstaller spec.
+- `zipseal --self-test` (and `zipseal-gui --self-test`) checks an
+  installation end to end: four archive shapes created, verified and
+  reopened in memory in a temporary folder, with a random unprinted
+  password. The frozen-app release smokes and the wheel smoke run it, the
+  GUI tests run under xvfb in CI, and the CLI gained subprocess tests.
+  See [the plan](dev-docs/plans/archive/2026-12-22-built-app-tests.md).
 - The Windows backend now covers the output path too: `create_exclusive`
   creates with a protected owner-only DACL (read back and checked, deleted
   through the handle on failure), `open_for_verify` reopens without following
@@ -495,6 +535,10 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 
+- `release.yml`'s `check-audit` ignores the build-only Pillow advisory
+  GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (no fixed release yet; zipseal only
+  opens its own rendered PNGs) and fails the job on or after 2027-03-01 so the
+  ignore cannot outlast a fix.
 - `check-pins` scans the substitution in a case arm whose pattern is quoted
   (`case x in "x") "$(uvx …)";; esac`). The quote delimiters are now part of
   the token walk, and a glued `)` counts as a case-pattern terminator only

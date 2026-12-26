@@ -338,3 +338,71 @@ def test_collision_file_and_folder_share_a_name(tmp_path: Path) -> None:
     make(tmp_path, {"a/Docs": "a file", "b/docs/x.txt": "inside a folder"})
     with pytest.raises(InputError, match="a file and a folder share a name"):
         run([tmp_path / "a/Docs", tmp_path / "b/docs"], tmp_path)
+
+
+@pytest.mark.parametrize(("mtime", "want"), [(-1e20, DOS_MIN), (1e20, DOS_MAX)])
+def test_clamp_handles_a_timestamp_too_far_away(mtime: float, want: datetime) -> None:
+    from zipseal.collect import _clamp
+    from zipseal.fs import Stat
+
+    st = Stat(identity=(0, 0), kind="file", is_reparse=False, mode=0o644, size=0, mtime=mtime)
+    assert _clamp(st, "x.txt", io.StringIO()) == want
+
+
+def test_arcname_marks_undecodable_names(tmp_path: Path) -> None:
+    import zipseal.collect as collect_mod
+    from zipseal.fs import Stat
+
+    walker = collect_mod._Walker([], False, tmp_path / "b.zip", io.StringIO())
+    assert walker._arcname(("bad\udcff",), False) is None
+    assert walker.undecodable and "bad" in walker.undecodable[0]
+    st = Stat(identity=(0, 0), kind="file", is_reparse=False, mode=0o644, size=1, mtime=0)
+    walker._add(0, ("bad\udcff",), st, ((0, 0),))
+    assert walker.collection.entries == []
+
+
+def test_filesystem_root_is_rejected(tmp_path: Path) -> None:
+    root = Path(Path.cwd().anchor)
+    with pytest.raises(InputError, match="cannot archive a filesystem root"):
+        run([root], tmp_path)
+
+
+def test_missing_parent_folder_is_an_input_error(tmp_path: Path) -> None:
+    target = tmp_path / "missing" / "file.txt"
+    with pytest.raises(InputError, match="missing"):
+        run([target], tmp_path)
+
+
+def test_stat_error_is_an_input_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from zipseal.fs import get_backend
+
+    make(tmp_path, {"a.txt": "x"})
+    backend = get_backend()
+
+    def deny(self: object, parent: object, name: str, *, follow: bool) -> object:
+        raise OSError(13, "Permission denied")
+
+    monkeypatch.setattr(type(backend), "stat_at", deny)
+    with pytest.raises(InputError, match="Permission denied"):
+        run([tmp_path / "a.txt"], tmp_path)
+
+
+def test_stat_error_during_walk_skips_the_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zipseal.fs import get_backend
+
+    make(tmp_path, {"d/ok.txt": "x", "d/bad.txt": "y"})
+    backend = get_backend()
+    real = backend.stat_at
+
+    def flaky(self: object, parent: object, name: str, *, follow: bool) -> object:
+        if name == "bad.txt":
+            raise OSError(5, "Input/output error")
+        return real(parent, name, follow=follow)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(type(backend), "stat_at", flaky)
+    c, warn = run([tmp_path / "d"], tmp_path)
+    with c:
+        assert names(c) == ["d/ok.txt"]
+    assert "bad.txt: skipping (Input/output error)" in warn

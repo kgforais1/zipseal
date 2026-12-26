@@ -1,7 +1,7 @@
-# Release pipeline for the frozen GUI apps (plan:
-# dev-docs/plans/2026-11-02-gui-executables.md). At M2 this was macOS-only;
-# Phase 4 adds build-linux. The Windows build is a draft in PR #26, deferred
-# until the core is ported (see the plan's Phase 3 note).
+# Release pipeline for the frozen GUI apps (plans:
+# dev-docs/plans/2026-11-02-gui-executables.md and
+# dev-docs/plans/2026-12-23-windows-packaging.md). At M2 this was macOS-only;
+# Phase 4 added build-linux and Slice 5 of the Windows port adds build-windows.
 #
 # A tag push vX.Y.Z re-runs ci.yml's gates (ci.yml does not run on tags), builds
 # an unsigned .app and the Linux AppImage/tarball, then signs/notarizes/staples
@@ -9,7 +9,8 @@
 # finally publishes a DRAFT release. The maintainer accepts the artifact by
 # hand and publishes the draft; nothing here publishes a final release.
 #
-# A workflow_dispatch rehearsal runs the gates, build-macos and build-linux:
+# A workflow_dispatch rehearsal runs the gates, build-macos, build-linux and
+# build-windows:
 # sign-macos and publish are event-guarded, so a dispatch never sees the Apple
 # secrets and never creates a release. A dispatch is accepted only on
 # refs/heads/main: check-hooks fails any other ref, and the build jobs are also
@@ -126,7 +127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-2025]
         python: ["3.11", "3.13"]
         exclude:
           # Same as ci.yml: one macOS job covers the OS, and a capacity
@@ -191,7 +192,23 @@ jobs:
       # --no-group ci keeps the audit scope to app + build.
       - run: uv sync --locked --no-build --no-install-project --group ci
       - run: uv export --locked --no-dev --group build --no-group ci --no-hashes --format requirements-txt -o "$RUNNER_TEMP/req.txt"
-      - run: uv run --locked --no-build --no-sync --group ci pip-audit -r "$RUNNER_TEMP/req.txt"
+      # Pillow is build-only (icons.py packs the app's own SVG rasters into the
+      # .ico) and GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 needs ImageMath on a
+      # crafted TIFF, so it does not apply here. Pillow 13.0.0 is the latest
+      # release and has no fix yet; ignore this one advisory until then, and
+      # fail the job on or after 2027-03-01 so the ignore cannot outlive a fix.
+      - name: Pillow advisory ignore expiry
+        run: |
+          if [ "$(date -u +%Y%m%d)" -ge 20270301 ]; then
+            echo "::error::CVE-2026-137940 ignore expired; check for a Pillow fix and remove --ignore-vuln"
+            exit 1
+          fi
+      - run: uv run --locked --no-build --no-sync --group ci pip-audit -r "$RUNNER_TEMP/req.txt" --ignore-vuln CVE-2026-137940
+      - name: Smoke the wheel
+        run: |
+          uv build
+          wheel=$(ls dist/zipseal-*-py3-none-any.whl)
+          scripts/smoke_wheel.sh "$wheel"
 
   build-macos:
     name: Build macOS app
@@ -230,6 +247,24 @@ jobs:
             "tk": "$tk"
           }
           JSON
+      # A real gate: --self-test creates, verifies and reopens an archive in
+      # memory without a window, so it works on a runner with no window
+      # server. Frozen apps ship only this windowed binary (console=False);
+      # the Linux and Windows build smokes drive `--gui-smoke` through a real
+      # Tk window, while the wheel smoke in check-audit drives the CLI entry
+      # point. The watchdog bounds a hung binary (macOS has no `timeout`).
+      - name: Self-test the built app
+        run: |
+          app="dist/${{ steps.version.outputs.version }}/zipseal-gui.app"
+          binary="$app/Contents/MacOS/zipseal-gui"
+          "$binary" --self-test &
+          pid=$!
+          ( sleep 120; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+          watchdog=$!
+          wait "$pid" && code=0 || code=$?
+          kill "$watchdog" 2>/dev/null || true
+          test "$code" -eq 0
+          echo "zipseal: self-test ok: zipseal-gui.app (4 shapes, exit $code)"
       # Advisory: the runner has no interactive window server, and the plan's
       # contract lets this check be advisory because the job still gates on
       # codesign/spctl/stapler and the manual acceptance. The smoke test runs
@@ -387,10 +422,49 @@ jobs:
                 kill "$pid" 2>/dev/null || true
                 exit 1
               fi
+              echo "zipseal: window found: $LABEL"
               kill "$pid" 2>/dev/null || true
               wait "$pid" 2>/dev/null || true
             ' _ "$@"
           }
+          # The functional gate first: no display is needed for it, but it
+          # runs the same artifact the window check runs. Frozen apps ship only
+          # this windowed binary (console=False); the wheel smoke in
+          # check-audit drives the CLI entry point.
+          selftest() {
+            label="$1"
+            shift
+            LABEL="$label" xvfb-run -a bash -euc '
+              "$@" --self-test &
+              pid=$!
+              ( sleep 120; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+              watchdog=$!
+              wait "$pid" && code=0 || code=$?
+              kill "$watchdog" 2>/dev/null || true
+              test "$code" -eq 0
+              echo "zipseal: self-test ok: $LABEL (4 shapes, exit $code)"
+            ' _ "$@"
+          }
+          # The window's own create/reopen round trip through a real Tk
+          # window, on the frozen artifact itself.
+          guismoke() {
+            label="$1"
+            shift
+            LABEL="$label" xvfb-run -a bash -euc '
+              "$@" --gui-smoke &
+              pid=$!
+              ( sleep 120; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+              watchdog=$!
+              wait "$pid" && code=0 || code=$?
+              kill "$watchdog" 2>/dev/null || true
+              test "$code" -eq 0
+              echo "zipseal: gui smoke ok: $LABEL (window round trip, exit $code)"
+            ' _ "$@"
+          }
+          selftest "AppImage" "$appimage" --appimage-extract-and-run
+          selftest "tarball" "$fresh/tar/zipseal-gui/zipseal-gui"
+          guismoke "AppImage" "$appimage" --appimage-extract-and-run
+          guismoke "tarball" "$fresh/tar/zipseal-gui/zipseal-gui"
           smoke "AppImage" "$appimage" --appimage-extract-and-run
           smoke "tarball" "$fresh/tar/zipseal-gui/zipseal-gui"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -408,6 +482,114 @@ jobs:
           overwrite: true
           name: zipseal-gui-linux-info
           path: dist/${{ steps.version.outputs.version }}/build-info-linux.json
+
+  build-windows:
+    name: Build Windows app
+    needs: [check-hooks, check-test, check-audit]
+    # Belt and braces with check-hooks' dispatch guard.
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version-file: .github/uv.toml
+      - name: Read the project version
+        id: version
+        shell: bash
+        run: |
+          # tr -d '\r': native Windows Python ends its output with CRLF, and
+          # command substitution strips only the LF.
+          version=$(uv run --locked --no-build --no-sync --no-project --python ${{ env.BUILD_PYTHON }} python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])' | tr -d '\r')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: uv python install ${{ env.BUILD_PYTHON }}
+      - name: Freeze the app (unsigned)
+        run: uv run --python ${{ env.BUILD_PYTHON }} --group build python packaging/build.py --target windows --skip-sign
+      - name: Record build info
+        shell: bash
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          # tr -d '\r' on each: native Windows Python prints CRLF.
+          tk=$(uv run --python ${{ env.BUILD_PYTHON }} --group build python -c 'import tkinter; print(tkinter.TkVersion)' | tr -d '\r')
+          pyinstaller=$(uv run --python ${{ env.BUILD_PYTHON }} --group build python -c 'import PyInstaller; print(PyInstaller.__version__)' | tr -d '\r')
+          uv run --python ${{ env.BUILD_PYTHON }} --no-project python - \
+            "$version" "${{ env.BUILD_PYTHON }}" "$pyinstaller" "$tk" \
+            > "dist/$version/build-info-windows.json" <<'PY'
+          import json
+          import sys
+
+          version, python_version, pyinstaller, tk = sys.argv[1:5]
+          json.dump(
+              {
+                  "artifact": f"zipseal-gui-{version}-windows-x64.zip",
+                  "python": python_version,
+                  "pyinstaller": pyinstaller,
+                  "runner": "windows-2025",
+                  "tk": tk,
+              },
+              sys.stdout,
+              indent=2,
+          )
+          print()
+          PY
+      - name: Pack the zip
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          Compress-Archive -Path "dist/$version/zipseal-gui" -DestinationPath "dist/$version/zipseal-gui-$version-windows-x64.zip"
+      # Prove the artifact, not the build tree: extract it, run self-test and
+      # the real window create/reopen round trip (a real gate; the windowed
+      # exe has no console, so the exit code is the signal), then launch it
+      # and confirm it stays alive. Frozen apps ship only this windowed
+      # binary; the wheel smoke drives the CLI entry point.
+      - name: Smoke the extracted artifact
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $fresh = Join-Path $env:RUNNER_TEMP "zipseal-smoke"
+          Remove-Item -Recurse -Force $fresh -ErrorAction SilentlyContinue
+          Expand-Archive -Path "dist/$version/zipseal-gui-$version-windows-x64.zip" -DestinationPath $fresh
+          $exe = Get-ChildItem -Path $fresh -Filter zipseal-gui.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { Write-Error "no zipseal-gui.exe in the extracted zip"; exit 1 }
+          $check = Start-Process -FilePath $exe.FullName -ArgumentList "--self-test" -PassThru
+          if (-not $check.WaitForExit(120000)) {
+            Stop-Process -Id $check.Id -Force
+            Write-Error "--self-test timed out"
+            exit 1
+          }
+          if ($check.ExitCode -ne 0) { Write-Error "--self-test exited $($check.ExitCode)"; exit 1 }
+          Write-Host "zipseal: self-test ok: zipseal-gui.exe (4 shapes, exit 0)"
+          $gui = Start-Process -FilePath $exe.FullName -ArgumentList "--gui-smoke" -PassThru
+          if (-not $gui.WaitForExit(120000)) {
+            Stop-Process -Id $gui.Id -Force
+            Write-Error "--gui-smoke timed out"
+            exit 1
+          }
+          if ($gui.ExitCode -ne 0) { Write-Error "--gui-smoke exited $($gui.ExitCode)"; exit 1 }
+          Write-Host "zipseal: gui smoke ok: zipseal-gui.exe (window round trip, exit 0)"
+          $app = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 10
+          if ($app.HasExited) { Write-Error "the app exited during the launch smoke"; exit 1 }
+          Write-Host "zipseal: launch ok: zipseal-gui.exe alive after 10s"
+          Stop-Process -Id $app.Id -Force
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          # A re-run replaces the earlier attempt's artifact instead of 409ing.
+          overwrite: true
+          name: zipseal-gui-windows-zip
+          path: dist/${{ steps.version.outputs.version }}/zipseal-gui-*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          overwrite: true
+          name: zipseal-gui-windows-info
+          path: dist/${{ steps.version.outputs.version }}/build-info-windows.json
+          if-no-files-found: error
 
   sign-macos:
     name: Sign, notarize and staple the macOS app
@@ -608,7 +790,7 @@ jobs:
   publish:
     name: Publish the draft release
     if: github.event_name == 'push'
-    needs: [check-hooks, check-test, check-audit, build-linux, sign-macos]
+    needs: [check-hooks, check-test, check-audit, build-linux, build-windows, sign-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -667,12 +849,20 @@ jobs:
         with:
           name: zipseal-gui-linux-info
           path: artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: zipseal-gui-windows-zip
+          path: artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: zipseal-gui-windows-info
+          path: artifacts
       - name: Make the AppImage executable
         run: chmod +x artifacts/zipseal-gui-*-linux-x86_64.AppImage
       - name: Write SHA256SUMS
         run: |
           cd artifacts
-          sha256sum zipseal-gui-*.dmg zipseal-gui-*-linux-x86_64.AppImage zipseal-gui-*-linux-x86_64.tar.gz build-info.json build-info-linux.json > SHA256SUMS
+          sha256sum zipseal-gui-*.dmg zipseal-gui-*-linux-x86_64.AppImage zipseal-gui-*-linux-x86_64.tar.gz zipseal-gui-*-windows-x64.zip build-info.json build-info-linux.json build-info-windows.json > SHA256SUMS
           cat SHA256SUMS
       - name: Attest the artifact
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
@@ -695,6 +885,7 @@ jobs:
             echo
             echo "- macOS (Apple silicon): \`zipseal-gui-$version-macos-arm64.dmg\`"
             echo "- Linux (x86_64): \`zipseal-gui-$version-linux-x86_64.AppImage\` or \`.tar.gz\`"
+            echo "- Windows (x64, unsigned): \`zipseal-gui-$version-windows-x64.zip\`"
             echo
             echo "The CLI stays source-installable:"
             echo
@@ -714,6 +905,12 @@ jobs:
             cat artifacts/build-info-linux.json
             echo '```'
             echo
+            echo "## Build info (Windows)"
+            echo
+            echo '```json'
+            cat artifacts/build-info-windows.json
+            echo '```'
+            echo
             echo "## Verify"
             echo
             echo '```sh'
@@ -723,6 +920,7 @@ jobs:
             echo "gh attestation verify zipseal-gui-$version-macos-arm64.dmg --repo kgforais1/zipseal"
             echo "gh attestation verify zipseal-gui-$version-linux-x86_64.AppImage --repo kgforais1/zipseal"
             echo "gh attestation verify zipseal-gui-$version-linux-x86_64.tar.gz --repo kgforais1/zipseal"
+            echo "gh attestation verify zipseal-gui-$version-windows-x64.zip --repo kgforais1/zipseal"
             echo '```'
           } > "$notes"
           # A re-run after a partial run reuses the existing draft and
@@ -741,8 +939,10 @@ jobs:
               artifacts/zipseal-gui-*.dmg \
               artifacts/zipseal-gui-*-linux-x86_64.AppImage \
               artifacts/zipseal-gui-*-linux-x86_64.tar.gz \
+              artifacts/zipseal-gui-*-windows-x64.zip \
               artifacts/build-info.json \
               artifacts/build-info-linux.json \
+              artifacts/build-info-windows.json \
               artifacts/SHA256SUMS
             if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" != "true" ]; then
               echo "::error::release $GITHUB_REF_NAME was published during this run; leaving its notes alone"
@@ -759,7 +959,9 @@ jobs:
               artifacts/zipseal-gui-*.dmg \
               artifacts/zipseal-gui-*-linux-x86_64.AppImage \
               artifacts/zipseal-gui-*-linux-x86_64.tar.gz \
+              artifacts/zipseal-gui-*-windows-x64.zip \
               artifacts/build-info.json \
               artifacts/build-info-linux.json \
+              artifacts/build-info-windows.json \
               artifacts/SHA256SUMS
           fi

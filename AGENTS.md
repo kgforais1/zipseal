@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Last reviewed: 2026-12-10
+Last reviewed: 2026-12-26
 
 Single source of truth for AI coding agents in this repository. `CLAUDE.md` is a
 thin pointer back here.
@@ -12,11 +12,12 @@ cap. `zipseal-gui` is a Tkinter window over the same core. The design lives in
 
 ## Status
 
-v0.3.1 is the latest published release (macOS and Linux); the CLI is
-published on PyPI and remains source-installable. The Windows app is deferred.
+v0.4.0 is the latest published release (macOS, Linux and Windows); the CLI is
+published on PyPI and remains source-installable. The Windows app ships as an
+unsigned x64 zip.
 The v1 plan is complete and archived in
 [`dev-docs/plans/archive/`](dev-docs/plans/archive/). The frozen GUI
-executables plan covers macOS and Linux; Windows is deferred. Future work is
+executables plan covers macOS, Linux and Windows. Future work is
 in [`TODO.md`](TODO.md).
 
 ## Read this first
@@ -41,7 +42,7 @@ uv run zipseal-gui             # open the window (needs a display)
 uv run pytest                  # fast tests (the gui and slow suites are deselected)
 uv run pytest -m slow          # Zip64 / 4 GiB tests
 uv run pytest -m gui           # tests that need a real Tk display
-uv run --group ci pytest -q --cov=zipseal   # the coverage gate (90%)
+uv run --group ci pytest -q --cov=zipseal   # the coverage gate (99%)
 uv build                       # sdist + wheel for PyPI
 # Local frozen-GUI build. --target must be this machine (macos here).
 # A bad --version stops first. PyInstaller writes dist/<version>.partial.
@@ -76,7 +77,7 @@ CHANGELOG.dev.md      finished internal work (harness, hooks, CI, tests)
 src/zipseal/          cli, collect, errors, fs, fs_windows, _winapi,
                       _winapi_security, plan, passwords, sizes, sources, write,
                       verify, zipcheck, output, pipeline, options, job, progress,
-                      gui, gui_view
+                      selftest, gui, gui_view
 packaging/            frozen-GUI build: build.py, icons.py, PyInstaller spec,
                       Linux AppRun and desktop file
 tests/                pytest; fixtures are generated in tmp_path

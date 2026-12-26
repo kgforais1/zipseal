@@ -6,6 +6,26 @@ All notable user-facing changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `zipseal-gui --gui-smoke` needs a display and drives the real window through
+  a synthetic create-and-reopen round trip with an internal random password.
+
+## [0.4.0] - 2026-12-26
+
+### Added
+
+- On Windows, `--password-file` now warns when the file's permissions let other
+  users read it, as the mode-bit warning already did on macOS and Linux.
+
+- The Windows app ships as an unsigned x64 zip (`zipseal-gui-<version>-windows-x64.zip`):
+  unzip it and run `zipseal-gui.exe`. The CLI also works on Windows. SmartScreen
+  warns about the unsigned build; the release includes `SHA256SUMS` and the
+  build-provenance attestations for every artifact.
+- `zipseal --self-test` checks an installation end to end (and
+  `zipseal-gui --self-test` also checks that Tk is bundled), printing one
+  line and exiting 0 or 3. The frozen-app release smokes run it.
+
 ## [0.3.1] - 2026-12-10
 
 ### Changed

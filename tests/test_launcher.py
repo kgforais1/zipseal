@@ -7,6 +7,10 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.skipif(
+    platform.system() == "Windows", reason="the launcher is a POSIX shell script"
+)
+
 REPO = Path(__file__).resolve().parent.parent
 LAUNCHER = REPO / "zipseal-gui.command"
 SET_ICON = REPO / "scripts" / "set-icon.sh"

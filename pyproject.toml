@@ -1,6 +1,6 @@
 [project]
 name = "zipseal"
-version = "0.3.1"
+version = "0.4.0"
 description = "Write files and folders into AES-256 zips, optionally split into self-contained parts under a size cap."
 readme = "README.md"
 authors = [
@@ -65,17 +65,18 @@ source-exclude = [".DS_Store", "**/.DS_Store"]
 
 [tool.coverage.run]
 source = ["zipseal"]
-# No display in the coverage job, and the Windows modules run in check-windows.
+# No display in the coverage job; the Windows modules run in the Windows matrix.
 omit = [
     "*/gui_view.py",
     "*/fs_windows.py",
     "*/_winapi.py",
+    "*/_winapi_security.py",
 ]
 
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
-fail_under = 90
+fail_under = 99
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -86,7 +87,7 @@ markers = [
     "sevenzip: needs the 7zz binary; skipped when it is missing.",
     "gui: needs a real Tk display. Run with -m gui.",
     "windows_spike: needs a windows-2025 runner; run by the windows-spike workflow.",
-    "windows: needs a windows-2025 runner; skipped off Windows, run by the check-windows job.",
+    "windows: needs a windows-2025 runner; skipped off Windows, run by the Windows matrix.",
 ]
 
 [tool.basedpyright]

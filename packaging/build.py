@@ -46,6 +46,8 @@ BUNDLE_ID = "io.github.kgforais1.zipseal-gui"
 # The binary refuses to load below it.
 MACOS_MINIMUM_SYSTEM_VERSION = "11.0"
 MACOS_ICNS = REPO_ROOT / "build" / "icons" / "icon.icns"
+WINDOWS_ICO = REPO_ROOT / "build" / "icons" / "icon.ico"
+WINDOWS_VERSION_INFO = REPO_ROOT / "build" / "windows" / "version_info.txt"
 
 TARGETS = ("macos", "windows", "linux")
 
@@ -103,6 +105,10 @@ def version_tuple(version: str) -> str:
     if not 1 <= len(parts) <= 4 or not all(part.isascii() and part.isdigit() for part in parts):
         raise SystemExit(f"packaging/build.py: version {version!r} is not one to four numbers")
     numbers = [int(part) for part in parts]
+    if any(number > 65535 for number in numbers):
+        # PyInstaller masks the even components and struct.pack fails on the
+        # odd ones, so reject it here, before anything runs.
+        raise SystemExit(f"packaging/build.py: version {version!r} has a component above 65535")
     numbers.extend([0] * (4 - len(numbers)))
     return ", ".join(str(number) for number in numbers)
 
@@ -126,6 +132,13 @@ def render_windows_version_info(version: str) -> str:
     """Return the Windows version resource text with the version filled in."""
     template = (PACKAGING_DIR / "windows" / "version_info.txt").read_text(encoding="utf-8")
     return substitute_version(template, version)
+
+
+def write_windows_version_info(version: str) -> Path:
+    """Write the rendered resource where PyInstaller can read it from a file."""
+    WINDOWS_VERSION_INFO.parent.mkdir(parents=True, exist_ok=True)
+    WINDOWS_VERSION_INFO.write_text(render_windows_version_info(version), encoding="utf-8")
+    return WINDOWS_VERSION_INFO
 
 
 def collect_data_files() -> list[tuple[str, str]]:

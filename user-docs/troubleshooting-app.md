@@ -1,6 +1,6 @@
 # App troubleshooting
 
-Last reviewed: 2026-12-10
+Last reviewed: 2026-12-26
 
 This page covers the frozen zipseal window: the downloaded `.dmg`, AppImage or
 `.tar.gz`. It does the same job as the `zipseal` command, so archive problems
@@ -17,9 +17,10 @@ The frozen window does not show a version. The download filename and the
 |---|---|---|
 | macOS | `zipseal-gui-<version>-macos-arm64.dmg` | macOS 11 or later, Apple silicon; signed and notarized |
 | Linux (v0.3.0 or later) | `zipseal-gui-<version>-linux-x86_64.AppImage` or `.tar.gz` | x86_64; glibc 2.35 or later |
-| Windows | Not yet available | The core filesystem port has not landed yet |
+| Windows (v0.4.0 or later) | `zipseal-gui-<version>-windows-x64.zip` | x64; unsigned, so SmartScreen warns |
 
-The Linux artifacts are published starting with v0.3.0. The
+The Linux artifacts are published starting with v0.3.0 and the Windows
+artifacts starting with v0.4.0. The
 [CLI](../README.md#install-the-cli) is published on PyPI and remains
 source-installable.
 
@@ -74,15 +75,10 @@ Wayland display; over SSH, use the CLI instead.
 
 ## Windows
 
-There is no Windows build yet. The Windows app is deferred until the core
-filesystem port lands (see [`TODO.md`](../TODO.md)). There is no Windows asset
-on the release page yet.
-
-When a Windows build ships, SmartScreen and Smart App Control may warn about a
-new, unsigned PyInstaller executable, and some antivirus tools flag PyInstaller
-builds as false positives. The release will include `SHA256SUMS` and build
-provenance; compare the download before deciding. The Windows build will get
-its own troubleshooting notes when it ships.
+The Windows app ships as an unsigned x64 zip. SmartScreen and Smart App Control
+may warn about a new, unsigned PyInstaller executable, and some antivirus tools
+flag PyInstaller builds as false positives. The release includes `SHA256SUMS` and build
+provenance; compare the download before deciding.
 
 ## Where does it write?
 

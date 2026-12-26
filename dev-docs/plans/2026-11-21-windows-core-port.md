@@ -54,7 +54,8 @@ the roadmap; the checklist for the current slice is below it.
 - Slice 3: Windows source opening and race tests.
 - Slice 4: Windows output create/verify/reopen, ACL and publication.
 - Slice 5: `windows-2025` matrix, Windows test triage, artifact smoke,
-  packaging, acceptance, docs.
+  packaging, acceptance, docs. Planned in
+  [the packaging plan](2026-12-23-windows-packaging.md).
 
 ## Slice 1 — spike, interface, POSIX backend
 
@@ -851,8 +852,10 @@ Runs on `windows-2025`, 2026-12-21 (green after the fixes below):
       final-name races fail closed.
 - [ ] Output no-clobber, `--force` rollback and hardlink publication.
 - [ ] Unicode/long paths and output-inside-input.
-- [ ] Extracted frozen artifact creates and opens an archive; launch-only
-      does not pass.
+- [ ] Extracted frozen artifact creates and opens an archive (the shared
+      `--self-test` flag from
+      [the built-app tests plan](archive/2026-12-22-built-app-tests.md));
+      launch-only does not pass.
 
 ## Estimate
 

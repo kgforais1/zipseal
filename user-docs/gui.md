@@ -1,6 +1,6 @@
 # The zipseal window
 
-Last reviewed: 2026-11-28
+Last reviewed: 2026-12-26
 
 `zipseal-gui` opens a window that does the same job as the `zipseal` command.
 The archives are the same either way, and the same rules apply. Options the
@@ -16,9 +16,10 @@ frozen app needs no Python and no `uv`.
 |---|---|---|
 | macOS (Apple silicon) | `zipseal-gui-<version>-macos-arm64.dmg` | Open the DMG, drag `zipseal-gui.app` to Applications, and launch it. The app is signed and notarized; macOS 11 or later. |
 | Linux (x86_64, v0.3.0 or later) | `zipseal-gui-<version>-linux-x86_64.AppImage` or `.tar.gz` | `chmod +x` the AppImage and run it. Without FUSE, run it with `--appimage-extract-and-run` (see [app troubleshooting](troubleshooting-app.md)). The tarball extracts to a `zipseal-gui/` folder and runs from anywhere. Needs glibc 2.35 or later. |
-| Windows (x64) | Not yet available. | The Windows build is deferred until the core filesystem port lands. See [`TODO.md`](../TODO.md). |
+| Windows (x64, v0.4.0 or later) | `zipseal-gui-<version>-windows-x64.zip` | Unzip it and run `zipseal-gui.exe`. Unsigned, so SmartScreen warns; see [app troubleshooting](troubleshooting-app.md). |
 
-The Linux artifacts are published starting with v0.3.0. The
+The Linux artifacts are published starting with v0.3.0 and the Windows
+artifacts starting with v0.4.0. The
 [CLI](../README.md#install-the-cli) is published on PyPI and remains
 source-installable. Use `uvx zipseal`, or `uv tool install zipseal`, which also
 puts `zipseal-gui` on your `PATH`.
@@ -114,6 +115,11 @@ one. Send it through a different channel than the zip, such as a phone call.
 
 `Dry run` lists what would be archived and the most parts it could take. It
 writes nothing and asks for no password.
+
+`zipseal-gui --self-test` (run from a terminal) checks the app end to end
+without opening a window, including that Tk is bundled, and prints one
+line. `zipseal-gui --gui-smoke` needs a display and instead drives the real
+window through one create-and-reopen round trip.
 
 `Create archive` does the work. The bar moves while parts are written, the
 status line says which part is being written or verified, and the log area

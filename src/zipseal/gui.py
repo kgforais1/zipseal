@@ -21,6 +21,7 @@ fields are cleared after every run; nothing is persisted; and error dialogs show
 from __future__ import annotations
 
 import io
+import os
 import queue
 import threading
 import time
@@ -31,7 +32,7 @@ from pathlib import Path
 from typing import NamedTuple, TextIO
 
 from zipseal import passwords
-from zipseal.errors import Cancelled, UsageError, ZipsealError
+from zipseal.errors import EXIT_USAGE, EXIT_WRITE, Cancelled, UsageError, ZipsealError
 from zipseal.job import run_job
 from zipseal.options import Options
 from zipseal.output import Output
@@ -280,10 +281,19 @@ def save_as_start(current: str) -> tuple[str, str]:
     if not text:
         return "", ""
     path = Path(text)
-    try:
-        path = path.expanduser()
-    except RuntimeError:  # "~name" with no such user is a literal name
-        pass
+    # Windows has no per-user "~name" convention, and its expanduser can
+    # silently mangle such a name, so only "~", "~/..." and "~\\..." expand there.
+    windows_ambiguous = (
+        os.name == "nt"
+        and text.startswith("~")
+        and not text.startswith(("~/", "~\\"))
+        and text != "~"
+    )
+    if not windows_ambiguous:
+        try:
+            path = path.expanduser()
+        except RuntimeError:  # "~name" with no such user is a literal name
+            pass
     folder = path.parent
     return (str(folder) if folder != Path() and folder.is_dir() else ""), path.name
 
@@ -416,7 +426,40 @@ class Controller:
 
 
 def main() -> int:
-    """Open the window: the `zipseal-gui` script entry point."""
+    """Open the window: the `zipseal-gui` script entry point.
+
+    `--self-test` runs the headless check and proves Tk is bundled, without
+    importing `gui_view`. `--gui-smoke` drives the real window through one
+    create-and-reopen round trip (needs a display).
+    """
+    import sys
+
+    args = sys.argv[1:]
+    if "--self-test" in args:
+        if args != ["--self-test"]:
+            print("zipseal: error: --self-test runs on its own", file=sys.stderr)
+            return EXIT_USAGE
+        try:
+            from zipseal.selftest import main as selftest_main
+        except Exception as exc:  # a broken bundle must still print one line
+            reason = " ".join(str(exc).split()) or type(exc).__name__
+            print(f"zipseal: self-test failed: {reason}", file=sys.stderr)
+            return EXIT_WRITE
+        return selftest_main(check_tk=True)
+    if "--gui-smoke" in args:
+        if args != ["--gui-smoke"]:
+            print("zipseal: error: --gui-smoke runs on its own", file=sys.stderr)
+            return EXIT_USAGE
+        try:
+            from zipseal.gui_view import smoke
+
+            smoke()
+        except Exception as exc:  # a broken bundle must still print one line
+            reason = " ".join(str(exc).split()) or type(exc).__name__
+            print(f"zipseal: gui smoke failed: {reason}", file=sys.stderr)
+            return EXIT_WRITE
+        print("zipseal: gui smoke ok")
+        return 0
     from zipseal.gui_view import run  # Tk is imported there, not here (plan: threading)
 
     return run()
