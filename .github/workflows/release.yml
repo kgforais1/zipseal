@@ -559,7 +559,12 @@ jobs:
           $check = Start-Process -FilePath $exe.FullName -ArgumentList "--self-test" -PassThru -Wait
           if ($check.ExitCode -ne 0) { Write-Error "--self-test exited $($check.ExitCode)"; exit 1 }
           Write-Host "zipseal: self-test ok: zipseal-gui.exe (4 shapes, exit 0)"
-          $gui = Start-Process -FilePath $exe.FullName -ArgumentList "--gui-smoke" -PassThru -Wait
+          $gui = Start-Process -FilePath $exe.FullName -ArgumentList "--gui-smoke" -PassThru
+          if (-not $gui.WaitForExit(120000)) {
+            Stop-Process -Id $gui.Id -Force
+            Write-Error "--gui-smoke timed out"
+            exit 1
+          }
           if ($gui.ExitCode -ne 0) { Write-Error "--gui-smoke exited $($gui.ExitCode)"; exit 1 }
           Write-Host "zipseal: gui smoke ok: zipseal-gui.exe (window round trip, exit 0)"
           $app = Start-Process -FilePath $exe.FullName -PassThru

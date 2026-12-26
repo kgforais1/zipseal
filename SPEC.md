@@ -87,8 +87,8 @@ There is deliberately no `--password VALUE` flag. A value on the command line
 lands in shell history and is visible to other users through `ps`.
 
 Exit codes: `0` success, `1` usage error, `2` input error (missing path,
-oversized file), `3` write or verify failure. `--self-test` uses `0`, `1`
-and `3`.
+oversized file), `3` write or verify failure. `--self-test` and `--gui-smoke`
+use `0`, `1` and `3`.
 
 ## 5. Architecture
 
