@@ -149,3 +149,16 @@ def test_create_archive_round_trip_through_the_window(
     assert files["in/empty/"] == b""
     if os.name != "nt":
         assert stat.S_IMODE(out.stat().st_mode) == 0o600
+
+
+@pytest.mark.gui
+def test_gui_smoke_mode_round_trips(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sys
+
+    from zipseal import gui
+
+    monkeypatch.setattr(sys, "argv", ["zipseal-gui", "--gui-smoke"])
+    assert gui.main() == 0
+    assert capsys.readouterr().out.strip() == "zipseal: gui smoke ok"

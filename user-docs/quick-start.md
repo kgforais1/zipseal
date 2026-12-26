@@ -1,14 +1,11 @@
 # Quick start
 
-Last reviewed: 2026-12-10
+Last reviewed: 2026-12-26
 
 ## Install
 
 zipseal runs on macOS, Linux and Windows and needs Python 3.11 or later and
-[`uv`](https://docs.astral.sh/uv/). The published package (0.3.1) predates
-Windows support, so on Windows install from source until the next release
-(this also needs [Git](https://git-scm.com/) on your `PATH`):
-`uv tool install git+https://github.com/kgforais1/zipseal.git`.
+[`uv`](https://docs.astral.sh/uv/).
 
 The CLI is published on PyPI and remains source-installable. Run it without
 installing:
@@ -23,7 +20,8 @@ Or install it:
 uv tool install zipseal
 ```
 
-The source install remains available for unreleased code:
+The source install remains available for unreleased code (this also needs
+[Git](https://git-scm.com/) on your `PATH`):
 
 ```sh
 uv tool install git+https://github.com/kgforais1/zipseal.git

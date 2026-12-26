@@ -6,12 +6,17 @@ worker reports through the controller's queue, and this module only reads that
 queue with `after()` and never the other way round.
 """
 
+import secrets
 import sys
+import tempfile
+import time
 import tkinter as tk
 from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
+
+from stream_unzip import stream_unzip
 
 from zipseal.errors import UsageError, ZipsealError
 from zipseal.gui import (
@@ -523,6 +528,64 @@ def set_icon(root: tk.Tk) -> bool:
     # (or SVG) icon as soon as this function returned.
     root._zipseal_icon_image = image  # type: ignore[attr-defined]
     return True
+
+
+def smoke(timeout: float = 60.0) -> None:
+    """Drive the window through one create-and-reopen round trip.
+
+    Fills the real fields from a synthetic tree, pumps its polling loop, then
+    decrypts the output and compares every byte; needs a display.
+    """
+    password = secrets.token_urlsafe(24)
+    with tempfile.TemporaryDirectory(prefix="zipseal-gui-smoke-") as folder:
+        work = Path(folder)
+        src, out = work / "input", work / "out" / "bundle.zip"
+        (src / "empty").mkdir(parents=True)
+        (src / "hello.txt").write_bytes(b"hello\r\n")
+        (src / "binary.bin").write_bytes(bytes(range(256)))
+        out.parent.mkdir()
+        expected = {
+            "input/hello.txt": b"hello\r\n",
+            "input/binary.bin": bytes(range(256)),
+            "input/empty/": b"",
+        }
+        root = tk.Tk()
+        root.withdraw()
+        failures: list[str] = []
+        show_error = messagebox.showerror
+        messagebox.showerror = lambda _title, message: failures.append(str(message))
+        try:
+            view = View(root)
+            view._add([src])
+            view.output.insert(0, str(out))
+            view.password.insert(0, password)
+            view.confirm.insert(0, password)
+            view._start(dry_run=False)
+            view._poll()
+            deadline = time.monotonic() + timeout
+            while (
+                not failures
+                and view.status.get() not in ("done", "failed")
+                and time.monotonic() < deadline
+            ):
+                root.update()
+                time.sleep(0.01)
+            if failures or view.status.get() != "done":
+                view.controller.cancel()
+                reason = failures[0] if failures else view.status.get() or "timed out"
+                raise RuntimeError(reason)
+        finally:
+            messagebox.showerror = show_error
+            root.destroy()
+        parts = sorted(out.parent.glob("bundle*.zip"))
+        if len(parts) != 1:
+            raise RuntimeError(f"expected one part, got {len(parts)}")
+        found = {
+            name.decode(): b"".join(chunks)
+            for name, _, chunks in stream_unzip([parts[0].read_bytes()], password=password.encode())
+        }
+        if found != expected:
+            raise RuntimeError(f"round trip differs: {sorted(found)}")
 
 
 def run() -> int:

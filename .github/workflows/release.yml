@@ -250,7 +250,8 @@ jobs:
       # A real gate: --self-test creates, verifies and reopens an archive in
       # memory without a window, so it works on a runner with no window
       # server. Frozen apps ship only this windowed binary (console=False);
-      # the wheel smoke in check-audit is the one that drives the CLI entry
+      # the Linux and Windows build smokes drive `--gui-smoke` through a real
+      # Tk window, while the wheel smoke in check-audit drives the CLI entry
       # point. The watchdog bounds a hung binary (macOS has no `timeout`).
       - name: Self-test the built app
         run: |
@@ -444,8 +445,26 @@ jobs:
               echo "zipseal: self-test ok: $LABEL (4 shapes, exit $code)"
             ' _ "$@"
           }
+          # The window's own create/reopen round trip through a real Tk
+          # window, on the frozen artifact itself.
+          guismoke() {
+            label="$1"
+            shift
+            LABEL="$label" xvfb-run -a bash -euc '
+              "$@" --gui-smoke &
+              pid=$!
+              ( sleep 120; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+              watchdog=$!
+              wait "$pid" && code=0 || code=$?
+              kill "$watchdog" 2>/dev/null || true
+              test "$code" -eq 0
+              echo "zipseal: gui smoke ok: $LABEL (window round trip, exit $code)"
+            ' _ "$@"
+          }
           selftest "AppImage" "$appimage" --appimage-extract-and-run
           selftest "tarball" "$fresh/tar/zipseal-gui/zipseal-gui"
+          guismoke "AppImage" "$appimage" --appimage-extract-and-run
+          guismoke "tarball" "$fresh/tar/zipseal-gui/zipseal-gui"
           smoke "AppImage" "$appimage" --appimage-extract-and-run
           smoke "tarball" "$fresh/tar/zipseal-gui/zipseal-gui"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -523,10 +542,11 @@ jobs:
         run: |
           $version = "${{ steps.version.outputs.version }}"
           Compress-Archive -Path "dist/$version/zipseal-gui" -DestinationPath "dist/$version/zipseal-gui-$version-windows-x64.zip"
-      # Prove the artifact, not the build tree: extract it, self-test it
-      # (a real gate; the windowed exe has no console, so the exit code is the
-      # signal), then launch it and confirm it stays alive. Frozen apps ship
-      # only this windowed binary; the wheel smoke drives the CLI entry point.
+      # Prove the artifact, not the build tree: extract it, run self-test and
+      # the real window create/reopen round trip (a real gate; the windowed
+      # exe has no console, so the exit code is the signal), then launch it
+      # and confirm it stays alive. Frozen apps ship only this windowed
+      # binary; the wheel smoke drives the CLI entry point.
       - name: Smoke the extracted artifact
         shell: pwsh
         run: |
@@ -539,6 +559,9 @@ jobs:
           $check = Start-Process -FilePath $exe.FullName -ArgumentList "--self-test" -PassThru -Wait
           if ($check.ExitCode -ne 0) { Write-Error "--self-test exited $($check.ExitCode)"; exit 1 }
           Write-Host "zipseal: self-test ok: zipseal-gui.exe (4 shapes, exit 0)"
+          $gui = Start-Process -FilePath $exe.FullName -ArgumentList "--gui-smoke" -PassThru -Wait
+          if ($gui.ExitCode -ne 0) { Write-Error "--gui-smoke exited $($gui.ExitCode)"; exit 1 }
+          Write-Host "zipseal: gui smoke ok: zipseal-gui.exe (window round trip, exit 0)"
           $app = Start-Process -FilePath $exe.FullName -PassThru
           Start-Sleep -Seconds 10
           if ($app.HasExited) { Write-Error "the app exited during the launch smoke"; exit 1 }

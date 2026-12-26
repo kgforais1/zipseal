@@ -7,6 +7,13 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Added
 
+- `zipseal-gui --gui-smoke` drives the real Tk window through a synthetic
+  create-and-reopen round trip with a random, never-printed password; the
+  Linux (xvfb) and Windows frozen-artifact smokes run it in `release.yml`
+  (macOS keeps `--self-test` because its runner has no window server).
+- v0.4.0 prepared, tagged, published to GitHub and PyPI; the release docs now
+  mark v0.4.0 as latest (Windows `v0.4.0+`) and record the deferred manual
+  acceptance in `dev-docs/releasing.md`.
 - Tests cover the remaining statement branches across `zipcheck.py`,
   `write.py`, `output.py`, `collect.py`, `verify.py`, `cli.py`, `gui.py`,
   `selftest.py`, `pipeline.py`, `plan.py` and `sources.py`; statement coverage

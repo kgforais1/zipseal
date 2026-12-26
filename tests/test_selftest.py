@@ -243,3 +243,39 @@ def test_gui_main_hands_off_to_the_view(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(zipseal, "gui_view", fake, raising=False)
     monkeypatch.setattr(sys, "argv", ["zipseal-gui"])
     assert gui.main() == 7
+
+
+def test_gui_smoke_rejects_extra_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+    import zipseal.gui as gui
+
+    monkeypatch.setattr(sys, "argv", ["zipseal-gui", "--gui-smoke", "extra"])
+    assert gui.main() == 1
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_gui_smoke_reports_success_or_failure(
+    broken: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import types
+
+    import zipseal
+    import zipseal.gui as gui
+
+    fake = types.ModuleType("zipseal.gui_view")
+
+    def smoke() -> None:
+        if broken:
+            raise RuntimeError("simulated window failure")
+
+    fake.smoke = smoke  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "zipseal.gui_view", fake)
+    monkeypatch.setattr(zipseal, "gui_view", fake, raising=False)
+    monkeypatch.setattr(sys, "argv", ["zipseal-gui", "--gui-smoke"])
+    if broken:
+        assert gui.main() == EXIT_WRITE
+        assert "zipseal: gui smoke failed: simulated window failure" in capsys.readouterr().err
+    else:
+        assert gui.main() == 0
+        assert capsys.readouterr().out.strip() == "zipseal: gui smoke ok"

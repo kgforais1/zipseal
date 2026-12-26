@@ -1,8 +1,9 @@
 # zipseal — plan and design specification
 
-Status: implemented; v0.3.1 released 2026-12-10 (macOS and Linux); the CLI
-is published on PyPI. The Windows app ships as an unsigned zip. Drafted 2026-10-07.
-Last reviewed: 2026-11-28
+Status: implemented; v0.4.0 released 2026-12-26 (macOS, Linux and Windows);
+the CLI is published on PyPI. The Windows app ships as an unsigned zip.
+Drafted 2026-10-07.
+Last reviewed: 2026-12-26
 
 `zipseal` is a CLI that takes files and folders and writes them into one
 password-protected zip, or into several zips that each stay under a size cap.
@@ -125,10 +126,11 @@ it. The CLI is published on PyPI and remains source-installable.
 |---|---|---|
 | macOS (Apple silicon) | `zipseal-gui-<version>-macos-arm64.dmg` | Open the DMG and drag `zipseal-gui.app` to Applications. Signed and notarized; macOS 11 or later. |
 | Linux (x86_64, v0.3.0+) | `zipseal-gui-<version>-linux-x86_64.AppImage` and `.tar.gz` | `chmod +x` the AppImage; without FUSE use `--appimage-extract-and-run`. The tarball runs from any folder. glibc 2.35 or later. |
-| Windows (x64) | `zipseal-gui-<version>-windows-x64.zip` (from the next release) | Unzip and run `zipseal-gui.exe`. Unsigned: SmartScreen warns. |
+| Windows (x64, v0.4.0+) | `zipseal-gui-<version>-windows-x64.zip` | Unzip and run `zipseal-gui.exe`. Unsigned: SmartScreen warns. |
 
-Linux artifacts are published starting with v0.3.0. The CLI is published on
-PyPI and remains source-installable.
+Linux artifacts are published starting with v0.3.0 and Windows artifacts
+starting with v0.4.0. The CLI is published on PyPI and remains
+source-installable.
 
 `dev-docs/plans/2026-11-02-gui-executables.md` is the plan, and
 `dev-docs/releasing.md` is the operator's runbook.
@@ -160,6 +162,11 @@ testable without a display. `gui_view.py` is the Tk window and the only module
 that imports Tk; `gui.main` imports it, so importing `zipseal.gui` needs no
 display. The view reads the window into a `JobSpec`, calls the controller, and
 drains the queue with `after()`. The worker never touches a widget.
+
+`zipseal-gui --self-test` runs the headless core check and proves Tk imports.
+`zipseal-gui --gui-smoke` needs a display and drives the real window through a
+synthetic create-and-reopen round trip with a random password that is never
+printed; the Linux and Windows release smokes run it on the frozen artifacts.
 
 **Overwrite.** When the output name or one of its old part names exists and
 `Overwrite existing files` is unticked, the window asks before running
@@ -322,8 +329,8 @@ published by hard link. Remaining Windows limits: volumes without a usable
 file identity (a zero serial or index) are refused, a DACL that cannot be set
 (FAT/exFAT, some SMB shares) is refused rather than weakened, and the
 owner-only DACL means another account cannot read the output. The Windows app
-ships unsigned starting with the next release; its manual acceptance is
-pending (see `dev-docs/releasing.md`).
+ships unsigned starting with v0.4.0; its manual acceptance is pending (see
+`dev-docs/releasing.md`).
 
 - Each part is written under a temporary name, such as
   `NAME-volume01.zip.temp`. No part is renamed until every part has been
