@@ -82,7 +82,7 @@ def test_store_version_rejects_out_of_range_components(version: str) -> None:
 
 def test_render_manifest_has_store_identity_and_full_trust_application() -> None:
     manifest = _msix.render_manifest(IDENTITY, "0.4.0")
-    root = ET.fromstring(manifest)  # noqa: S314 - trusted rendered template in this test
+    root = ET.fromstring(manifest)  # noqa: S314  # nosec B314 - trusted rendered template in this test
     identity = root.find("appx:Identity", NS)
     assert identity is not None
     assert identity.attrib == {
@@ -141,7 +141,7 @@ def test_render_manifest_escapes_xml_values() -> None:
         publisher_display_name='A "B" & C',
         description="A & B < C > D",
     )
-    root = ET.fromstring(_msix.render_manifest(tricky, "0.4.0"))  # noqa: S314 - trusted rendered template in this test
+    root = ET.fromstring(_msix.render_manifest(tricky, "0.4.0"))  # noqa: S314  # nosec B314 - trusted rendered template in this test
     assert root.findtext("appx:Properties/appx:DisplayName", namespaces=NS) == "Zip & Seal <test>"
     assert root.findtext("appx:Properties/appx:PublisherDisplayName", namespaces=NS) == 'A "B" & C'
     assert root.findtext("appx:Properties/appx:Description", namespaces=NS) == "A & B < C > D"
@@ -290,7 +290,7 @@ def test_stage_package_copies_frozen_tree_manifest_and_assets(tmp_path: Path) ->
     for name in _msix.PACKAGE_ASSETS:
         assert (stage / "Assets" / name).is_file()
     assert not (stage / "Assets" / _msix.LISTING_ASSET).exists()
-    root = ET.fromstring((stage / "AppxManifest.xml").read_text(encoding="utf-8"))  # noqa: S314 - trusted staged manifest in this test
+    root = ET.fromstring((stage / "AppxManifest.xml").read_text(encoding="utf-8"))  # noqa: S314  # nosec B314 - trusted staged manifest in this test
     identity = root.find("appx:Identity", NS)
     assert identity is not None
     assert identity.attrib["Version"] == "1.4.0.0"
