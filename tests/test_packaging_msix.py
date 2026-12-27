@@ -413,6 +413,34 @@ def test_main_stages_test_identity_package(
     assert 'Publisher="CN=11111111-1111-4111-8111-111111111111"' in manifest
 
 
+def test_main_pack_selects_store_and_test_identity_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_dir = _fake_app(tmp_path)
+    icons_dir = _fake_icons(tmp_path)
+    identity_path = _write_identity(tmp_path)
+    stage_root = tmp_path / "msix"
+    dist_root = tmp_path / "dist"
+    monkeypatch.setattr(_msix, "DEFAULT_IDENTITY", identity_path)
+    monkeypatch.setattr(_msix, "DEFAULT_ICONS_DIR", icons_dir)
+    monkeypatch.setattr(_msix, "DEFAULT_STAGE_ROOT", stage_root)
+    monkeypatch.setattr(_msix, "DEFAULT_DIST_ROOT", dist_root)
+    seen: list[tuple[Path, Path]] = []
+
+    def fake_pack(*, stage: Path, output: Path, makeappx: Path | None = None) -> Path:
+        seen.append((stage, output))
+        return output
+
+    monkeypatch.setattr(_msix, "pack_package", fake_pack)
+    _msix.main(["--version", "0.4.0", "--app-dir", str(app_dir), "--pack"])
+    assert seen[-1][1] == dist_root / "0.4.0" / "zipseal-gui-0.4.0-windows-x64.msix"
+    assert seen[-1][0] == stage_root / "0.4.0" / "stage"
+
+    _msix.main(["--version", "0.4.0", "--app-dir", str(app_dir), "--test-identity", "--pack"])
+    assert seen[-1][1] == stage_root / "0.4.0" / "zipseal-gui-test.msix"
+    assert seen[-1][0] == stage_root / "0.4.0" / "test-stage"
+
+
 def test_pack_package_calls_makeappx_and_publishes_atomically(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -181,7 +181,8 @@ else. Record the results (except any sign-in credentials) in
     remove the staging/output files and leave no final MSIX.
   - `makeappx.exe` is preinstalled on the `windows-2025` runner (Windows SDK
     10.0.26100 at `%ProgramFiles(x86)%\Windows Kits\10\bin\10.0.26100.0\x64`);
-    resolve the newest installed SDK or a `--makeappx` override. No new
+    resolve the newest installed SDK; `find_makeappx` has an internal explicit
+    path argument for tests, not a CLI flag. No new
     download is needed; if the SDK is ever absent, add a checksum-pinned
     BuildTools package rather than an unpinned download.
   - CLI shape: `packaging/msix.py --version X --app-dir <dir> [--pack]`

@@ -261,9 +261,7 @@ def find_makeappx(explicit: Path | None = None) -> Path:
     found = shutil.which("makeappx.exe") or shutil.which("makeappx")
     if found:
         return Path(found)
-    raise SystemExit(
-        "packaging/msix.py: makeappx.exe was not found; install the Windows SDK or pass --makeappx"
-    )
+    raise SystemExit("packaging/msix.py: makeappx.exe was not found; install the Windows SDK")
 
 
 def pack_package(
