@@ -611,7 +611,7 @@ def test_find_makeappx_sorts_sdk_versions_numerically(
         exe.write_bytes(b"tool")
     monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path))
     found = _msix.find_makeappx()
-    assert found.parents[2].name == "10.0.26100.10"
+    assert found.parents[1].name == "10.0.26100.10"
 
 
 def test_stage_package_rejects_a_filesystem_root_stage(tmp_path: Path) -> None:
