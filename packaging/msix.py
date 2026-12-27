@@ -14,8 +14,10 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import re
 import shutil
+import subprocess
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -232,6 +234,56 @@ def stage_package(
     return stage
 
 
+def find_makeappx(explicit: Path | None = None) -> Path:
+    """Find makeappx.exe: explicit path or newest installed Windows SDK copy."""
+    if explicit is not None:
+        if not explicit.is_file():
+            raise SystemExit(f"packaging/msix.py: makeappx not found at {explicit}")
+        return explicit
+    base = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+    candidates = sorted((base / "Windows Kits" / "10" / "bin").glob("*/x64/makeappx.exe"))
+    if candidates:
+        return candidates[-1]
+    found = shutil.which("makeappx.exe") or shutil.which("makeappx")
+    if found:
+        return Path(found)
+    raise SystemExit(
+        "packaging/msix.py: makeappx.exe was not found; install the Windows SDK or pass --makeappx"
+    )
+
+
+def pack_package(
+    *,
+    stage: Path,
+    output: Path,
+    makeappx: Path | None = None,
+) -> Path:
+    """Pack a staged tree with makeappx, then atomically publish the .msix."""
+    if not stage.is_dir():
+        raise SystemExit(f"packaging/msix.py: stage directory {stage} is missing")
+    if output.suffix.lower() != ".msix":
+        raise SystemExit(f"packaging/msix.py: output {output} must end in .msix")
+    tool = find_makeappx(makeappx)
+    temporary = stage.parent / "out" / output.name
+    temporary.parent.mkdir(parents=True, exist_ok=True)
+    temporary.unlink(missing_ok=True)
+    command = [str(tool), "pack", "/d", str(stage), "/p", str(temporary), "/o"]
+    try:
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
+        subprocess.run(command, check=True, capture_output=True)
+    except OSError as exc:
+        temporary.unlink(missing_ok=True)
+        raise SystemExit(f"packaging/msix.py: makeappx could not run: {exc}") from None
+    except subprocess.CalledProcessError as exc:
+        temporary.unlink(missing_ok=True)
+        detail = (exc.stderr or exc.stdout or b"").decode("utf-8", "replace").strip()
+        last = detail.splitlines()[-1] if detail else f"exit status {exc.returncode}"
+        raise SystemExit(f"packaging/msix.py: makeappx failed: {last}") from None
+    output.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(temporary, output)
+    return output
+
+
 def _load_build() -> ModuleType:
     """Load packaging/build.py by path so version reading matches the freeze."""
     spec = importlib.util.spec_from_file_location("zipseal_packaging_build", BUILD_SCRIPT)
@@ -263,6 +315,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--stage-dir", type=Path, help="staging directory (default: build/msix/<version>/stage)"
     )
+    parser.add_argument("--output", type=Path, help="packed .msix output path")
+    parser.add_argument(
+        "--makeappx", type=Path, help="makeappx.exe path (default: installed Windows SDK)"
+    )
     args = parser.parse_args(argv)
     version = args.version or read_version()
     identity = load_identity(args.identity)
@@ -276,6 +332,9 @@ def main(argv: list[str] | None = None) -> None:
     print(
         f"packaging/msix.py: staged zipseal {version} as Store {store_version(version)} in {stage}"
     )
+    if args.output is not None:
+        output = pack_package(stage=stage, output=args.output, makeappx=args.makeappx)
+        print(f"packaging/msix.py: packed {output}")
 
 
 if __name__ == "__main__":

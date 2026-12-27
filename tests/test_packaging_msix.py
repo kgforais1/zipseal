@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import replace
@@ -401,6 +402,106 @@ def test_main_stages_and_reports_the_store_version(tmp_path: Path, capsys) -> No
     assert "staged zipseal 0.4.0 as Store 1.4.0.0" in output
     assert (stage_dir / "AppxManifest.xml").is_file()
     assert _msix.read_version() == _build.read_version()
+
+
+def test_pack_package_calls_makeappx_and_publishes_atomically(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stage = tmp_path / "build" / "msix" / "0.4.0" / "stage"
+    stage.mkdir(parents=True)
+    tool = tmp_path / "makeappx.exe"
+    tool.write_bytes(b"tool")
+    output = tmp_path / "dist" / "zipseal-gui-0.4.0-windows-x64.msix"
+    calls: list[list[str]] = []
+
+    def fake_run(command, check, capture_output):  # type: ignore[no-untyped-def]
+        assert check is True and capture_output is True
+        calls.append([str(part) for part in command])
+        Path(command[5]).write_bytes(b"PK fake msix")
+
+    monkeypatch.setattr(_msix.subprocess, "run", fake_run)
+    assert _msix.pack_package(stage=stage, output=output, makeappx=tool) == output
+    assert output.read_bytes() == b"PK fake msix"
+    assert calls == [
+        [str(tool), "pack", "/d", str(stage), "/p", str(stage.parent / "out" / output.name), "/o"]
+    ]
+    assert not (stage.parent / "out" / output.name).exists()
+
+
+def test_pack_package_cleans_up_after_makeappx_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    tool = tmp_path / "makeappx.exe"
+    tool.write_bytes(b"tool")
+    output = tmp_path / "fixture.msix"
+
+    def failing_run(command, check, capture_output):  # type: ignore[no-untyped-def]
+        Path(command[5]).write_bytes(b"partial")
+        raise subprocess.CalledProcessError(1, command, stderr=b"bad manifest\n")
+
+    monkeypatch.setattr(_msix.subprocess, "run", failing_run)
+    with pytest.raises(SystemExit, match="makeappx failed: bad manifest"):
+        _msix.pack_package(stage=stage, output=output, makeappx=tool)
+    assert not output.exists()
+    assert not (stage.parent / "out" / output.name).exists()
+
+
+def test_pack_package_validates_inputs(tmp_path: Path) -> None:
+    tool = tmp_path / "makeappx.exe"
+    tool.write_bytes(b"tool")
+    stage = tmp_path / "stage"
+    with pytest.raises(SystemExit, match="stage directory .* is missing"):
+        _msix.pack_package(stage=stage, output=tmp_path / "a.msix", makeappx=tool)
+    stage.mkdir()
+    with pytest.raises(SystemExit, match="must end in .msix"):
+        _msix.pack_package(stage=stage, output=tmp_path / "a.msi", makeappx=tool)
+    with pytest.raises(SystemExit, match="makeappx not found at"):
+        _msix.pack_package(stage=stage, output=tmp_path / "a.msix", makeappx=tmp_path / "nope")
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="uses makeappx.exe from the Windows SDK")
+def test_makeappx_packs_and_unpacks_a_fixture_package(tmp_path: Path) -> None:
+    try:
+        makeappx = _msix.find_makeappx()
+    except SystemExit:
+        pytest.skip("makeappx.exe is not installed on this Windows runner")
+    png = bytes.fromhex(
+        "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+        "0000000d49444154789c636000000002000155b1e4c50000000049454e44ae426082"
+    )
+    app_dir = _fake_app(tmp_path)
+    icons_dir = _fake_icons(tmp_path)
+    for name in _icons.MSIX_ASSETS:
+        (icons_dir / "msix" / name).write_bytes(png)
+    identity = replace(
+        IDENTITY,
+        identity_name="Zipseal.Test",
+        publisher="CN=11111111-1111-1111-1111-111111111111",
+        publisher_display_name="Zipseal Test",
+        package_family_name="",
+    )
+    stage = _msix.stage_package(
+        version="0.4.0",
+        app_dir=app_dir,
+        identity=identity,
+        icons_dir=icons_dir,
+        stage_dir=tmp_path / "stage",
+    )
+    output = tmp_path / "fixture.msix"
+    packed = _msix.pack_package(stage=stage, output=output, makeappx=makeappx)
+    assert packed.is_file()
+    assert packed.read_bytes()[:2] == b"PK"
+    unpacked = tmp_path / "unpacked"
+    subprocess.run(
+        [str(makeappx), "unpack", "/p", str(packed), "/d", str(unpacked), "/o"],
+        check=True,
+        capture_output=True,
+    )
+    assert (unpacked / "AppxManifest.xml").is_file()
+    assert (unpacked / "zipseal-gui" / "zipseal-gui.exe").is_file()
 
 
 def test_stage_package_rejects_missing_app_and_assets(tmp_path: Path) -> None:

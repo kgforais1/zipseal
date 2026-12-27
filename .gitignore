@@ -22,6 +22,8 @@ sample-data/
 # extensions also catch an artifact left outside them.
 *.dmg
 *.msi
+*.msix
+*.msixbundle
 *.exe
 *.AppImage
 *.tar.gz

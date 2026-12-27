@@ -23,6 +23,8 @@ sample-data/
 # Build outputs and installers (artifacts of packaging/build.py):
 *.dmg
 *.msi
+*.msix
+*.msixbundle
 *.exe
 *.AppImage
 *.tar.gz

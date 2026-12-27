@@ -11,10 +11,12 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ARTIFACT_GLOBS = ["*.dmg", "*.msi", "*.exe", "*.AppImage", "*.tar.gz"]
+ARTIFACT_GLOBS = ["*.dmg", "*.msi", "*.msix", "*.msixbundle", "*.exe", "*.AppImage", "*.tar.gz"]
 ARTIFACT_NAMES = [
     "zipseal-gui-0.1.0-macos-arm64.dmg",
     "zipseal-gui-0.1.0-windows-x64.msi",
+    "zipseal-gui-0.1.0-windows-x64.msix",
+    "zipseal-gui-0.1.0-windows-x64.msixbundle",
     "zipseal-gui.exe",
     "installer.AppImage",
     "zipseal-gui-0.1.0-linux-x86_64.tar.gz",

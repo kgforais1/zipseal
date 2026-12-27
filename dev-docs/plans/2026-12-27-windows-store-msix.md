@@ -186,8 +186,9 @@ else. Record the results (except any sign-in credentials) in
     BuildTools package rather than an unpinned download.
   - CLI shape for chunk 1: `packaging/msix.py --version X --app-dir <dir>
     --identity <json> --icons-dir <dir> [--stage-dir <dir>]` (version defaults
-    to build.py's pyproject reader). Chunk 2 adds packing and its flags:
-    `--output <file>`, `--makeappx`, `--test-identity`, `--keep-stage`.
+    to build.py's pyproject reader). Chunk 2 adds packing flags
+    `--output <file>` and `--makeappx`; chunk 3 adds `--test-identity` for
+    the Windows install smoke.
   - `packaging/windows/AppxManifest.xml`: `Properties` in documented order
     (DisplayName, PublisherDisplayName, Description, Logo). No
     `IgnorableNamespaces` (uap/rescap elements are schema-defined).
