@@ -355,7 +355,7 @@ else. Record the results (except any sign-in credentials) in
       smoke. The workflow code is in place; this box stays unticked until the
       rehearsal (or a tag) proves the MSIX build and install smoke on
       `windows-2025`.
-- [ ] **4. Runbook and listing copy.** Add the Microsoft Store section,
+- [x] **4. Runbook and listing copy.** Add the Microsoft Store section,
       version mapping, Restricted capabilities/encryption/WACK instructions
       and M5 template to `dev-docs/releasing.md`; put the Store
       description/feature list/category/age-rating answers and

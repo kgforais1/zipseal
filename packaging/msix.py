@@ -207,7 +207,9 @@ def _remove_stage(stage: Path) -> None:
 
 
 def _overlaps(first: Path, second: Path) -> bool:
-    return first == second or first.is_relative_to(second) or second.is_relative_to(first)
+    left = os.path.normcase(str(first.resolve())).casefold()
+    right = os.path.normcase(str(second.resolve())).casefold()
+    return left == right or left.startswith(right + os.sep) or right.startswith(left + os.sep)
 
 
 def stage_package(
