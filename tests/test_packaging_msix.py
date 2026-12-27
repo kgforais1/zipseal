@@ -26,6 +26,7 @@ def _load(name: str, relative: str):
 
 _msix = _load("packaging_msix", "packaging/msix.py")
 _icons = _load("packaging_icons", "packaging/icons.py")
+_build = _load("packaging_build_for_msix", "packaging/build.py")
 
 IDENTITY = _msix.StoreIdentity(
     identity_name="KevinGrizzard.Zipseal",
@@ -399,7 +400,7 @@ def test_main_stages_and_reports_the_store_version(tmp_path: Path, capsys) -> No
     output = capsys.readouterr().out
     assert "staged zipseal 0.4.0 as Store 1.4.0.0" in output
     assert (stage_dir / "AppxManifest.xml").is_file()
-    assert _msix.read_version() == "0.4.0"
+    assert _msix.read_version() == _build.read_version()
 
 
 def test_stage_package_rejects_missing_app_and_assets(tmp_path: Path) -> None:

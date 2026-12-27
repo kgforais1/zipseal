@@ -149,8 +149,9 @@ else. Record the results (except any sign-in credentials) in
     escaping:
     - `Package/Identity` `Name`, `Publisher`, `Version` and
       `ProcessorArchitecture="x64"`;
-    - `Properties` `DisplayName`, `PublisherDisplayName`, `Logo`
-      (`Assets\StoreLogo.png`, 50x50), `Description`;
+    - `Properties` in the documented order: `DisplayName`,
+      `PublisherDisplayName`, `Description`, `Logo`
+      (`Assets\StoreLogo.png`, 50x50);
     - `Resources/Resource Language="en-us"`;
     - `Dependencies/TargetDeviceFamily Name="Windows.Desktop"
       MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"` (Windows 10
