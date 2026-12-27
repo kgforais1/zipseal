@@ -54,7 +54,8 @@ version, the package uses the explicit Store-version mapping in Design.
   zipseal has no network code or telemetry, so the policy statement is short
   but must be a public HTTPS URL if requested.
 - **Encryption/export declaration:** zipseal does encrypt files (AES-256,
-  WinZip AE-2, using non-proprietary bundled Python/OpenSSL libraries).
+  WinZip AE-2, using non-proprietary bundled Python libraries
+  (`stream-zip`/`stream-unzip` with `pycryptodome`)).
   Microsoft's export guidance lists encryption of data/files as a governed
   use, so answer the Partner Center encryption/export question truthfully
   and record the answer and any self-classification in
@@ -302,8 +303,9 @@ else. Record the results (except any sign-in credentials) in
   well as notes; state that it is a packaged Win32 desktop app with its own
   UI and user-selected file access.
 - **Encryption/export declaration.** Do not imply exemption: zipseal
-  encrypts files with standard AES-256, using bundled Python/OpenSSL
-  libraries. Answer the Partner Center question and record the exact answer
+  encrypts files with standard AES-256, using bundled Python libraries
+  (`stream-zip`/`stream-unzip` with `pycryptodome`). Answer the Partner
+  Center question and record the exact answer
   and any self-classification in `releasing.md`.
 - **PyInstaller/Tk inside MSIX.** Confirm the frozen app starts from its
   installed package location, finds its bundled icon/Tcl/Tk, can read inputs

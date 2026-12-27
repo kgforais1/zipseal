@@ -598,7 +598,8 @@ def test_makeappx_rejects_malformed_manifest(tmp_path: Path) -> None:
 def test_overlap_check_treats_case_variants_as_overlap(tmp_path: Path) -> None:
     assert _msix._overlaps(tmp_path / "Stage", tmp_path / "stage")
     assert _msix._overlaps(tmp_path / "stage" / "child", tmp_path / "STAGE")
-    assert not _msix._overlaps(tmp_path / "stage-one", tmp_path / "stage")
+    assert _msix._overlaps(tmp_path / "stage-one", tmp_path / "stage")
+    assert _msix._overlaps(tmp_path / "child", Path(tmp_path.anchor))
 
 
 def test_stage_package_rejects_overlapping_stage_paths(tmp_path: Path) -> None:

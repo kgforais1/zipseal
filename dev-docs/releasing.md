@@ -489,8 +489,9 @@ where WACK is installed) and record the result. Then in Partner Center:
    telemetry). If Partner Center requests a privacy URL, link
    `https://github.com/kgforais1/zipseal/blob/main/user-docs/privacy.md`.
 3. **Encryption/export:** declare the truth: zipseal encrypts files with
-   standard AES-256 (WinZip AE-2) using bundled non-proprietary Python/OpenSSL
-   libraries. Record the exact Partner Center answer and any self-classified
+   standard AES-256 (WinZip AE-2) using bundled non-proprietary Python
+   libraries (`stream-zip`/`stream-unzip` with their `pycryptodome` backend).
+   Record the exact Partner Center answer and any self-classified
    ECCN below; do not claim exemption.
 4. **M4 submit:** upload the tagged `zipseal-gui-<version>-windows-x64.msix`,
    then open **Submission options -> Restricted capabilities**, declare
@@ -527,8 +528,8 @@ Record each vX.Y.Z Store publication: date, Windows 11 build, Store version
 ### Encryption/export answer record
 
 - Partner Center answer: pending first submission. App uses standard
-  non-proprietary AES-256 file encryption via bundled Python/OpenSSL
-  libraries; no proprietary cryptography or key escrow. Record the exact
+  non-proprietary AES-256 file encryption via bundled Python libraries
+  (`stream-zip`/`stream-unzip` with `pycryptodome`). Record the exact
   answer and any BIS/ECCN self-classification here at submission.
 
 ## Runner images

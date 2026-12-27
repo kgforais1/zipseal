@@ -209,7 +209,11 @@ def _remove_stage(stage: Path) -> None:
 def _overlaps(first: Path, second: Path) -> bool:
     left = os.path.normcase(str(first.resolve())).casefold()
     right = os.path.normcase(str(second.resolve())).casefold()
-    return left == right or left.startswith(right + os.sep) or right.startswith(left + os.sep)
+    try:
+        common = os.path.commonpath([left, right])
+    except ValueError:  # different Windows drives cannot overlap
+        return False
+    return common in (left, right)
 
 
 def stage_package(
