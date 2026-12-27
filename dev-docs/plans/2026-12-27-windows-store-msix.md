@@ -126,8 +126,10 @@ else. Record the results (except any sign-in credentials) in
 
 - `packaging/windows/store-identity.json` holds the public Partner Center
   values: `identity_name`, `publisher`, `publisher_display_name`,
-  `display_name` (default `zipseal`), `description` and `application_id`
-  (`App`). Committed once M2 assigns them; tests use a fixture identity. No
+  `display_name` (default `zipseal`), `description`, `application_id`
+  (`App`; optional, default `App`) and `package_family_name` (optional;
+  recorded for the runbook and the chunk 3 install smoke — not a manifest
+  field). Committed once M2 assigns them; tests use a fixture identity. No
   signing key or certificate ever enters the repo or CI secrets. A missing
   file or any placeholder/sentinel value is a clear error from
   `packaging/msix.py`; there is no fallback to fake values in a release.
@@ -181,10 +183,13 @@ else. Record the results (except any sign-in credentials) in
     resolve the newest installed SDK or a `--makeappx` override. No new
     download is needed; if the SDK is ever absent, add a checksum-pinned
     BuildTools package rather than an unpinned download.
-  - CLI shape: `packaging/msix.py --version X --app-dir <dir> --identity
-    <json> --icons-dir <dir> --output <file>` plus `--test-identity` for the
-    Windows smoke and `--makeappx` override; `--keep-stage` optional for
-    debugging.
+  - CLI shape for chunk 1: `packaging/msix.py --version X --app-dir <dir>
+    --identity <json> --icons-dir <dir> [--stage-dir <dir>]` (version defaults
+    to build.py's pyproject reader). Chunk 2 adds packing and its flags:
+    `--output <file>`, `--makeappx`, `--test-identity`, `--keep-stage`.
+  - `packaging/windows/AppxManifest.xml`: `Properties` in documented order
+    (DisplayName, PublisherDisplayName, Description, Logo). No
+    `IgnorableNamespaces` (uap/rescap elements are schema-defined).
   - Assets: extend the existing pinned `resvg` flow in `packaging/icons.py`
     (already used by `build.py --target windows`) to render the MSIX sizes
     from `src/zipseal/icon.svg` into `build/icons/msix/`: StoreLogo 50x50,

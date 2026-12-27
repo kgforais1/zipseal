@@ -536,7 +536,8 @@ def generate_icons(
         raise SystemExit(f"packaging/icons.py: {svg} is missing, and it is the only icon source")
     resvg = fetch_resvg(tools_dir)
     rendered = render_pngs(svg, icons_dir, resvg)
-    generate_msix_assets(svg, icons_dir, resvg)
+    if target == "windows":
+        generate_msix_assets(svg, icons_dir, resvg)
     pack_ico([rendered[size] for size in ICO_SIZES], icons_dir / ICON_ICO)
     if target == "macos":
         pack_icns(rendered, icons_dir, icons_dir / ICON_ICNS)

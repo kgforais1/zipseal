@@ -119,6 +119,17 @@ def test_render_manifest_has_store_identity_and_full_trust_application() -> None
     capability = root.find("appx:Capabilities/rescap:Capability", NS)
     assert capability is not None
     assert capability.attrib == {"Name": "runFullTrust"}
+    assert root.attrib.get("IgnorableNamespaces") is None
+    assert [child.tag.split("}")[-1] for child in root] == [
+        "Identity",
+        "Properties",
+        "Resources",
+        "Dependencies",
+        "Applications",
+        "Capabilities",
+    ]
+    properties_tags = [child.tag.split("}")[-1] for child in properties]
+    assert properties_tags == ["DisplayName", "PublisherDisplayName", "Description", "Logo"]
 
 
 def test_render_manifest_escapes_xml_values() -> None:
@@ -179,7 +190,9 @@ def test_load_identity_missing_file_fails(tmp_path: Path) -> None:
         ("identity_name", "TODO", "looks like a placeholder"),
         ("identity_name", "Kevin Grizzard", "invalid characters"),
         ("publisher", "CN=PLACEHOLDER", "looks like a placeholder"),
-        ("publisher", "2116AE5B", "must start with 'CN='"),
+        ("publisher", "2116AE5B", "must be CN=<Store GUID>"),
+        ("publisher", "CN=", "must be CN=<Store GUID>"),
+        ("publisher", "CN=not-a-guid", "must be CN=<Store GUID>"),
         ("publisher_display_name", "", "non-empty string"),
         ("display_name", "  ", "non-empty string"),
         ("description", "<your description>", "looks like a placeholder"),
@@ -281,7 +294,39 @@ def test_stage_package_copies_frozen_tree_manifest_and_assets(tmp_path: Path) ->
     assert identity.attrib["Version"] == "1.4.0.0"
 
 
-def test_stage_package_replaces_a_previous_stage(tmp_path: Path) -> None:
+def test_generate_icons_renders_msix_assets_only_for_windows(tmp_path: Path, monkeypatch) -> None:
+    calls: list[str] = []
+
+    def fake_fetch(_tools: Path) -> Path:
+        return tmp_path / "resvg"
+
+    def fake_render(svg, icons_dir, resvg, sizes=_icons.PNG_SIZES):  # type: ignore[no-untyped-def]
+        icons_dir.mkdir(parents=True, exist_ok=True)
+        paths = {}
+        for size in sizes:
+            path = icons_dir / _icons.png_name(size)
+            path.write_bytes(f"png-{size}".encode())
+            paths[size] = path
+        return paths
+
+    def fake_pack_ico(sources, destination):  # type: ignore[no-untyped-def]
+        destination.write_bytes(b"ico")
+        return destination
+
+    monkeypatch.setattr(_icons, "fetch_resvg", fake_fetch)
+    monkeypatch.setattr(_icons, "render_pngs", fake_render)
+    monkeypatch.setattr(_icons, "pack_ico", fake_pack_ico)
+    monkeypatch.setattr(_icons, "generate_msix_assets", lambda *a, **k: calls.append("msix"))
+    svg = tmp_path / "icon.svg"
+    svg.write_text("<svg/>")
+    icons_dir = tmp_path / "icons"
+    _icons.generate_icons("linux", icons_dir=icons_dir, tools_dir=tmp_path / "tools", svg=svg)
+    assert calls == []
+    _icons.generate_icons("windows", icons_dir=icons_dir, tools_dir=tmp_path / "tools", svg=svg)
+    assert calls == ["msix"]
+
+
+def test_stage_package_replaces_a_previous_stage_file_or_directory(tmp_path: Path) -> None:
     app_dir = _fake_app(tmp_path)
     icons_dir = _fake_icons(tmp_path)
     stage_dir = tmp_path / "stage"
@@ -296,6 +341,65 @@ def test_stage_package_replaces_a_previous_stage(tmp_path: Path) -> None:
     )
     assert stage == stage_dir
     assert not (stage / "stale.txt").exists()
+
+    stage_dir = tmp_path / "stage-file"
+    stage_dir.write_text("not a directory")
+    stage = _msix.stage_package(
+        version="0.4.0",
+        app_dir=app_dir,
+        identity=IDENTITY,
+        icons_dir=icons_dir,
+        stage_dir=stage_dir,
+    )
+    assert stage.is_dir()
+    assert (stage / "AppxManifest.xml").is_file()
+
+
+def test_stage_package_cleans_up_after_a_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_dir = _fake_app(tmp_path)
+    icons_dir = _fake_icons(tmp_path)
+    stage_dir = tmp_path / "stage"
+
+    def failing_render(_identity, _version):  # type: ignore[no-untyped-def]
+        raise RuntimeError("simulated manifest failure")
+
+    monkeypatch.setattr(_msix, "render_manifest", failing_render)
+    with pytest.raises(RuntimeError, match="simulated manifest failure"):
+        _msix.stage_package(
+            version="0.4.0",
+            app_dir=app_dir,
+            identity=IDENTITY,
+            icons_dir=icons_dir,
+            stage_dir=stage_dir,
+        )
+    assert not stage_dir.exists()
+
+
+def test_main_stages_and_reports_the_store_version(tmp_path: Path, capsys) -> None:
+    app_dir = _fake_app(tmp_path)
+    icons_dir = _fake_icons(tmp_path)
+    identity_path = _write_identity(tmp_path, package_family_name="Test.Zipseal_abc123")
+    stage_dir = tmp_path / "stage"
+    _msix.main(
+        [
+            "--version",
+            "0.4.0",
+            "--app-dir",
+            str(app_dir),
+            "--identity",
+            str(identity_path),
+            "--icons-dir",
+            str(icons_dir),
+            "--stage-dir",
+            str(stage_dir),
+        ]
+    )
+    output = capsys.readouterr().out
+    assert "staged zipseal 0.4.0 as Store 1.4.0.0" in output
+    assert (stage_dir / "AppxManifest.xml").is_file()
+    assert _msix.read_version() == "0.4.0"
 
 
 def test_stage_package_rejects_missing_app_and_assets(tmp_path: Path) -> None:

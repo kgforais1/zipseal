@@ -2,14 +2,14 @@
 <!--
   Template for the Microsoft Store MSIX manifest. packaging/msix.py fills the
   placeholders from packaging/windows/store-identity.json and the mapped
-  Store version. Keep the schema element order: Identity, Properties,
-  Resources, Dependencies, Applications, Capabilities.
+  Store version. Properties uses the documented order (DisplayName,
+  PublisherDisplayName, Description, Logo); the schema allows Package
+  children in any order, but follow the documented syntax.
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap rescap">
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">
   <Identity
     Name="@@IDENTITY_NAME@@"
     Publisher="@@PUBLISHER@@"
@@ -18,8 +18,8 @@
   <Properties>
     <DisplayName>@@DISPLAY_NAME@@</DisplayName>
     <PublisherDisplayName>@@PUBLISHER_DISPLAY_NAME@@</PublisherDisplayName>
-    <Logo>Assets\StoreLogo.png</Logo>
     <Description>@@DESCRIPTION@@</Description>
+    <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   <Resources>
     <Resource Language="en-us" />

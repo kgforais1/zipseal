@@ -11,18 +11,24 @@ placeholder identity is accepted at build time.
 
 from __future__ import annotations
 
+import argparse
+import importlib.util
 import json
 import re
 import shutil
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 from xml.sax.saxutils import escape
 
 PACKAGING_DIR = Path(__file__).resolve().parent
 REPO_ROOT = PACKAGING_DIR.parent
 MANIFEST_TEMPLATE = PACKAGING_DIR / "windows" / "AppxManifest.xml"
 DEFAULT_IDENTITY = PACKAGING_DIR / "windows" / "store-identity.json"
+PYPROJECT = REPO_ROOT / "pyproject.toml"
+DEFAULT_ICONS_DIR = REPO_ROOT / "build" / "icons"
+BUILD_SCRIPT = PACKAGING_DIR / "build.py"
 APP_PACKAGE_DIR = "zipseal-gui"
 APP_EXECUTABLE = "zipseal-gui.exe"
 DEFAULT_STAGE_ROOT = REPO_ROOT / "build" / "msix"
@@ -47,6 +53,9 @@ _IDENTITY_FIELDS = (*_REQUIRED_FIELDS, "application_id", "package_family_name")
 _PLACEHOLDER_TOKENS = ("@@", "TODO", "PLACEHOLDER", "CHANGEME", "TBD")
 _IDENTITY_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 _APPLICATION_ID_RE = re.compile(r"[A-Za-z0-9._-]+")
+_PUBLISHER_RE = re.compile(
+    r"CN=[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+)
 
 
 @dataclass(frozen=True)
@@ -120,8 +129,8 @@ def load_identity(path: Path = DEFAULT_IDENTITY) -> StoreIdentity:
         )
     identity_name = _require_text("identity_name", data["identity_name"], pattern=_IDENTITY_NAME_RE)
     publisher = _require_text("publisher", data["publisher"])
-    if not publisher.startswith("CN="):
-        raise SystemExit("packaging/msix.py: identity field 'publisher' must start with 'CN='")
+    if _PUBLISHER_RE.fullmatch(publisher) is None:
+        raise SystemExit("packaging/msix.py: identity field 'publisher' must be CN=<Store GUID>")
     values = {
         "identity_name": identity_name,
         "publisher": publisher,
@@ -176,6 +185,13 @@ def render_manifest(identity: StoreIdentity, version: str) -> str:
     return rendered
 
 
+def _remove_stage(stage: Path) -> None:
+    if stage.is_dir() and not stage.is_symlink():
+        shutil.rmtree(stage)
+    elif stage.exists() or stage.is_symlink():
+        stage.unlink()
+
+
 def stage_package(
     *,
     version: str,
@@ -199,13 +215,68 @@ def stage_package(
     if missing_assets:
         names = ", ".join(missing_assets)
         raise SystemExit(f"packaging/msix.py: missing MSIX assets under {assets_dir}: {names}")
-    if stage.exists():
-        shutil.rmtree(stage)
-    stage.mkdir(parents=True)
-    shutil.copytree(app_dir, stage / APP_PACKAGE_DIR)
-    assets = stage / "Assets"
-    assets.mkdir()
-    for name in PACKAGE_ASSETS:
-        shutil.copyfile(assets_dir / name, assets / name)
-    (stage / "AppxManifest.xml").write_text(render_manifest(identity, version), encoding="utf-8")
+    _remove_stage(stage)
+    try:
+        stage.mkdir(parents=True)
+        shutil.copytree(app_dir, stage / APP_PACKAGE_DIR)
+        assets = stage / "Assets"
+        assets.mkdir()
+        for name in PACKAGE_ASSETS:
+            shutil.copyfile(assets_dir / name, assets / name)
+        (stage / "AppxManifest.xml").write_text(
+            render_manifest(identity, version), encoding="utf-8"
+        )
+    except BaseException:
+        _remove_stage(stage)
+        raise
     return stage
+
+
+def _load_build() -> ModuleType:
+    """Load packaging/build.py by path so version reading matches the freeze."""
+    spec = importlib.util.spec_from_file_location("zipseal_packaging_build", BUILD_SCRIPT)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"packaging/msix.py: cannot load {BUILD_SCRIPT}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def read_version() -> str:
+    """Read the project version through build.py's single implementation."""
+    return str(_load_build().read_version(PYPROJECT))
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="msix.py",
+        description="Stage the Microsoft Store MSIX of zipseal-gui.",
+    )
+    parser.add_argument("--version", help="project version (default: pyproject.toml)")
+    parser.add_argument("--app-dir", type=Path, required=True, help="frozen zipseal-gui directory")
+    parser.add_argument(
+        "--identity", type=Path, default=DEFAULT_IDENTITY, help="Store identity JSON"
+    )
+    parser.add_argument(
+        "--icons-dir", type=Path, default=DEFAULT_ICONS_DIR, help="generated icons directory"
+    )
+    parser.add_argument(
+        "--stage-dir", type=Path, help="staging directory (default: build/msix/<version>/stage)"
+    )
+    args = parser.parse_args(argv)
+    version = args.version or read_version()
+    identity = load_identity(args.identity)
+    stage = stage_package(
+        version=version,
+        app_dir=args.app_dir,
+        identity=identity,
+        icons_dir=args.icons_dir,
+        stage_dir=args.stage_dir,
+    )
+    print(
+        f"packaging/msix.py: staged zipseal {version} as Store {store_version(version)} in {stage}"
+    )
+
+
+if __name__ == "__main__":
+    main()
