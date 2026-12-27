@@ -2,7 +2,8 @@
 
 Chunk 1 provides the public Store identity, manifest rendering, the Store
 version mapping and staging of the frozen app plus assets. Packing with
-Windows' makeappx and the workflow wiring land in the next chunk.
+Windows' makeappx lives here too; workflow wiring and the install smoke land
+in the next chunk.
 
 Public identity values live in `packaging/windows/store-identity.json`; they
 are not secrets, but every character and case must match Partner Center. No
@@ -279,8 +280,12 @@ def pack_package(
         detail = (exc.stderr or exc.stdout or b"").decode("utf-8", "replace").strip()
         last = detail.splitlines()[-1] if detail else f"exit status {exc.returncode}"
         raise SystemExit(f"packaging/msix.py: makeappx failed: {last}") from None
-    output.parent.mkdir(parents=True, exist_ok=True)
-    os.replace(temporary, output)
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(temporary, output)
+    except OSError as exc:
+        temporary.unlink(missing_ok=True)
+        raise SystemExit(f"packaging/msix.py: cannot publish {output}: {exc}") from None
     return output
 
 
@@ -320,6 +325,8 @@ def main(argv: list[str] | None = None) -> None:
         "--makeappx", type=Path, help="makeappx.exe path (default: installed Windows SDK)"
     )
     args = parser.parse_args(argv)
+    if args.makeappx is not None and args.output is None:
+        parser.error("--makeappx requires --output")
     version = args.version or read_version()
     identity = load_identity(args.identity)
     stage = stage_package(

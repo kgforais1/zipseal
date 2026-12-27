@@ -24,6 +24,7 @@ sample-data/
 *.msi
 *.msix
 *.msixbundle
+*.appx
 *.exe
 *.AppImage
 *.tar.gz

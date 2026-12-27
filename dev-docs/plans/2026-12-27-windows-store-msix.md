@@ -334,7 +334,9 @@ else. Record the results (except any sign-in credentials) in
       pack path and atomic move/cleanup, add the `windows-2025` makeappx
       integration test (fixture identity + tiny staged tree), verify whether
       `appcert.exe` is present for WACK, and add the `.msix` artifact ignore
-      policy plus `tests/test_packaging.py` artifact-list updates.
+      policy plus `tests/test_packaging.py` artifact-list updates. Unit tests
+      pass locally; the Windows integration/appcert check runs on
+      `windows-2025`, so this box stays unticked until that leg is green.
 - [ ] **3. Release workflow MSIX artifact and install smoke.** Extend
       `build-windows` to build the real MSIX with the M2 identity, upload
       `zipseal-gui-windows-msix` and the separate

@@ -448,6 +448,34 @@ def test_pack_package_cleans_up_after_makeappx_failure(
     assert not (stage.parent / "out" / output.name).exists()
 
 
+def test_pack_package_cleans_up_when_publish_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    tool = tmp_path / "makeappx.exe"
+    tool.write_bytes(b"tool")
+    output = tmp_path / "fixture.msix"
+
+    def fake_run(command, check, capture_output):  # type: ignore[no-untyped-def]
+        Path(command[5]).write_bytes(b"PK fake")
+
+    monkeypatch.setattr(_msix.subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        _msix.os, "replace", lambda src, dst: (_ for _ in ()).throw(OSError("cross-device"))
+    )
+    with pytest.raises(SystemExit, match="cannot publish"):
+        _msix.pack_package(stage=stage, output=output, makeappx=tool)
+    assert not output.exists()
+    assert not (stage.parent / "out" / output.name).exists()
+
+
+def test_main_rejects_makeappx_without_output() -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        _msix.main(["--app-dir", "x", "--makeappx", "y"])
+    assert excinfo.value.code == 2
+
+
 def test_pack_package_validates_inputs(tmp_path: Path) -> None:
     tool = tmp_path / "makeappx.exe"
     tool.write_bytes(b"tool")
