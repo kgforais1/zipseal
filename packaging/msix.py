@@ -30,6 +30,7 @@ MANIFEST_TEMPLATE = PACKAGING_DIR / "windows" / "AppxManifest.xml"
 DEFAULT_IDENTITY = PACKAGING_DIR / "windows" / "store-identity.json"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 DEFAULT_ICONS_DIR = REPO_ROOT / "build" / "icons"
+DEFAULT_DIST_ROOT = REPO_ROOT / "dist"
 BUILD_SCRIPT = PACKAGING_DIR / "build.py"
 APP_PACKAGE_DIR = "zipseal-gui"
 APP_EXECUTABLE = "zipseal-gui.exe"
@@ -78,6 +79,11 @@ def store_version(version: str) -> str:
     versions monotonic in the Store (0.4.0 -> 1.4.0.0, 1.0.0 -> 2.0.0.0);
     the fourth section must remain 0.
     """
+    major, minor, patch = _version_numbers(version)
+    return f"{major + 1}.{minor}.{patch}.0"
+
+
+def _version_numbers(version: str) -> tuple[int, int, int]:
     parts = version.split(".")
     if len(parts) != 3 or not all(part.isascii() and part.isdigit() for part in parts):
         raise SystemExit(
@@ -89,7 +95,7 @@ def store_version(version: str) -> str:
             f"packaging/msix.py: version {version!r} is outside the MSIX range "
             "after the Store +1 major mapping"
         )
-    return f"{major + 1}.{minor}.{patch}.0"
+    return major, minor, patch
 
 
 def _require_text(field: str, value: object, *, pattern: re.Pattern[str] | None = None) -> str:
@@ -200,9 +206,11 @@ def stage_package(
     stage_dir: Path | None = None,
 ) -> Path:
     """Stage the frozen tree, manifest and assets under build/msix/<version>/stage."""
-    store_version(version)
+    major, minor, patch = _version_numbers(version)
+    safe_version = f"{major}.{minor}.{patch}"
+    store_version(safe_version)
     if stage_dir is None:
-        stage_dir = DEFAULT_STAGE_ROOT / version / "stage"
+        stage_dir = DEFAULT_STAGE_ROOT / safe_version / "stage"
     stage = stage_dir
     if not app_dir.is_dir():
         raise SystemExit(f"packaging/msix.py: frozen app directory {app_dir} is missing")
@@ -223,7 +231,7 @@ def stage_package(
         for name in PACKAGE_ASSETS:
             shutil.copyfile(assets_dir / name, assets / name)
         (stage / "AppxManifest.xml").write_text(
-            render_manifest(identity, version), encoding="utf-8"
+            render_manifest(identity, safe_version), encoding="utf-8"
         )
     except BaseException:
         _remove_stage(stage)
@@ -311,37 +319,26 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--version", help="project version (default: pyproject.toml)")
     parser.add_argument("--app-dir", type=Path, required=True, help="frozen zipseal-gui directory")
-    parser.add_argument(
-        "--identity", type=Path, default=DEFAULT_IDENTITY, help="Store identity JSON"
-    )
-    parser.add_argument(
-        "--icons-dir", type=Path, default=DEFAULT_ICONS_DIR, help="generated icons directory"
-    )
-    parser.add_argument(
-        "--stage-dir", type=Path, help="staging directory (default: build/msix/<version>/stage)"
-    )
-    parser.add_argument("--output", type=Path, help="packed .msix output path")
-    parser.add_argument(
-        "--makeappx", type=Path, help="makeappx.exe path (default: installed Windows SDK)"
-    )
+    parser.add_argument("--pack", action="store_true", help="also pack dist/<version>/*.msix")
     args = parser.parse_args(argv)
-    if args.makeappx is not None and args.output is None:
-        parser.error("--makeappx requires --output")
     version = args.version or read_version()
-    identity = load_identity(args.identity)
+    major, minor, patch = _version_numbers(version)
+    safe_version = f"{major}.{minor}.{patch}"
+    identity = load_identity(DEFAULT_IDENTITY)
     stage = stage_package(
-        version=version,
+        version=safe_version,
         app_dir=args.app_dir,
         identity=identity,
-        icons_dir=args.icons_dir,
-        stage_dir=args.stage_dir,
+        icons_dir=DEFAULT_ICONS_DIR,
     )
     print(
-        f"packaging/msix.py: staged zipseal {version} as Store {store_version(version)} in {stage}"
+        f"packaging/msix.py: staged zipseal {safe_version} as Store "
+        f"{store_version(safe_version)} in {stage}"
     )
-    if args.output is not None:
-        output = pack_package(stage=stage, output=args.output, makeappx=args.makeappx)
-        print(f"packaging/msix.py: packed {output}")
+    if args.pack:
+        output = DEFAULT_DIST_ROOT / safe_version / f"zipseal-gui-{safe_version}-windows-x64.msix"
+        packed = pack_package(stage=stage, output=output)
+        print(f"packaging/msix.py: packed {packed}")
 
 
 if __name__ == "__main__":

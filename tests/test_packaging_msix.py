@@ -379,28 +379,20 @@ def test_stage_package_cleans_up_after_a_failure(
     assert not stage_dir.exists()
 
 
-def test_main_stages_and_reports_the_store_version(tmp_path: Path, capsys) -> None:
+def test_main_stages_and_reports_the_store_version(
+    tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
     app_dir = _fake_app(tmp_path)
     icons_dir = _fake_icons(tmp_path)
     identity_path = _write_identity(tmp_path, package_family_name="Test.Zipseal_abc123")
-    stage_dir = tmp_path / "stage"
-    _msix.main(
-        [
-            "--version",
-            "0.4.0",
-            "--app-dir",
-            str(app_dir),
-            "--identity",
-            str(identity_path),
-            "--icons-dir",
-            str(icons_dir),
-            "--stage-dir",
-            str(stage_dir),
-        ]
-    )
+    stage_root = tmp_path / "msix"
+    monkeypatch.setattr(_msix, "DEFAULT_IDENTITY", identity_path)
+    monkeypatch.setattr(_msix, "DEFAULT_ICONS_DIR", icons_dir)
+    monkeypatch.setattr(_msix, "DEFAULT_STAGE_ROOT", stage_root)
+    _msix.main(["--version", "0.4.0", "--app-dir", str(app_dir)])
     output = capsys.readouterr().out
     assert "staged zipseal 0.4.0 as Store 1.4.0.0" in output
-    assert (stage_dir / "AppxManifest.xml").is_file()
+    assert (stage_root / "0.4.0" / "stage" / "AppxManifest.xml").is_file()
     assert _msix.read_version() == _build.read_version()
 
 
@@ -470,10 +462,7 @@ def test_pack_package_cleans_up_when_publish_fails(
     assert not (stage.parent / "out" / output.name).exists()
 
 
-def test_main_rejects_makeappx_without_output() -> None:
-    with pytest.raises(SystemExit) as excinfo:
-        _msix.main(["--app-dir", "x", "--makeappx", "y"])
-    assert excinfo.value.code == 2
+# test_main_rejects_makeappx_without_output was removed with the free-form CLI path flags.
 
 
 def test_pack_package_validates_inputs(tmp_path: Path) -> None:

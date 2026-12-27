@@ -184,10 +184,13 @@ else. Record the results (except any sign-in credentials) in
     resolve the newest installed SDK or a `--makeappx` override. No new
     download is needed; if the SDK is ever absent, add a checksum-pinned
     BuildTools package rather than an unpinned download.
-  - CLI shape for chunk 1: `packaging/msix.py --version X --app-dir <dir>
-    --identity <json> --icons-dir <dir> [--stage-dir <dir>]` (version defaults
-    to build.py's pyproject reader). Chunk 2 adds packing flags
-    `--output <file>` and `--makeappx`; chunk 3 adds `--test-identity` for
+  - CLI shape: `packaging/msix.py --version X --app-dir <dir> [--pack]`
+    (version defaults to build.py's pyproject reader). Paths come from fixed
+    repo locations instead of free-form CLI paths: identity
+    `packaging/windows/store-identity.json`, icons `build/icons`, staging
+    `build/msix/<validated version>/stage`, packed output
+    `dist/<version>/zipseal-gui-<version>-windows-x64.msix`. Chunk 3 adds
+    `--test-identity` (a boolean selecting the built-in fixture identity) for
     the Windows install smoke.
   - `packaging/windows/AppxManifest.xml`: `Properties` in documented order
     (DisplayName, PublisherDisplayName, Description, Logo). No
