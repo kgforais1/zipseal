@@ -231,7 +231,7 @@ else. Record the results (except any sign-in credentials) in
   `Add-AppxPackage`; remove the package and both certs in `finally`. Record
   which path passed. This smoke proves layout/install/launch before a tag
   (tag/dispatch only).
-- Add `*.msix` and `*.msixbundle` (and `*.appx` if needed for consistency) to
+- Add `*.msix`, `*.msixbundle` and `*.appx` to
   `.gitignore`, `.forbidden-paths` and `tests/test_packaging.py`'s artifact
   globs/names so a stray package cannot be committed.
 - `tests/test_packaging_msix.py` (new; adjust `test_packaging.py`/workflow
