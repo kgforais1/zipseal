@@ -343,10 +343,14 @@ else. Record the results (except any sign-in credentials) in
 - [ ] **3. Release workflow MSIX artifact and install smoke.** Extend
       `build-windows` to build the real MSIX with the M2 identity, upload
       `zipseal-gui-windows-msix` and the separate
-      `zipseal-gui-windows-msix-info.json`, and run the unsigned (or
-      signed-fallback) install/self-test/gui-smoke/launch/uninstall smoke.
-      Update workflow/artifact tests; run a `workflow_dispatch` rehearsal on
-      `main` to verify both artifact and smoke.
+      `zipseal-gui-windows-msix-info.json`, and run the unsigned install/
+      self-test/gui-smoke/launch/uninstall smoke. Update workflow/artifact
+      tests (no separate tests needed; `tests/test_packaging_msix.py` covers
+      the units and the workflow is validated by CI); run a
+      `workflow_dispatch` rehearsal on `main` to verify both artifact and
+      smoke. The workflow code is in place; this box stays unticked until the
+      rehearsal (or a tag) proves the MSIX build and install smoke on
+      `windows-2025`.
 - [ ] **4. Runbook and listing copy.** Add the Microsoft Store section,
       version mapping, Restricted capabilities/encryption/WACK instructions
       and M5 template to `dev-docs/releasing.md`; put the Store

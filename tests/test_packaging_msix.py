@@ -396,6 +396,23 @@ def test_main_stages_and_reports_the_store_version(
     assert _msix.read_version() == _build.read_version()
 
 
+def test_main_stages_test_identity_package(
+    tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_dir = _fake_app(tmp_path)
+    icons_dir = _fake_icons(tmp_path)
+    stage_root = tmp_path / "msix"
+    monkeypatch.setattr(_msix, "DEFAULT_ICONS_DIR", icons_dir)
+    monkeypatch.setattr(_msix, "DEFAULT_STAGE_ROOT", stage_root)
+    _msix.main(["--version", "0.4.0", "--app-dir", str(app_dir), "--test-identity"])
+    assert "staged zipseal 0.4.0 as Store 1.4.0.0" in capsys.readouterr().out
+    manifest = (stage_root / "0.4.0" / "test-stage" / "AppxManifest.xml").read_text(
+        encoding="utf-8"
+    )
+    assert 'Name="Zipseal.Test"' in manifest
+    assert 'Publisher="CN=11111111-1111-4111-8111-111111111111"' in manifest
+
+
 def test_pack_package_calls_makeappx_and_publishes_atomically(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

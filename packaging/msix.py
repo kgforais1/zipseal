@@ -72,6 +72,15 @@ class StoreIdentity:
     package_family_name: str = ""
 
 
+TEST_IDENTITY = StoreIdentity(
+    identity_name="Zipseal.Test",
+    publisher="CN=11111111-1111-4111-8111-111111111111",
+    publisher_display_name="Zipseal Test",
+    display_name="zipseal",
+    description="zipseal test package",
+)
+
+
 def store_version(version: str) -> str:
     """Map SemVer X.Y.Z to (X+1).Y.Z.0, the Store-safe four-part version.
 
@@ -319,24 +328,36 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--version", help="project version (default: pyproject.toml)")
     parser.add_argument("--app-dir", type=Path, required=True, help="frozen zipseal-gui directory")
-    parser.add_argument("--pack", action="store_true", help="also pack dist/<version>/*.msix")
+    parser.add_argument("--pack", action="store_true", help="also pack the .msix")
+    parser.add_argument(
+        "--test-identity",
+        action="store_true",
+        help="build the fixture test package instead of the Store identity",
+    )
     args = parser.parse_args(argv)
     version = args.version or read_version()
     major, minor, patch = _version_numbers(version)
     safe_version = f"{major}.{minor}.{patch}"
-    identity = load_identity(DEFAULT_IDENTITY)
+    identity = TEST_IDENTITY if args.test_identity else load_identity(DEFAULT_IDENTITY)
+    stage_dir = DEFAULT_STAGE_ROOT / safe_version / "test-stage" if args.test_identity else None
     stage = stage_package(
         version=safe_version,
         app_dir=args.app_dir,
         identity=identity,
         icons_dir=DEFAULT_ICONS_DIR,
+        stage_dir=stage_dir,
     )
     print(
         f"packaging/msix.py: staged zipseal {safe_version} as Store "
         f"{store_version(safe_version)} in {stage}"
     )
     if args.pack:
-        output = DEFAULT_DIST_ROOT / safe_version / f"zipseal-gui-{safe_version}-windows-x64.msix"
+        if args.test_identity:
+            output = DEFAULT_STAGE_ROOT / safe_version / "zipseal-gui-test.msix"
+        else:
+            output = (
+                DEFAULT_DIST_ROOT / safe_version / f"zipseal-gui-{safe_version}-windows-x64.msix"
+            )
         packed = pack_package(stage=stage, output=output)
         print(f"packaging/msix.py: packed {packed}")
 

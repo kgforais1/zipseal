@@ -577,6 +577,59 @@ jobs:
           if ($app.HasExited) { Write-Error "the app exited during the launch smoke"; exit 1 }
           Write-Host "zipseal: launch ok: zipseal-gui.exe alive after 10s"
           Stop-Process -Id $app.Id -Force
+      - name: Build the Microsoft Store MSIX
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          uv run --python ${{ env.BUILD_PYTHON }} --group build python packaging/msix.py --version $version --app-dir "dist/$version/zipseal-gui" --pack
+          $msix = "dist/$version/zipseal-gui-$version-windows-x64.msix"
+          if (-not (Test-Path $msix)) { Write-Error "the MSIX was not built"; exit 1 }
+          $hash = (Get-FileHash -Algorithm SHA256 $msix).Hash.ToLower()
+          $info = [ordered]@{
+            artifact = "zipseal-gui-$version-windows-x64.msix"
+            sha256 = $hash
+            runner = "windows-2025"
+          }
+          $info | ConvertTo-Json | Set-Content -Encoding utf8 "dist/$version/zipseal-gui-windows-msix-info.json"
+          Write-Host "zipseal: msix sha256 $hash"
+      - name: Smoke the test-identity MSIX
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          uv run --python ${{ env.BUILD_PYTHON }} --group build python packaging/msix.py --version $version --app-dir "dist/$version/zipseal-gui" --test-identity --pack
+          $msix = "build/msix/$version/zipseal-gui-test.msix"
+          if (-not (Test-Path $msix)) { Write-Error "the test MSIX was not built"; exit 1 }
+          $name = "Zipseal.Test"
+          try {
+            Add-AppxPackage -Path $msix -AllowUnsigned
+            $pkg = Get-AppxPackage -Name $name | Select-Object -First 1
+            if (-not $pkg) { Write-Error "the test MSIX did not install"; exit 1 }
+            $exe = Join-Path $pkg.InstallLocation "zipseal-gui\zipseal-gui.exe"
+            if (-not (Test-Path $exe)) { Write-Error "installed executable missing: $exe"; exit 1 }
+            $check = Start-Process -FilePath $exe -ArgumentList "--self-test" -PassThru
+            if (-not $check.WaitForExit(120000)) {
+              Stop-Process -Id $check.Id -Force
+              Write-Error "packaged --self-test timed out"
+              exit 1
+            }
+            if ($check.ExitCode -ne 0) { Write-Error "packaged --self-test exited $($check.ExitCode)"; exit 1 }
+            $gui = Start-Process -FilePath $exe -ArgumentList "--gui-smoke" -PassThru
+            if (-not $gui.WaitForExit(120000)) {
+              Stop-Process -Id $gui.Id -Force
+              Write-Error "packaged --gui-smoke timed out"
+              exit 1
+            }
+            if ($gui.ExitCode -ne 0) { Write-Error "packaged --gui-smoke exited $($gui.ExitCode)"; exit 1 }
+            $app = Start-Process -FilePath $exe -PassThru
+            Start-Sleep -Seconds 10
+            if ($app.HasExited) { Write-Error "the packaged app exited during the launch smoke"; exit 1 }
+            Stop-Process -Id $app.Id -Force
+            Write-Host "zipseal: packaged msix smoke ok"
+          }
+          finally {
+            Get-Process zipseal-gui -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Get-AppxPackage -Name $name -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           # A re-run replaces the earlier attempt's artifact instead of 409ing.
@@ -589,6 +642,18 @@ jobs:
           overwrite: true
           name: zipseal-gui-windows-info
           path: dist/${{ steps.version.outputs.version }}/build-info-windows.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          overwrite: true
+          name: zipseal-gui-windows-msix
+          path: dist/${{ steps.version.outputs.version }}/zipseal-gui-*-windows-x64.msix
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          overwrite: true
+          name: zipseal-gui-windows-msix-info
+          path: dist/${{ steps.version.outputs.version }}/zipseal-gui-windows-msix-info.json
           if-no-files-found: error
 
   sign-macos:
