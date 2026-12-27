@@ -8,8 +8,13 @@ files, passwords, archive names or paths anywhere.
 
 The apps read only the inputs you choose and write only the archive files and
 temporary `.temp` files you ask them to create in the output folder you
-choose. Passwords are handled in memory (or read from the password source you
-select) and are never logged or written to disk by zipseal.
+choose. Passwords are handled in memory or read from the source you choose.
+With `--generate-password`, the CLI prints the generated password once to
+standard error (stderr) for you to copy; if you redirect or collect stderr,
+protect that captured output because it can retain the password. The GUI
+shows the generated password once in a dialog. zipseal never logs passwords
+and never writes them into the archive files; only the encrypted archive is
+written to disk.
 
 The Microsoft Store, PyPI, GitHub and your operating system have their own
 privacy policies when you use those services; they are not part of zipseal.

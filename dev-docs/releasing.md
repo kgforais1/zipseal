@@ -475,8 +475,32 @@ Release assets and `publish`; the zip remains the direct download.
 ### Submitting a release
 
 Before submitting, run the Windows App Certification Kit (WACK,
-`appcert.exe`) against the real-identity MSIX (on a Windows 11 VM or a runner
-where WACK is installed) and record the result. Then in Partner Center:
+`appcert.exe`) against a **test-signed copy** of the real-identity MSIX on a
+Windows 11 VM or runner where WACK is installed; the uploaded Store package
+stays unsigned. WACK installs the package it tests, so sign the copy with a
+throwaway self-signed test certificate whose subject exactly matches the
+manifest Publisher (`CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7`):
+
+```powershell
+New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7" -CertStoreLocation Cert:\CurrentUser\My
+Export-Certificate -Cert Cert:\CurrentUser\My\<thumbprint> -FilePath test-signing.cer
+Import-Certificate -FilePath test-signing.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+signtool.exe sign /fd SHA256 /sha1 <thumbprint> zipseal-gui-test-signed.msix
+```
+
+Use `signtool.exe` from the Windows SDK `bin\<version>\x64`, run WACK on
+`zipseal-gui-test-signed.msix`, and remove the test certificate and signed
+copy afterwards. Record the WACK result here; never upload the test-signed
+copy to Partner Center.
+
+To regenerate the listing logos for upload (not committed):
+
+```sh
+uv run --python 3.13.17 --group build python packaging/icons.py --target windows
+```
+
+This writes `build/icons/msix/AppTileLogo.png` (300x300) and the package
+assets. Then in Partner Center:
 
 1. **M3 listing:** description (reuse the README; see the plan for the
    listing copy), category Utilities/Productivity, features, price **Free**,

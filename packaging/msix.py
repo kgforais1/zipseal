@@ -231,6 +231,9 @@ def stage_package(
     if stage_dir is None:
         stage_dir = DEFAULT_STAGE_ROOT / safe_version / "stage"
     stage = stage_dir
+    resolved_stage = stage.resolve()
+    if resolved_stage == Path(resolved_stage.anchor):
+        raise SystemExit(f"packaging/msix.py: refusing to use a filesystem root as stage: {stage}")
     for label, source in (("frozen app", app_dir), ("icons", icons_dir)):
         if _overlaps(stage.resolve(), source.resolve()):
             raise SystemExit(
@@ -263,6 +266,13 @@ def stage_package(
     return stage
 
 
+def _sdk_version_key(path: Path) -> tuple[int, ...]:
+    try:
+        return tuple(int(part) for part in path.parents[1].name.split("."))
+    except ValueError:
+        return (0,)
+
+
 def find_makeappx(explicit: Path | None = None) -> Path:
     """Find makeappx.exe: explicit path or newest installed Windows SDK copy."""
     if explicit is not None:
@@ -270,7 +280,10 @@ def find_makeappx(explicit: Path | None = None) -> Path:
             raise SystemExit(f"packaging/msix.py: makeappx not found at {explicit}")
         return explicit
     base = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-    candidates = sorted((base / "Windows Kits" / "10" / "bin").glob("*/x64/makeappx.exe"))
+    candidates = sorted(
+        (base / "Windows Kits" / "10" / "bin").glob("*/x64/makeappx.exe"),
+        key=_sdk_version_key,
+    )
     if candidates:
         return candidates[-1]
     found = shutil.which("makeappx.exe") or shutil.which("makeappx")

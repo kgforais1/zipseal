@@ -112,7 +112,8 @@ else. Record the results (except any sign-in credentials) in
       `runFullTrust` and justify it as a packaged full-trust Win32 desktop
       app (Tkinter GUI, file access chosen by the user). Notes for
       certification can carry the same explanation. Run the Windows App
-      Certification Kit (WACK) against this real-identity package before
+      Certification Kit (WACK) against a test-signed copy of this
+      real-identity package before
       submitting on the Windows 11 VM or a runner where `appcert.exe` is
       available, and record the result. Submit; fix any
       certification/listing feedback and resubmit. Once certified, publish
@@ -344,8 +345,11 @@ else. Record the results (except any sign-in credentials) in
       integration test (fixture identity + tiny staged tree), verify whether
       `appcert.exe` is present for WACK, and add the `.msix` artifact ignore
       policy plus `tests/test_packaging.py` artifact-list updates. Unit tests
-      pass locally; the Windows integration/appcert check runs on
-      `windows-2025`, so this box stays unticked until that leg is green.
+      and the Windows makeappx pack/unpack/malformed-manifest integration
+      tests pass locally and on PR CI (`windows-2025`); `appcert.exe`
+      availability on the runner is still unverified, so WACK stays a manual
+      M4 step (with a test-signed copy per the runbook) and this box stays
+      unticked until that sub-item is recorded.
 - [ ] **3. Release workflow MSIX artifact and install smoke.** Extend
       `build-windows` to build the real MSIX with the M2 identity, upload
       `zipseal-gui-windows-msix` and the separate

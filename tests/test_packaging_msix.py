@@ -602,6 +602,31 @@ def test_overlap_check_treats_case_variants_as_overlap(tmp_path: Path) -> None:
     assert _msix._overlaps(tmp_path / "child", Path(tmp_path.anchor))
 
 
+def test_find_makeappx_sorts_sdk_versions_numerically(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for version in ("10.0.26100.9", "10.0.26100.10"):
+        exe = tmp_path / "Windows Kits" / "10" / "bin" / version / "x64" / "makeappx.exe"
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b"tool")
+    monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path))
+    found = _msix.find_makeappx()
+    assert found.parents[2].name == "10.0.26100.10"
+
+
+def test_stage_package_rejects_a_filesystem_root_stage(tmp_path: Path) -> None:
+    app_dir = _fake_app(tmp_path)
+    icons_dir = _fake_icons(tmp_path)
+    with pytest.raises(SystemExit, match="filesystem root as stage"):
+        _msix.stage_package(
+            version="0.4.0",
+            app_dir=app_dir,
+            identity=IDENTITY,
+            icons_dir=icons_dir,
+            stage_dir=Path(tmp_path.anchor),
+        )
+
+
 def test_stage_package_rejects_overlapping_stage_paths(tmp_path: Path) -> None:
     app_dir = _fake_app(tmp_path)
     icons_dir = _fake_icons(tmp_path)
