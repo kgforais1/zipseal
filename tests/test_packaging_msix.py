@@ -566,6 +566,60 @@ def test_makeappx_packs_and_unpacks_a_fixture_package(tmp_path: Path) -> None:
     assert (unpacked / "zipseal-gui" / "zipseal-gui.exe").is_file()
 
 
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="uses makeappx.exe from the Windows SDK")
+def test_makeappx_rejects_malformed_manifest(tmp_path: Path) -> None:
+    try:
+        makeappx = _msix.find_makeappx()
+    except SystemExit:
+        pytest.skip("makeappx.exe is not installed on this Windows runner")
+    app_dir = _fake_app(tmp_path)
+    icons_dir = _fake_icons(tmp_path)
+    for name in _icons.MSIX_ASSETS:
+        (icons_dir / "msix" / name).write_bytes(b"png")
+    stage = _msix.stage_package(
+        version="0.4.0",
+        app_dir=app_dir,
+        identity=IDENTITY,
+        icons_dir=icons_dir,
+        stage_dir=tmp_path / "stage",
+    )
+    manifest = stage / "AppxManifest.xml"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace("</Package>", "<Broken>"), encoding="utf-8"
+    )
+    output = tmp_path / "broken.msix"
+    with pytest.raises(SystemExit, match="makeappx failed"):
+        _msix.pack_package(stage=stage, output=output, makeappx=makeappx)
+    assert not output.exists()
+    assert not (stage.parent / "out" / output.name).exists()
+
+
+def test_stage_package_rejects_overlapping_stage_paths(tmp_path: Path) -> None:
+    app_dir = _fake_app(tmp_path)
+    icons_dir = _fake_icons(tmp_path)
+    app_before = sorted(p.relative_to(tmp_path) for p in app_dir.rglob("*"))
+    icons_before = sorted(p.relative_to(tmp_path) for p in icons_dir.rglob("*"))
+    overlapping = [
+        tmp_path / "dist" / "0.4.0",  # ancestor of app_dir
+        app_dir,  # equals app_dir
+        app_dir / "_internal",  # inside app_dir
+        icons_dir,  # equals icons_dir
+        icons_dir.parent,  # ancestor of icons_dir
+    ]
+    for stage_dir in overlapping:
+        with pytest.raises(SystemExit, match="overlaps"):
+            _msix.stage_package(
+                version="0.4.0",
+                app_dir=app_dir,
+                identity=IDENTITY,
+                icons_dir=icons_dir,
+                stage_dir=stage_dir,
+            )
+    assert sorted(p.relative_to(tmp_path) for p in app_dir.rglob("*")) == app_before
+    assert sorted(p.relative_to(tmp_path) for p in icons_dir.rglob("*")) == icons_before
+
+
 def test_stage_package_rejects_missing_app_and_assets(tmp_path: Path) -> None:
     icons_dir = _fake_icons(tmp_path)
     missing_app = tmp_path / "missing-app"

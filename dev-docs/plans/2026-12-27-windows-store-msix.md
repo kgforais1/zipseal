@@ -102,8 +102,11 @@ else. Record the results (except any sign-in credentials) in
       Center requests a privacy URL, add `user-docs/privacy.md` with a short
       data statement and link to its public HTTPS GitHub URL.
 - [ ] **M4. Submit the package and certify.** Download the unsigned
-      `zipseal-gui-<version>-windows-x64.msix` artifact from the latest tag
-      (or a `workflow_dispatch` rehearsal), upload it in Partner Center, and
+      `zipseal-gui-<version>-windows-x64.msix` artifact from the first
+      release tag created after this packaging landed (a `workflow_dispatch`
+      artifact is for rehearsal only and must not be submitted, because a
+      dispatch on `main` before the next version bump builds the old tag's
+      version with the new workflow). Upload it in Partner Center, and
       complete **Submission options → Restricted capabilities**: declare
       `runFullTrust` and justify it as a packaged full-trust Win32 desktop
       app (Tkinter GUI, file access chosen by the user). Notes for

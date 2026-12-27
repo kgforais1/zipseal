@@ -206,6 +206,10 @@ def _remove_stage(stage: Path) -> None:
         stage.unlink()  # NOSONAR: removes one stale staging entry only
 
 
+def _overlaps(first: Path, second: Path) -> bool:
+    return first == second or first.is_relative_to(second) or second.is_relative_to(first)
+
+
 def stage_package(
     *,
     version: str,
@@ -221,6 +225,11 @@ def stage_package(
     if stage_dir is None:
         stage_dir = DEFAULT_STAGE_ROOT / safe_version / "stage"
     stage = stage_dir
+    for label, source in (("frozen app", app_dir), ("icons", icons_dir)):
+        if _overlaps(stage.resolve(), source.resolve()):
+            raise SystemExit(
+                f"packaging/msix.py: stage directory {stage} overlaps {label} {source}"
+            )
     if not app_dir.is_dir():
         raise SystemExit(f"packaging/msix.py: frozen app directory {app_dir} is missing")
     executable = app_dir / APP_EXECUTABLE
