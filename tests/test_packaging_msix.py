@@ -410,7 +410,10 @@ def test_main_stages_test_identity_package(
         encoding="utf-8"
     )
     assert 'Name="Zipseal.Test"' in manifest
-    assert 'Publisher="CN=11111111-1111-4111-8111-111111111111"' in manifest
+    assert (
+        'Publisher="CN=11111111-1111-4111-8111-111111111111, '
+        'OID.2.25.311729368913984317654407730594956997722=1"'
+    ) in manifest
 
 
 def test_main_pack_selects_store_and_test_identity_outputs(

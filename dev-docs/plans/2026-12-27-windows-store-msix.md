@@ -224,10 +224,12 @@ else. Record the results (except any sign-in credentials) in
   package).
 - Add an **unsigned install smoke** in the same Windows job: build a second
   package with a fixture identity (`identity_name` e.g. `Zipseal.Test`,
-  `publisher` `CN=zipseal-test`) and install it on the `windows-2025` Server
-  2025 runner with `Add-AppxPackage -Path <msix> -AllowUnsigned` (no
-  certificate needed if the runner/cmdlet accepts it; verify on the first CI
-  run). Resolve the installed location, run the packaged
+  `publisher` `CN=<GUID>, OID.2.25.311729368913984317654407730594956997722=1`
+  — the unsigned-package OID required by Windows for `-AllowUnsigned`
+  registration; the Store identity does not use it) and install it on the
+  `windows-2025` Server 2025 runner with `Add-AppxPackage -Path <msix>
+  -AllowUnsigned` (no certificate needed if the runner/cmdlet accepts it;
+  verify on the first CI run). Resolve the installed location, run the packaged
   `zipseal-gui.exe --self-test` and `--gui-smoke` (same exit-code checks as
   the zip smoke), launch it and confirm it stays alive. Always clean up in a
   `finally`/PowerShell `try/finally`: stop the process and

@@ -74,7 +74,10 @@ class StoreIdentity:
 
 TEST_IDENTITY = StoreIdentity(
     identity_name="Zipseal.Test",
-    publisher="CN=11111111-1111-4111-8111-111111111111",
+    publisher=(
+        "CN=11111111-1111-4111-8111-111111111111, "
+        "OID.2.25.311729368913984317654407730594956997722=1"
+    ),
     publisher_display_name="Zipseal Test",
     display_name="zipseal",
     description="zipseal test package",

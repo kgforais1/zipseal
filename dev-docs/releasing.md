@@ -482,6 +482,7 @@ throwaway self-signed test certificate whose subject exactly matches the
 manifest Publisher (`CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7`):
 
 ```powershell
+Copy-Item ".\zipseal-gui-<version>-windows-x64.msix" ".\zipseal-gui-test-signed.msix"
 New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7" -CertStoreLocation Cert:\CurrentUser\My
 Export-Certificate -Cert Cert:\CurrentUser\My\<thumbprint> -FilePath test-signing.cer
 Import-Certificate -FilePath test-signing.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
@@ -490,8 +491,9 @@ signtool.exe sign /fd SHA256 /sha1 <thumbprint> zipseal-gui-test-signed.msix
 
 Use `signtool.exe` from the Windows SDK `bin\<version>\x64`, run WACK on
 `zipseal-gui-test-signed.msix`, and remove the test certificate and signed
-copy afterwards. Record the WACK result here; never upload the test-signed
-copy to Partner Center.
+copy afterwards. Record the WACK result here. Keep the original downloaded
+`.msix` unchanged and unsigned for Partner Center; never upload the
+test-signed copy.
 
 To regenerate the listing logos for upload (not committed):
 
