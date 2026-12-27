@@ -13,10 +13,12 @@ An item that needs more than a few lines of thought gets a plan in
 
 ## Next
 
-- Plan and submit the Windows Store MSIX route recommended by
-  [the distribution investigation](dev-docs/investigations/2026-12-26-distribution-and-signing.md):
-  free developer account, packaging spike on `windows-2025`, `runFullTrust`
-  declaration, Store listing and certification.
+- Submit the Windows Store MSIX route
+  ([plan](dev-docs/plans/2026-12-27-windows-store-msix.md),
+  [investigation](dev-docs/investigations/2026-12-26-distribution-and-signing.md)):
+  maintainer onboards the free Individual Store account and reserves the name
+  (M1–M2), then implement packaging/CI (chunks 1–4) and submit/certify with
+  M5 acceptance.
 
 ## Later
 
