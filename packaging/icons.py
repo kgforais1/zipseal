@@ -90,6 +90,15 @@ RESVG_ASSETS: dict[tuple[str, str], tuple[str, str]] = {
 PNG_SIZES = (16, 24, 32, 48, 64, 128, 256, 512, 1024)
 ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
 ICONSET_BASES = (16, 32, 128, 256, 512)
+# Partner Center package and listing images generated from the same SVG.
+# Package assets are copied under Assets/ by packaging/msix.py; the 300px
+# image is the Store listing/app-tile upload, not in the package manifest.
+MSIX_ASSETS = {
+    "StoreLogo.png": 50,
+    "Square44x44Logo.png": 44,
+    "Square150x150Logo.png": 150,
+    "AppTileLogo.png": 300,
+}
 WINDOW_PNG_SIZE = 512
 
 ICON_PNG = "icon.png"
@@ -494,6 +503,17 @@ def pack_icns(rendered: dict[int, Path], icons_dir: Path, destination: Path) -> 
     return destination
 
 
+def generate_msix_assets(svg: Path, icons_dir: Path, resvg: Path) -> Path:
+    """Render the Store logos/tiles into `icons_dir/msix` under their manifest names."""
+    destination = icons_dir / "msix"
+    rendered = render_pngs(svg, destination, resvg, sizes=sorted(set(MSIX_ASSETS.values())))
+    for name, size in MSIX_ASSETS.items():
+        target = destination / name
+        shutil.copyfile(rendered[size], target)
+        rendered[size].unlink()
+    return destination
+
+
 def generate_icons(
     target: str,
     *,
@@ -516,6 +536,7 @@ def generate_icons(
         raise SystemExit(f"packaging/icons.py: {svg} is missing, and it is the only icon source")
     resvg = fetch_resvg(tools_dir)
     rendered = render_pngs(svg, icons_dir, resvg)
+    generate_msix_assets(svg, icons_dir, resvg)
     pack_ico([rendered[size] for size in ICO_SIZES], icons_dir / ICON_ICO)
     if target == "macos":
         pack_icns(rendered, icons_dir, icons_dir / ICON_ICNS)

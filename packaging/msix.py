@@ -1,0 +1,211 @@
+"""Build the Microsoft Store MSIX for zipseal-gui (plan: Windows Store MSIX).
+
+Chunk 1 provides the public Store identity, manifest rendering, the Store
+version mapping and staging of the frozen app plus assets. Packing with
+Windows' makeappx and the workflow wiring land in the next chunk.
+
+Public identity values live in `packaging/windows/store-identity.json`; they
+are not secrets, but every character and case must match Partner Center. No
+placeholder identity is accepted at build time.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+PACKAGING_DIR = Path(__file__).resolve().parent
+REPO_ROOT = PACKAGING_DIR.parent
+MANIFEST_TEMPLATE = PACKAGING_DIR / "windows" / "AppxManifest.xml"
+DEFAULT_IDENTITY = PACKAGING_DIR / "windows" / "store-identity.json"
+APP_PACKAGE_DIR = "zipseal-gui"
+APP_EXECUTABLE = "zipseal-gui.exe"
+DEFAULT_STAGE_ROOT = REPO_ROOT / "build" / "msix"
+
+# Asset filenames inside the package; AppTileLogo.png is a Partner Center
+# listing upload, not referenced by AppxManifest.xml.
+PACKAGE_ASSETS = (
+    "StoreLogo.png",
+    "Square44x44Logo.png",
+    "Square150x150Logo.png",
+)
+LISTING_ASSET = "AppTileLogo.png"
+
+_REQUIRED_FIELDS = (
+    "identity_name",
+    "publisher",
+    "publisher_display_name",
+    "display_name",
+    "description",
+)
+_IDENTITY_FIELDS = (*_REQUIRED_FIELDS, "application_id", "package_family_name")
+_PLACEHOLDER_TOKENS = ("@@", "TODO", "PLACEHOLDER", "CHANGEME", "TBD")
+_IDENTITY_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
+_APPLICATION_ID_RE = re.compile(r"[A-Za-z0-9._-]+")
+
+
+@dataclass(frozen=True)
+class StoreIdentity:
+    identity_name: str
+    publisher: str
+    publisher_display_name: str
+    display_name: str
+    description: str
+    application_id: str = "App"
+    package_family_name: str = ""
+
+
+def store_version(version: str) -> str:
+    """Map SemVer X.Y.Z to (X+1).Y.Z.0, the Store-safe four-part version.
+
+    The Store rejects a major version of 0. The +1 offset keeps 0.x project
+    versions monotonic in the Store (0.4.0 -> 1.4.0.0, 1.0.0 -> 2.0.0.0);
+    the fourth section must remain 0.
+    """
+    parts = version.split(".")
+    if len(parts) != 3 or not all(part.isascii() and part.isdigit() for part in parts):
+        raise SystemExit(
+            f"packaging/msix.py: version {version!r} must be three ASCII numbers X.Y.Z"
+        )
+    major, minor, patch = (int(part) for part in parts)
+    if major > 65534 or minor > 65535 or patch > 65535:
+        raise SystemExit(
+            f"packaging/msix.py: version {version!r} is outside the MSIX range "
+            "after the Store +1 major mapping"
+        )
+    return f"{major + 1}.{minor}.{patch}.0"
+
+
+def _require_text(field: str, value: object, *, pattern: re.Pattern[str] | None = None) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise SystemExit(f"packaging/msix.py: identity field {field!r} must be a non-empty string")
+    text = value.strip()
+    upper = text.upper()
+    if any(token in upper for token in _PLACEHOLDER_TOKENS) or "<" in text or ">" in text:
+        raise SystemExit(
+            f"packaging/msix.py: identity field {field!r} looks like a placeholder; "
+            "record the real Partner Center value"
+        )
+    if pattern is not None and pattern.fullmatch(text) is None:
+        raise SystemExit(f"packaging/msix.py: identity field {field!r} has invalid characters")
+    return text
+
+
+def load_identity(path: Path = DEFAULT_IDENTITY) -> StoreIdentity:
+    """Read and validate the public Partner Center identity JSON."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise SystemExit(
+            f"packaging/msix.py: {path} is missing; record the Partner Center identity values"
+        ) from None
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"packaging/msix.py: cannot read identity {path}: {exc}") from None
+    if not isinstance(data, dict):
+        raise SystemExit(f"packaging/msix.py: {path} must contain a JSON object")
+    unknown = sorted(set(data) - set(_IDENTITY_FIELDS))
+    if unknown:
+        raise SystemExit(
+            f"packaging/msix.py: {path} has unknown identity fields: {', '.join(unknown)}"
+        )
+    missing = [field for field in _REQUIRED_FIELDS if field not in data]
+    if missing:
+        raise SystemExit(
+            f"packaging/msix.py: {path} is missing identity fields: {', '.join(missing)}"
+        )
+    identity_name = _require_text("identity_name", data["identity_name"], pattern=_IDENTITY_NAME_RE)
+    publisher = _require_text("publisher", data["publisher"])
+    if not publisher.startswith("CN="):
+        raise SystemExit("packaging/msix.py: identity field 'publisher' must start with 'CN='")
+    values = {
+        "identity_name": identity_name,
+        "publisher": publisher,
+        "publisher_display_name": _require_text(
+            "publisher_display_name", data["publisher_display_name"]
+        ),
+        "display_name": _require_text("display_name", data["display_name"]),
+        "description": _require_text("description", data["description"]),
+        "application_id": _require_text(
+            "application_id", data.get("application_id", "App"), pattern=_APPLICATION_ID_RE
+        ),
+        "package_family_name": _require_text(
+            "package_family_name",
+            data.get("package_family_name", ""),
+            pattern=_IDENTITY_NAME_RE,
+        )
+        if data.get("package_family_name")
+        else "",
+    }
+    return StoreIdentity(**values)
+
+
+def render_manifest(identity: StoreIdentity, version: str) -> str:
+    """Fill the AppxManifest template with escaped identity fields and version."""
+    template_path = MANIFEST_TEMPLATE
+    try:
+        template = template_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise SystemExit(f"packaging/msix.py: cannot read {template_path}: {exc}") from None
+    replacements = {
+        "@@IDENTITY_NAME@@": identity.identity_name,
+        "@@PUBLISHER@@": identity.publisher,
+        "@@VERSION@@": store_version(version),
+        "@@DISPLAY_NAME@@": identity.display_name,
+        "@@PUBLISHER_DISPLAY_NAME@@": identity.publisher_display_name,
+        "@@DESCRIPTION@@": identity.description,
+        "@@APPLICATION_ID@@": identity.application_id,
+    }
+    rendered = template
+    for placeholder, value in replacements.items():
+        escaped = escape(value, {'"': "&quot;", "'": "&apos;"})
+        rendered = rendered.replace(placeholder, escaped)
+    leftover = sorted(set(re.findall(r"@@[A-Z_]+@@", rendered)))
+    if leftover or "@@" in rendered:
+        names = ", ".join(leftover) or "unmatched @@"
+        raise SystemExit(f"packaging/msix.py: unknown manifest placeholders: {names}")
+    try:
+        # Self-generated manifest from our committed template and escaped values.
+        ET.fromstring(rendered)  # noqa: S314
+    except ET.ParseError as exc:
+        raise SystemExit(f"packaging/msix.py: rendered manifest is not valid XML: {exc}") from None
+    return rendered
+
+
+def stage_package(
+    *,
+    version: str,
+    app_dir: Path,
+    identity: StoreIdentity,
+    icons_dir: Path,
+    stage_dir: Path | None = None,
+) -> Path:
+    """Stage the frozen tree, manifest and assets under build/msix/<version>/stage."""
+    store_version(version)
+    if stage_dir is None:
+        stage_dir = DEFAULT_STAGE_ROOT / version / "stage"
+    stage = stage_dir
+    if not app_dir.is_dir():
+        raise SystemExit(f"packaging/msix.py: frozen app directory {app_dir} is missing")
+    executable = app_dir / APP_EXECUTABLE
+    if not executable.is_file():
+        raise SystemExit(f"packaging/msix.py: {executable} is missing")
+    assets_dir = icons_dir / "msix"
+    missing_assets = [name for name in PACKAGE_ASSETS if not (assets_dir / name).is_file()]
+    if missing_assets:
+        names = ", ".join(missing_assets)
+        raise SystemExit(f"packaging/msix.py: missing MSIX assets under {assets_dir}: {names}")
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    shutil.copytree(app_dir, stage / APP_PACKAGE_DIR)
+    assets = stage / "Assets"
+    assets.mkdir()
+    for name in PACKAGE_ASSETS:
+        shutil.copyfile(assets_dir / name, assets / name)
+    (stage / "AppxManifest.xml").write_text(render_manifest(identity, version), encoding="utf-8")
+    return stage

@@ -1,0 +1,333 @@
+"""Tests for the Microsoft Store MSIX manifest, identity and staging."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import xml.etree.ElementTree as ET
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load(name: str, relative: str):
+    path = REPO_ROOT / relative
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_msix = _load("packaging_msix", "packaging/msix.py")
+_icons = _load("packaging_icons", "packaging/icons.py")
+
+IDENTITY = _msix.StoreIdentity(
+    identity_name="KevinGrizzard.Zipseal",
+    publisher="CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7",
+    publisher_display_name="Kevin Grizzard",
+    display_name="zipseal",
+    description="Write files and folders into AES-256 encrypted zips.",
+    application_id="App",
+)
+NS = {
+    "appx": "http://schemas.microsoft.com/appx/manifest/foundation/windows10",
+    "uap": "http://schemas.microsoft.com/appx/manifest/uap/windows10",
+    "rescap": "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities",
+}
+
+
+def test_store_identity_json_is_complete_and_loads() -> None:
+    identity = _msix.load_identity()
+    assert identity.identity_name == "KevinGrizzard.Zipseal"
+    assert identity.publisher == "CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7"
+    assert identity.publisher_display_name == "Kevin Grizzard"
+    assert identity.display_name == "zipseal"
+    assert identity.application_id == "App"
+    assert identity.package_family_name == "KevinGrizzard.Zipseal_4kqm9gaf52bz4"
+
+
+def test_store_version_mapping_is_monotonic_and_avoids_major_zero() -> None:
+    assert _msix.store_version("0.4.0") == "1.4.0.0"
+    assert _msix.store_version("0.4.1") == "1.4.1.0"
+    assert _msix.store_version("1.0.0") == "2.0.0.0"
+    assert _msix.store_version("2.3.4") == "3.3.4.0"
+    versions = [_msix.store_version(v) for v in ("0.4.0", "0.4.1", "0.5.0", "1.0.0", "2.0.0")]
+    as_tuples = [tuple(int(part) for part in version.split(".")) for version in versions]
+    assert as_tuples == sorted(as_tuples) and len(set(as_tuples)) == len(as_tuples)
+    assert all(version.endswith(".0") and not version.startswith("0.") for version in versions)
+
+
+@pytest.mark.parametrize(
+    "version",
+    ["", "0", "0.4", "0.4.0.0", "v0.4.0", "0.4.0-rc1", "0.4.x", "0.4.0 ", "0.4.0\n"],
+)
+def test_store_version_rejects_non_three_number_versions(version: str) -> None:
+    with pytest.raises(SystemExit, match="three ASCII numbers"):
+        _msix.store_version(version)
+
+
+@pytest.mark.parametrize("version", ["65535.0.0", "0.65536.0", "0.0.65536"])
+def test_store_version_rejects_out_of_range_components(version: str) -> None:
+    with pytest.raises(SystemExit, match="outside the MSIX range"):
+        _msix.store_version(version)
+
+
+def test_render_manifest_has_store_identity_and_full_trust_application() -> None:
+    manifest = _msix.render_manifest(IDENTITY, "0.4.0")
+    root = ET.fromstring(manifest)  # noqa: S314 - trusted rendered template in this test
+    identity = root.find("appx:Identity", NS)
+    assert identity is not None
+    assert identity.attrib == {
+        "Name": "KevinGrizzard.Zipseal",
+        "Publisher": "CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7",
+        "Version": "1.4.0.0",
+        "ProcessorArchitecture": "x64",
+    }
+    properties = root.find("appx:Properties", NS)
+    assert properties is not None
+    assert properties.findtext("appx:DisplayName", namespaces=NS) == "zipseal"
+    assert properties.findtext("appx:PublisherDisplayName", namespaces=NS) == "Kevin Grizzard"
+    assert properties.findtext("appx:Logo", namespaces=NS) == r"Assets\StoreLogo.png"
+    resource = root.find("appx:Resources/appx:Resource", NS)
+    assert resource is not None
+    assert resource.attrib == {"Language": "en-us"}
+    family = root.find("appx:Dependencies/appx:TargetDeviceFamily", NS)
+    assert family is not None
+    assert family.attrib == {
+        "Name": "Windows.Desktop",
+        "MinVersion": "10.0.19041.0",
+        "MaxVersionTested": "10.0.26100.0",
+    }
+    application = root.find("appx:Applications/appx:Application", NS)
+    assert application is not None
+    assert application.attrib == {
+        "Id": "App",
+        "Executable": r"zipseal-gui\zipseal-gui.exe",
+        "EntryPoint": "Windows.FullTrustApplication",
+    }
+    visual = application.find("uap:VisualElements", NS)
+    assert visual is not None
+    assert visual.attrib["Square150x150Logo"] == r"Assets\Square150x150Logo.png"
+    assert visual.attrib["Square44x44Logo"] == r"Assets\Square44x44Logo.png"
+    assert visual.attrib["BackgroundColor"] == "transparent"
+    capability = root.find("appx:Capabilities/rescap:Capability", NS)
+    assert capability is not None
+    assert capability.attrib == {"Name": "runFullTrust"}
+
+
+def test_render_manifest_escapes_xml_values() -> None:
+    tricky = replace(
+        IDENTITY,
+        display_name="Zip & Seal <test>",
+        publisher_display_name='A "B" & C',
+        description="A & B < C > D",
+    )
+    root = ET.fromstring(_msix.render_manifest(tricky, "0.4.0"))  # noqa: S314 - trusted rendered template in this test
+    assert root.findtext("appx:Properties/appx:DisplayName", namespaces=NS) == "Zip & Seal <test>"
+    assert root.findtext("appx:Properties/appx:PublisherDisplayName", namespaces=NS) == 'A "B" & C'
+    assert root.findtext("appx:Properties/appx:Description", namespaces=NS) == "A & B < C > D"
+
+
+def _write_identity(tmp_path: Path, **overrides: object) -> Path:
+    data: dict[str, object] = {
+        "identity_name": "KevinGrizzard.Zipseal",
+        "publisher": "CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7",
+        "publisher_display_name": "Kevin Grizzard",
+        "display_name": "zipseal",
+        "description": "Write encrypted zips.",
+        "application_id": "App",
+    }
+    data.update(overrides)
+    path = tmp_path / "store-identity.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_load_identity_accepts_a_valid_file(tmp_path: Path) -> None:
+    assert _msix.load_identity(_write_identity(tmp_path)) == IDENTITY.__class__(
+        identity_name="KevinGrizzard.Zipseal",
+        publisher="CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7",
+        publisher_display_name="Kevin Grizzard",
+        display_name="zipseal",
+        description="Write encrypted zips.",
+        application_id="App",
+    )
+
+
+def test_load_identity_defaults_application_id(tmp_path: Path) -> None:
+    path = _write_identity(tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["application_id"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert _msix.load_identity(path).application_id == "App"
+
+
+def test_load_identity_missing_file_fails(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="is missing; record the Partner Center identity"):
+        _msix.load_identity(tmp_path / "missing.json")
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("identity_name", "TODO", "looks like a placeholder"),
+        ("identity_name", "Kevin Grizzard", "invalid characters"),
+        ("publisher", "CN=PLACEHOLDER", "looks like a placeholder"),
+        ("publisher", "2116AE5B", "must start with 'CN='"),
+        ("publisher_display_name", "", "non-empty string"),
+        ("display_name", "  ", "non-empty string"),
+        ("description", "<your description>", "looks like a placeholder"),
+        ("application_id", "Bad App", "invalid characters"),
+    ],
+)
+def test_load_identity_rejects_bad_values(
+    tmp_path: Path, field: str, value: str, message: str
+) -> None:
+    with pytest.raises(SystemExit, match=message):
+        _msix.load_identity(_write_identity(tmp_path, **{field: value}))
+
+
+def test_load_identity_rejects_missing_unknown_and_non_object_json(tmp_path: Path) -> None:
+    data_path = _write_identity(tmp_path)
+    data = json.loads(data_path.read_text(encoding="utf-8"))
+    del data["publisher"]
+    data_path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SystemExit, match="missing identity fields: publisher"):
+        _msix.load_identity(data_path)
+
+    data = json.loads(_write_identity(tmp_path).read_text(encoding="utf-8"))
+    data["extra"] = "x"
+    data_path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SystemExit, match="unknown identity fields: extra"):
+        _msix.load_identity(data_path)
+
+    data_path.write_text("[]", encoding="utf-8")
+    with pytest.raises(SystemExit, match="must contain a JSON object"):
+        _msix.load_identity(data_path)
+
+    data_path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(SystemExit, match="cannot read identity"):
+        _msix.load_identity(data_path)
+
+
+def _fake_icons(tmp_path: Path) -> Path:
+    icons_dir = tmp_path / "icons"
+    assets = icons_dir / "msix"
+    assets.mkdir(parents=True)
+    for name, size in _icons.MSIX_ASSETS.items():
+        (assets / name).write_bytes(f"{name}:{size}".encode())
+    return icons_dir
+
+
+def test_generate_msix_assets_uses_the_manifest_names(tmp_path: Path, monkeypatch) -> None:
+    rendered_dir = tmp_path / "rendered"
+    rendered_dir.mkdir()
+    calls: list[tuple[int, ...]] = []
+
+    def fake_render(svg, destination, resvg, sizes):  # type: ignore[no-untyped-def]
+        calls.append(tuple(sizes))
+        paths = {}
+        for size in sizes:
+            path = destination / _icons.png_name(size)
+            destination.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(f"png-{size}".encode())
+            paths[size] = path
+        return paths
+
+    monkeypatch.setattr(_icons, "render_pngs", fake_render)
+    destination = _icons.generate_msix_assets(
+        tmp_path / "x.svg", tmp_path / "build" / "icons", tmp_path / "resvg"
+    )
+    assert calls == [(44, 50, 150, 300)]
+    for name, size in _icons.MSIX_ASSETS.items():
+        assert (destination / name).read_bytes() == f"png-{size}".encode()
+    assert not list(destination.glob("icon-*.png"))
+
+
+def _fake_app(tmp_path: Path) -> Path:
+    app_dir = tmp_path / "dist" / "0.4.0" / "zipseal-gui"
+    app_dir.mkdir(parents=True)
+    (app_dir / "zipseal-gui.exe").write_bytes(b"MZ fake exe")
+    (app_dir / "_internal").mkdir()
+    (app_dir / "_internal" / "python.dll").write_bytes(b"dll")
+    return app_dir
+
+
+def test_stage_package_copies_frozen_tree_manifest_and_assets(tmp_path: Path) -> None:
+    app_dir = _fake_app(tmp_path)
+    icons_dir = _fake_icons(tmp_path)
+    stage = _msix.stage_package(
+        version="0.4.0",
+        app_dir=app_dir,
+        identity=IDENTITY,
+        icons_dir=icons_dir,
+        stage_dir=tmp_path / "stage",
+    )
+    assert (stage / "AppxManifest.xml").is_file()
+    assert (stage / "zipseal-gui" / "zipseal-gui.exe").read_bytes() == b"MZ fake exe"
+    assert (stage / "zipseal-gui" / "_internal" / "python.dll").is_file()
+    for name in _msix.PACKAGE_ASSETS:
+        assert (stage / "Assets" / name).is_file()
+    assert not (stage / "Assets" / _msix.LISTING_ASSET).exists()
+    root = ET.fromstring((stage / "AppxManifest.xml").read_text(encoding="utf-8"))  # noqa: S314 - trusted staged manifest in this test
+    identity = root.find("appx:Identity", NS)
+    assert identity is not None
+    assert identity.attrib["Version"] == "1.4.0.0"
+
+
+def test_stage_package_replaces_a_previous_stage(tmp_path: Path) -> None:
+    app_dir = _fake_app(tmp_path)
+    icons_dir = _fake_icons(tmp_path)
+    stage_dir = tmp_path / "stage"
+    stage_dir.mkdir()
+    (stage_dir / "stale.txt").write_text("old")
+    stage = _msix.stage_package(
+        version="0.4.0",
+        app_dir=app_dir,
+        identity=IDENTITY,
+        icons_dir=icons_dir,
+        stage_dir=stage_dir,
+    )
+    assert stage == stage_dir
+    assert not (stage / "stale.txt").exists()
+
+
+def test_stage_package_rejects_missing_app_and_assets(tmp_path: Path) -> None:
+    icons_dir = _fake_icons(tmp_path)
+    missing_app = tmp_path / "missing-app"
+    with pytest.raises(SystemExit, match="frozen app directory"):
+        _msix.stage_package(
+            version="0.4.0",
+            app_dir=missing_app,
+            identity=IDENTITY,
+            icons_dir=icons_dir,
+            stage_dir=tmp_path / "stage",
+        )
+
+    app_dir = _fake_app(tmp_path)
+    (app_dir / "zipseal-gui.exe").unlink()
+    with pytest.raises(SystemExit, match="zipseal-gui.exe is missing"):
+        _msix.stage_package(
+            version="0.4.0",
+            app_dir=app_dir,
+            identity=IDENTITY,
+            icons_dir=icons_dir,
+            stage_dir=tmp_path / "stage",
+        )
+
+    app_dir = _fake_app(tmp_path / "other")
+    (icons_dir / "msix" / "StoreLogo.png").unlink()
+    with pytest.raises(SystemExit, match="missing MSIX assets.*StoreLogo.png"):
+        _msix.stage_package(
+            version="0.4.0",
+            app_dir=app_dir,
+            identity=IDENTITY,
+            icons_dir=icons_dir,
+            stage_dir=tmp_path / "stage",
+        )

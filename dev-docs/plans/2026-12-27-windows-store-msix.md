@@ -1,7 +1,7 @@
 # Plan: publish zipseal-gui in the Microsoft Store (MSIX)
 
 Date: 2026-12-27
-Status: draft
+Status: in-progress
 Linked: `TODO.md` "Submit the Windows Store MSIX route";
 [the distribution investigation](../investigations/2026-12-26-distribution-and-signing.md);
 [the GUI executables plan](2026-11-02-gui-executables.md)
@@ -73,12 +73,12 @@ These are the human-only steps; the code chunks below prepare everything
 else. Record the results (except any sign-in credentials) in
 `dev-docs/releasing.md` under "Microsoft Store (MSIX)".
 
-- [ ] **M1. Register for free.** Sign in at
+- [x] **M1. Register for free.** Sign in at
       <https://storedeveloper.microsoft.com> with a Microsoft account, choose
       Individual, and complete ID/selfie verification. Add MFA to the account.
       Never put the password or verification codes in the repo, a prompt, or
       the runbook.
-- [ ] **M2. Reserve the app name and capture identity.** In Partner Center,
+- [x] **M2. Reserve the app name and capture identity.** In Partner Center,
       reserve the app name `zipseal` (fallback: an available variant such as
       `zipseal AES Zip`). Open the app's identity details and record the
       exact case-sensitive values: Package/Identity **Name** (assigned by the
@@ -314,10 +314,10 @@ else. Record the results (except any sign-in credentials) in
 
 ## Chunks (each a commit, each reviewed)
 
-- [ ] **Prerequisite M1–M2 (maintainer).** Register the free Individual
+- [x] **Prerequisite M1–M2 (maintainer).** Register the free Individual
       account and reserve the app name; record the exact Partner Center
       identity values for chunk 1. No code placeholder is committed.
-- [ ] **1. Store identity, manifest and staging builder.** Add
+- [x] **1. Store identity, manifest and staging builder.** Add
       `packaging/windows/store-identity.json` with the M2 values,
       `packaging/windows/AppxManifest.xml` template, `packaging/msix.py`
       (manifest generation, version mapping, staging; packing API stubbed or

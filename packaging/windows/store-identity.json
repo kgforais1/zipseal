@@ -1,0 +1,9 @@
+{
+  "identity_name": "KevinGrizzard.Zipseal",
+  "publisher": "CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7",
+  "publisher_display_name": "Kevin Grizzard",
+  "display_name": "zipseal",
+  "description": "Write files and folders into AES-256 encrypted zips, optionally split into self-contained parts under a size cap.",
+  "application_id": "App",
+  "package_family_name": "KevinGrizzard.Zipseal_4kqm9gaf52bz4"
+}
