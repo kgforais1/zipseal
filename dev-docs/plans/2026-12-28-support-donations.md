@@ -67,7 +67,10 @@ that fixed HTTPS URL in the user's default browser.
   this plan, `dev-docs/releasing.md` and `CHANGELOG.dev.md` from
   `dev-docs/plans/2026-12-27-windows-store-msix.md` to the archived
   `dev-docs/plans/archive/2026-12-27-windows-store-msix.md` (with correct
-  relative prefixes).
+  relative prefixes). When either plan is moved to `plans/archive/`, its own
+  outbound relative links must be rewritten too (for example `../investigations/…`
+  becomes `../../investigations/…`, and a link to an active sibling plan becomes
+  `../<plan>.md`); verify the moved file's links before committing.
 - **Add the donation link in a later tagged release and Store update.** Store
   apps can be updated by submitting a new package version in Partner Center
   (new pyproject version, new release tag, new MSIX artifact, updated
@@ -210,8 +213,9 @@ that fixed HTTPS URL in the user's default browser.
   checks; upload its tag MSIX in a new Partner Center submission with
   updated description/privacy URL and the third-party purchase declaration;
   run WACK/test-signed check; certify/publish; record Store update acceptance
-  and declaration in `dev-docs/releasing.md`; update TODO/changelog and
-  archive this plan.
+  and declaration in `dev-docs/releasing.md`; update TODO/changelog; rewrite
+  this plan's outbound relative links for `plans/archive/` and verify them
+  before moving, then archive this plan.
 
 ## Verification commands
 
