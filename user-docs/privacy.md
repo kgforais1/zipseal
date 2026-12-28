@@ -16,7 +16,8 @@ restore fails, it warns and leaves that backup file in place. That backup may
 be the only remaining copy of the old output, so preserve it and recover the
 old output before deleting the backup. After a
 successful publication zipseal tries to delete the backups; if that cleanup
-fails, the leftover backup files are duplicates and can be removed manually.
+fails, any leftover backups are old versions and can be removed manually if
+no longer needed.
 `--self-test` (and the GUI smoke) creates and deletes test archives in the
 system temp folder.
 
