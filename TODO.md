@@ -1,6 +1,6 @@
 # TODO
 
-Last reviewed: 2026-12-26
+Last reviewed: 2026-12-28
 
 Future work only. Each item is something nobody has started or finished.
 
@@ -22,6 +22,11 @@ An item that needs more than a few lines of thought gets a plan in
 
 ## Later
 
+- Add a voluntary "Support zipseal" donation link/button to the GUI and docs
+  (GitHub Sponsors in the system browser, no digital return, no in-app
+  payments), added **after** the first Store listing via a normal Store app
+  update with the Partner Center third-party purchase declaration
+  ([plan](dev-docs/plans/2026-12-28-support-donations.md)).
 - Add the low-cost discovery items from
   [the distribution investigation](dev-docs/investigations/2026-12-26-distribution-and-signing.md):
   AppImageHub entry and AppStream metainfo, winget and Scoop manifests, the
