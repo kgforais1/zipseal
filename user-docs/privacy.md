@@ -20,9 +20,9 @@ that captured output because it can retain the password. The GUI shows the
 generated password once in a dialog. If you click Copy in that dialog (or use
 the entry's standard Copy command), the password goes on your system
 clipboard. zipseal tries to clear the clipboard when you close the password
-dialog and again 60 seconds after copying, but only if the clipboard still
-holds the password. Other apps, or your operating system's clipboard history
-or sync, may read or keep it before then.
+dialog or 60 seconds after copying, whichever comes first, but only if it
+still holds the password. Other apps, or your operating system's clipboard
+history or sync, may read or keep it before then.
 
 zipseal never logs passwords and never writes them into the archive files;
 only the encrypted archive is written to disk.
