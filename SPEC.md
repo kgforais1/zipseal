@@ -380,9 +380,9 @@ ships unsigned starting with v0.4.0; its manual acceptance is pending (see
 - With `--force`, each existing final name is first renamed to a backup
   name in the same folder. Then the new part is published. If any step fails
   before every part is published, the run removes what it published and
-  tries to restore every backup, so the previous outputs survive. A failed
-  restore prints a warning and leaves that backup file in place; remove it
-  manually.
+  tries to restore every backup. A failed restore prints a warning and leaves
+  that backup file in place for manual removal; otherwise the previous
+  outputs are restored.
 - Publishing the last part is the commit point. After it, nothing is rolled
   back. The run then deletes the backups. If a deletion fails, the run keeps
   the new outputs and any remaining backups, prints a warning naming the
