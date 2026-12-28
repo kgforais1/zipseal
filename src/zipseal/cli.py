@@ -151,7 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="replace existing outputs; they are restored if the run fails",
+        help="replace existing outputs; zipseal tries to restore them if the run fails",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="show the planned parts and write nothing"
