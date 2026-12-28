@@ -19,7 +19,7 @@ A folder is stored under its own name, so `~/data/reports` becomes
 | `--order size` | Packs largest files first, which usually needs fewer parts. |
 | `--hide-names` | Nest each part's files inside one encrypted `payload.zip`. |
 | `--manifest` | Add `MANIFEST.txt` to every part, listing which part holds each file. |
-| `--force` | Replace existing outputs. zipseal tries to restore old outputs if the run fails; a failed restore warns and leaves a backup file. |
+| `--force` | Replace existing outputs. zipseal tries to restore old outputs if the run fails; a failed restore warns and leaves a backup that may be the only copy of the old output—recover it before deleting. |
 | `--dry-run` | Show what would be written. Write nothing. |
 | `--self-test` | Run alone. Checks this installation end to end (creates, verifies and reopens a few archives in a temporary folder, then deletes them) and prints one line. |
 

@@ -12,11 +12,11 @@ and short-lived working files there, such as `.temp` files during a run.
 With `--force`, existing outputs are renamed to backup files (named like
 `.<output>.zipseal-backup-<token>`) that retain their previous permissions.
 zipseal tries to restore the backups if the run fails before publication; if a
-restore fails, it warns and leaves that backup file in place for manual
-removal. After a
+restore fails, it warns and leaves that backup file in place. That backup may
+be the only remaining copy of the old output, so preserve it and recover the
+old output before deleting the backup. After a
 successful publication zipseal tries to delete the backups; if that cleanup
-fails, the backup files remain in the output folder and must be removed
-manually.
+fails, the leftover backup files are duplicates and can be removed manually.
 `--self-test` (and the GUI smoke) creates and deletes test archives in the
 system temp folder.
 

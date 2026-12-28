@@ -93,7 +93,7 @@ anything.
 | `Compression level` | `0` to `9`. `6` is the default and `0` stores files without compressing them. |
 | `Hide names` | Nest each part's files inside one encrypted `payload.zip`, so names, sizes and dates are not readable without the password. |
 | `Follow symlinks` | Follow symlinks. Without it, they are skipped with a note in the log. |
-| `Overwrite existing files` | Replace outputs from an earlier run. zipseal tries to restore old outputs if this run fails; a failed restore warns and leaves a backup file. |
+| `Overwrite existing files` | Replace outputs from an earlier run. zipseal tries to restore old outputs if this run fails; a failed restore warns and leaves a backup that may be the only copy of the old output—recover it before deleting. |
 | `Excludes` | One glob per line, such as `*.tmp`. `.DS_Store`, files starting with `._` and `Thumbs.db` are always skipped. |
 
 With several parts, they are named `bundle-volume01-of-03.zip` and so on. Every

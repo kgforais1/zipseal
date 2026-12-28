@@ -381,8 +381,9 @@ ships unsigned starting with v0.4.0; its manual acceptance is pending (see
   name in the same folder. Then the new part is published. If any step fails
   before every part is published, the run removes what it published and
   tries to restore every backup. A failed restore prints a warning and leaves
-  that backup file in place for manual removal; otherwise the previous
-  outputs are restored.
+  that backup file in place; it may be the only remaining copy of the old
+  output, so preserve it and recover the old output before deleting the
+  backup. Otherwise the previous outputs are restored.
 - Publishing the last part is the commit point. After it, nothing is rolled
   back. The run then deletes the backups. If a deletion fails, the run keeps
   the new outputs and any remaining backups, prints a warning naming the
