@@ -511,9 +511,11 @@ assets. Then in Partner Center:
    least one screenshot of the real Windows app (1366x768 minimum PNG; four
    recommended: empty window, inputs selected, password/progress, finished
    archive). Use the GitHub Issues URL as support/website.
-2. **Privacy:** answer "no data collected" (zipseal has no network code or
-   telemetry). If Partner Center requests a privacy URL, link
-   `https://github.com/kgforais1/zipseal/blob/main/user-docs/privacy.md`.
+2. **Privacy:** always include
+   `https://github.com/kgforais1/zipseal/blob/main/user-docs/privacy.md` from
+   the start (Store policies require a privacy policy for Win32/Desktop
+   Bridge apps because they can access personal information). Answer "no
+   data collected" (zipseal has no network code or telemetry).
 3. **Encryption/export:** declare the truth: zipseal encrypts files with
    standard AES-256 (WinZip AE-2) using bundled non-proprietary Python
    libraries (`stream-zip`/`stream-unzip` with their `pycryptodome` backend).

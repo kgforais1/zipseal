@@ -6,17 +6,29 @@ Last reviewed: 2026-12-27
 connect to the network, collect usage data, send telemetry, or transmit your
 files, passwords, archive names or paths anywhere.
 
-The apps read only the inputs you choose and write only the archive files and
-temporary `.temp` files you ask them to create in the output folder you
-choose. Passwords are handled in memory or read from the source you choose.
-With `--generate-password`, the CLI prints the generated password once to
-standard error (stderr) for you to copy; if you redirect or collect stderr,
-protect that captured output because it can retain the password. The GUI
-shows the generated password once in a dialog. zipseal never logs passwords
-and never writes them into the archive files; only the encrypted archive is
-written to disk.
+The apps read the inputs you choose and check the output folder you choose
+for existing files and leftover temporary files. They write the archive files
+and short-lived working files there, such as `.temp` files during a run and,
+with `--force`, private backup copies of old outputs while publishing.
+`--self-test` (and the GUI smoke) creates and deletes test archives in the
+system temp folder.
+
+Passwords are handled in memory or read from the source you choose. With
+`--generate-password`, the CLI prints the generated password once to standard
+error (stderr) for you to copy; if you redirect or collect stderr, protect
+that captured output because it can retain the password. The GUI shows the
+generated password once in a dialog. If you click Copy in that dialog (or use
+the entry's standard Copy command), the password goes on your system
+clipboard. zipseal tries to clear the clipboard when you close the password
+dialog and again 60 seconds after copying, but only if the clipboard still
+holds the password. Other apps, or your operating system's clipboard history
+or sync, may read or keep it before then.
+
+zipseal never logs passwords and never writes them into the archive files;
+only the encrypted archive is written to disk.
 
 The Microsoft Store, PyPI, GitHub and your operating system have their own
 privacy policies when you use those services; they are not part of zipseal.
 Questions or reports can go to the project's GitHub Issues page:
-<https://github.com/kgforais1/zipseal/issues>.
+<https://github.com/kgforais1/zipseal/issues>. GitHub Issues are public, so
+please don't post passwords or private file contents there.

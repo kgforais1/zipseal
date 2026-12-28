@@ -49,10 +49,11 @@ version, the package uses the explicit Store-version mapping in Design.
   URL (GitHub Issues works). Screenshots must be at least 1366x768 PNG (at
   least one; four recommended); the Partner Center app tile/Store listing
   logo is 300x300 PNG, separate from the 50x50 package `StoreLogo.png`.
-  A privacy policy URL is required if the listing collects/transmits
-  personal data and Microsoft may still ask for one based on capabilities;
-  zipseal has no network code or telemetry, so the policy statement is short
-  but must be a public HTTPS URL if requested.
+  A privacy policy URL is required for Store listing of Win32/Desktop Bridge
+  apps (they can access personal information), so include
+  `https://github.com/kgforais1/zipseal/blob/main/user-docs/privacy.md` from
+  the start rather than waiting to be asked. zipseal has no network code or
+  telemetry, so the policy statement is short.
 - **Encryption/export declaration:** zipseal does encrypt files (AES-256,
   WinZip AE-2, using non-proprietary bundled Python libraries
   (`stream-zip`/`stream-unzip` with `pycryptodome`)).
@@ -99,9 +100,9 @@ else. Record the results (except any sign-in credentials) in
       age-rating questionnaire. Answer the encryption/export question as
       above (declare AES-256 file encryption; record the exact answer and
       classification in `releasing.md`). Answer "no data collected" for
-      privacy and use the GitHub Issues URL as support/website; if Partner
-      Center requests a privacy URL, add `user-docs/privacy.md` with a short
-      data statement and link to its public HTTPS GitHub URL.
+      privacy and use the GitHub Issues URL as support/website. Provide
+      `user-docs/privacy.md`'s public HTTPS URL in the listing from the
+      start: `https://github.com/kgforais1/zipseal/blob/main/user-docs/privacy.md`.
 - [ ] **M4. Submit the package and certify.** Download the unsigned
       `zipseal-gui-<version>-windows-x64.msix` artifact from the first
       release tag created after this packaging landed (a `workflow_dispatch`
