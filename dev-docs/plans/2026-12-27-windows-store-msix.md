@@ -234,7 +234,10 @@ else. Record the results (except any sign-in credentials) in
   the zip smoke), launch it and confirm it stays alive. Always clean up in a
   `finally`/PowerShell `try/finally`: stop the process and
   `Get-AppxPackage | Remove-AppxPackage`. If `-AllowUnsigned` is rejected,
-  fall back to: `New-SelfSignedCertificate -Subject "CN=zipseal-test" -Type
+  fall back to a separate **signed** fixture package whose manifest
+  `Publisher` matches the test certificate subject exactly and does not carry
+  the unsigned OID marker (`CN=zipseal-test`): build it with that publisher,
+  `New-SelfSignedCertificate -Subject "CN=zipseal-test" -Type
   CodeSigningCert -CertStoreLocation Cert:\CurrentUser\My`, export the
   `.cer`, import it into `Cert:\LocalMachine\TrustedPeople` (not
   TrustedRoot), sign with the SDK's `signtool.exe` (resolve from the same
