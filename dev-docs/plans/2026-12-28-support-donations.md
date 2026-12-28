@@ -63,6 +63,11 @@ that fixed HTTPS URL in the user's default browser.
   release tag used for the first Store submission must precede the Support
   link. Verify before merging chunk 1 that the initial Store package and
   listing are live/done and contain no Support link (README included).
+  When the initial M5 archives the Store plan, update its inbound links in
+  this plan, `dev-docs/releasing.md` and `CHANGELOG.dev.md` from
+  `dev-docs/plans/2026-12-27-windows-store-msix.md` to the archived
+  `dev-docs/plans/archive/2026-12-27-windows-store-msix.md` (with correct
+  relative prefixes).
 - **Add the donation link in a later tagged release and Store update.** Store
   apps can be updated by submitting a new package version in Partner Center
   (new pyproject version, new release tag, new MSIX artifact, updated
@@ -183,7 +188,9 @@ that fixed HTTPS URL in the user's default browser.
 
 - [ ] **Prerequisite gate (maintainer).** Finish initial Store M3–M5
   (donation-free listing/package accepted and live, README/listing contain no
-  Support link) before merging chunk 1 or cutting a release with it.
+  Support link) before merging chunk 1 or cutting a release with it. When M5
+  archives the Store plan, update inbound links here, in
+  `dev-docs/releasing.md` and in `CHANGELOG.dev.md` to the archive path.
 - [ ] **0. Maintainer setup (manual).** Enable GitHub Sponsors, finish
   payout/tax/2FA, verify no benefits/rewards/tiers, record the canonical URL
   and actual amount model/price range for the listing. No credentials in
@@ -192,7 +199,9 @@ that fixed HTTPS URL in the user's default browser.
   “Support zipseal on GitHub Sponsors” control and browser-error handling in
   `gui_view.py`, tests (`test_gui_view.py` + unit), `SPEC.md` §5.1,
   `user-docs/gui.md`, `user-docs/troubleshooting-app.md`, `user-docs/privacy.md`
-  (reconciled no-network wording), README/user-docs links,
+  (reconciled no-network wording), `user-docs/README.md` (privacy summary
+  distinguishes zipseal's own no-network/no-telemetry behavior from the
+  optional GitHub browser handoff), README/user-docs links,
   `.github/FUNDING.yml`, `dev-docs/releasing.md` privacy/update wording, and
   `CHANGELOG.md`/`CHANGELOG.dev.md` entries. Merge/release only after the
   prerequisite gate.
