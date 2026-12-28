@@ -1,6 +1,6 @@
 # Privacy
 
-Last reviewed: 2026-12-27
+Last reviewed: 2026-12-28
 
 `zipseal` and `zipseal-gui` run entirely on your computer. They do not
 connect to the network, collect usage data, send telemetry, or transmit your
@@ -8,8 +8,12 @@ files, passwords, archive names or paths anywhere.
 
 The apps read the inputs you choose and check the output folder you choose
 for existing files and leftover temporary files. They write the archive files
-and short-lived working files there, such as `.temp` files during a run and,
-with `--force`, private backup copies of old outputs while publishing.
+and short-lived working files there, such as `.temp` files during a run.
+With `--force`, existing outputs are renamed to backup files (named like
+`.<output>.zipseal-backup-<token>`) that retain their previous permissions.
+The backups are restored if the run fails before publication; after a
+successful publication zipseal tries to delete them. If that cleanup fails,
+the backup files remain in the output folder and must be removed manually.
 `--self-test` (and the GUI smoke) creates and deletes test archives in the
 system temp folder.
 
@@ -20,9 +24,9 @@ that captured output because it can retain the password. The GUI shows the
 generated password once in a dialog. If you click Copy in that dialog (or use
 the entry's standard Copy command), the password goes on your system
 clipboard. zipseal tries to clear the clipboard when you close the password
-dialog or 60 seconds after copying, whichever comes first, but only if it
-still holds the password. Other apps, or your operating system's clipboard
-history or sync, may read or keep it before then.
+dialog or 60 seconds after the most recent copy, whichever comes first, but
+only if it still holds the password. Other apps, or your operating system's
+clipboard history or sync, may read or keep it before then.
 
 zipseal never logs passwords and never writes them into the archive files;
 only the encrypted archive is written to disk.

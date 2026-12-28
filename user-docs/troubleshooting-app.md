@@ -1,6 +1,6 @@
 # App troubleshooting
 
-Last reviewed: 2026-12-26
+Last reviewed: 2026-12-28
 
 This page covers the frozen zipseal window: the downloaded `.dmg`, AppImage or
 `.tar.gz`. It does the same job as the `zipseal` command, so archive problems
@@ -98,9 +98,10 @@ There is no recovery and no password stored in the archive metadata. If it is
 lost, delete the archive and create it again with a new password.
 
 Copy it with the modal's **Copy** button, or select it and copy it. zipseal
-clears that clipboard entry when you close the modal and again 60 seconds after
-you copy. Other applications can read the clipboard in between, so copy it and
-move on.
+tries to clear that clipboard entry when you close the modal or 60 seconds
+after the most recent copy, whichever comes first, but only if the clipboard
+still holds the password. Other applications can read the clipboard in
+between, so copy it and move on.
 
 ## The archive will not open
 

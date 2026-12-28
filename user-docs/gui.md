@@ -1,6 +1,6 @@
 # The zipseal window
 
-Last reviewed: 2026-12-26
+Last reviewed: 2026-12-28
 
 `zipseal-gui` opens a window that does the same job as the `zipseal` command.
 The archives are the same either way, and the same rules apply. Options the
@@ -134,9 +134,10 @@ After a successful run, a window shows the generated password once. Copy it
 with the `Copy` button or with your keyboard, then close the window.
 
 Either way of copying puts the password on your clipboard, and other apps
-can read a clipboard. zipseal clears it when you close that window, and again 60 seconds
-after you copy. Other apps can still take it in between, so copy it and move
-on. The password is never written to the log area.
+can read a clipboard. zipseal tries to clear it when you close that window or
+60 seconds after the most recent copy, whichever comes first, but only if the
+clipboard still holds the password. Other apps can still take it in between,
+so copy it and move on. The password is never written to the log area.
 
 You cannot close the main window while an archive is being written. That
 keeps a generated password from being lost before it is shown.
