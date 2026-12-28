@@ -141,9 +141,9 @@ class Output:
     def publish(self, temps: list[Path], finals: list[Path]) -> None:
         """Hard-link each `.temp` file to its final name, never overwriting a file.
 
-        With --force, existing final names are first moved to private backups,
-        restored if anything fails before the last part is published, and deleted
-        after it (the commit point).
+        With --force, existing final names are first moved to backup names,
+        restored best effort if anything fails before the last part is published,
+        and deleted after it (the commit point).
         """
         backups: list[tuple[Path, Path]] = []
         published: list[Path] = []

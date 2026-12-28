@@ -407,8 +407,9 @@ class View:
         """Show the generated password once, with a copy button and a warning.
 
         This is the one place the value is ever displayed, and it is only reached
-        after every part has verified. The clipboard is cleared when the modal
-        closes and again 60 seconds after a copy, both best effort.
+        after every part has verified. A timer clears the clipboard 60 seconds
+        after the most recent copy (restarted on each copy); closing the modal
+        clears it earlier if it still holds the password, both best effort.
         """
         top = tk.Toplevel(self.root)
         top.title("zipseal: generated password")
@@ -424,8 +425,9 @@ class View:
         ).grid(row=0, column=0, columnspan=2, sticky="w", padx=8, pady=8)
         ttk.Label(
             top,
-            text="Other apps can read the clipboard. zipseal clears it when this window "
-            "closes, and 60 seconds after you copy it.",
+            text="Other apps can read the clipboard. zipseal tries to clear it when "
+            "this window closes or 60 seconds after your most recent copy, whichever "
+            "comes first, if it still holds the password.",
             wraplength=380,
         ).grid(row=1, column=0, columnspan=2, sticky="w", padx=8)
         shown = ttk.Entry(top, width=32)
