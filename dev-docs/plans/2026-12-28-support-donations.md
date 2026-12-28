@@ -11,11 +11,12 @@ Linked: `TODO.md` "Add a voluntary Support zipseal link";
 ## Goal
 
 Let people who want to support zipseal make a voluntary personal donation
-through GitHub Sponsors from a clearly optional link/button, without adding
-in-app payments, without unlocking anything, and without collecting or
-transmitting data from the app. Keep the first Microsoft Store listing
-donation-free so it is not coupled to commerce review; add the link later
-through a normal Store app update.
+through the chosen provider page — GitHub Sponsors preferred, with a PayPal
+donation link as fallback if GitHub Sponsors approval is delayed or rejected —
+from a clearly optional link/button, without adding in-app payments, without
+unlocking anything, and without collecting or transmitting data from the app.
+Keep the first Microsoft Store listing donation-free so it is not coupled to
+commerce review; add the link later through a normal Store app update.
 
 ## Policy constraints (checked 2026-12-28)
 
@@ -32,10 +33,10 @@ Microsoft Store Policies 7.20, §10.8 Financial Transactions (§10.8.2):
   purchase use in Partner Center** during submission. After installation,
   users may be directed to a browser to complete the transaction.
 - The in-product control must name the provider before handoff: label it
-  **“Support zipseal on GitHub Sponsors”** (or equivalent copy naming GitHub
-  Sponsors). The click is the user-initiated handoff; GitHub authenticates,
-  confirms and processes the payment on its own HTTPS page. The app does not
-  collect payment data.
+  **“Support zipseal on GitHub Sponsors”** or **“Support zipseal via PayPal”**
+  (or equivalent copy naming the chosen provider). The click is the
+  user-initiated handoff; the provider authenticates, confirms and processes
+  the payment on its own HTTPS page. The app does not collect payment data.
 - This is a personal support link, not a charitable fundraiser; do not call
   it a charity or imply Microsoft sponsors/fundraisers it.
 - There is no simple first-party Store "tip jar": Store consumable IAPs are
@@ -43,13 +44,24 @@ Microsoft Store Policies 7.20, §10.8 Financial Transactions (§10.8.2):
   certification rejection. Do not implement Store IAP.
 - §10.8.4 metadata: the Store description must describe the optional
   external donation accurately and the actual amount model/price range shown
-  by the configured GitHub Sponsors page (for example “user chooses the
-  amount” if there is no fixed tier), and must not imply digital goods or
-  features in return.
+  by the configured provider page (for example “user chooses the amount” if
+  there is no fixed tier), and must not imply digital goods or features in
+  return.
 
-GitHub Sponsors is the provider: GitHub hosts/authenticates/confirms the
-payment and handles card/PCI and privacy on its own site; zipseal only opens
-that fixed HTTPS URL in the user's default browser.
+**Provider choice and fallback:** GitHub Sponsors is preferred. A PayPal
+donation/payment link is an acceptable fallback if GitHub Sponsors approval
+is still pending or is rejected. The first release with a Support control
+uses exactly one provider (do not show both in v1 unless the Store
+declaration explicitly covers both): the UI label, fixed URL, privacy text,
+Store description/Partner Center declaration, and tests all name that
+provider. Switching providers later requires a new app release and Store
+update/declaration. Whichever provider is chosen must be set up for
+voluntary personal support with no benefits/rewards/tiers, and its page
+shows the amount options and confirmation; GitHub Sponsors or PayPal handles
+authentication, card/PCI compliance and its own privacy policy.
+
+The chosen provider hosts/authenticates/confirms the payment on its own site;
+zipseal only opens that fixed HTTPS URL in the user's default browser.
 
 ## Ordering with the Store plan (hard gate)
 
@@ -85,8 +97,9 @@ that fixed HTTPS URL in the user's default browser.
 ## Coordination with other plans/docs
 
 - **GUI plan (`2026-10-10-gui.md`):** the GUI stays one window with the
-  existing controls; add one subtle optional “Support zipseal on GitHub
-  Sponsors” button (footer/status row or similar non-blocking place) with no
+  existing controls; add one subtle optional button naming the chosen
+  provider (“Support zipseal on GitHub Sponsors” or “Support zipseal via
+  PayPal”) in a footer/status row or similar non-blocking place with no
   modal nag and no startup popups. No new third-party dependency;
   `webbrowser` is stdlib. Keep the GUI plan's security rules: no settings
   persistence, no password/path changes, no archive logic in the view.
@@ -97,8 +110,8 @@ that fixed HTTPS URL in the user's default browser.
 - **MSIX/Store plan (`2026-12-27-windows-store-msix.md`):** its M3/M4 steps
   remain the source for the first listing. When this plan ships, its update
   steps apply: Partner Center description mentions the optional external
-  donation via GitHub Sponsors (no digital goods/services in return, actual
-  amount model/price range), the privacy URL points to the updated policy,
+  donation via the chosen provider (GitHub Sponsors or PayPal; no digital
+  goods/services in return, actual amount model/price range), the privacy URL points to the updated policy,
   and the third-party purchase declaration checkbox/notes are selected.
   Re-run the normal WACK/test-signed MSIX check and Store acceptance for the
   update; assert the downloaded MSIX comes from a release-tag run (never a
@@ -106,46 +119,51 @@ that fixed HTTPS URL in the user's default browser.
 - **Privacy (`user-docs/privacy.md`):** rewrite the opening rather than only
   appending a sentence so there is no contradiction: zipseal itself makes no
   network requests, sends no telemetry and collects no data; clicking Support
-  asks the system browser to open the fixed GitHub Sponsors URL and the app
-  sends nothing else; GitHub handles the donation under its own privacy
-  policy. Update `user-docs/troubleshooting-app.md`'s no-network-request
+  asks the system browser to open the fixed chosen-provider URL (GitHub
+  Sponsors or PayPal) and the app sends nothing else; the provider handles
+  the donation under its own privacy policy. Update
+  `user-docs/troubleshooting-app.md`'s no-network-request
   wording the same way, and update `dev-docs/releasing.md`'s Store privacy
   answers/notes to distinguish zipseal's lack of telemetry from the optional
-  GitHub browser handoff.
+  provider browser handoff.
 - **Distribution investigation:** donation link is optional support, not a
   replacement for Store/winget/Scoop/AppImageHub distribution; no overlap
   with those TODO items.
-- Do not add a `Buy Me a Coffee`/PayPal mix or multiple providers in v1: one
-  provider (GitHub Sponsors) keeps policy/declaration simple.
+- Do not add multiple providers (for example GitHub Sponsors and PayPal
+  together) in v1: one chosen provider keeps the policy declaration and Store
+  review simple. If GitHub Sponsors approval is pending, ship the planned
+  first support release with the PayPal fallback instead, or wait for
+  approval; record the decision in the release/Store notes.
 
 ## Design
 
 ### Link and provider
 
-- Maintainer creates/enables GitHub Sponsors for the account (`kgforais1`),
-  sets payout/tax/2FA, chooses the amount model (verify the actual one-time/
-  monthly/tier/custom amount options and record them for the Store listing),
-  and verifies **no benefits/rewards/tier perks are offered** for the
-  Store-linked flow (a reward would undermine the §10.8.2 no-digital-return
-  basis). If no-benefits cannot be guaranteed, use a different configuration/
-  provider or keep the Store build donation-free. Provide one canonical HTTPS
-  sponsor URL.
+- Maintainer sets up the chosen provider: enable GitHub Sponsors for the
+  account (`kgforais1`) preferred, or configure a PayPal donation/payment
+  link as fallback if GitHub Sponsors approval is still pending or rejected.
+  Finish payout/tax/2FA, verify no benefits/rewards/tiers, and record the
+  chosen provider name, one canonical HTTPS URL, and the actual amount
+  model/price range for the Store listing. If no-benefits cannot be
+  guaranteed, use the other provider/configuration or keep the Store build
+  donation-free.
 - Commit the URL as one constant in `src/zipseal/gui.py` (for example
   `SUPPORT_URL`) so front ends/docs/tests refer to one value; never accept it
   from user input or build it from environment variables.
 - Add a `View` method in `gui_view.py` for the action (keeps Tk/browser logic
-  testable) wired to a subtle **“Support zipseal on GitHub Sponsors”** button
-  that calls `webbrowser.open(SUPPORT_URL)` only when clicked. Treat a
+  testable) wired to a subtle **“Support zipseal on GitHub Sponsors”** or
+  **“Support zipseal via PayPal”** button naming the chosen provider, that
+  calls `webbrowser.open(SUPPORT_URL)` only when clicked. Treat a
   `False` return value or any `webbrowser.Error`/exception as a user-facing
   failure: show a short generic message in the existing status/log area, no
   traceback, no retry loop, no network request in the app, no archive/password
   effect. The control is always present in normal builds (no “disabled when
   absent” state; no build-channel flag).
 - Add a short “Support zipseal” section/link to `README.md`, `user-docs/`
-  (where it fits without cluttering install instructions), and optionally
-  `.github/FUNDING.yml` (`github: [kgforais1]`) so GitHub shows Sponsor.
-  Wording: “zipseal is free; optional support via GitHub Sponsors, no
-  features unlocked.”
+  (where it fits without cluttering install instructions), and, if GitHub
+  Sponsors is the chosen provider, optionally `.github/FUNDING.yml`
+  (`github: [kgforais1]`) so GitHub shows Sponsor. Wording: “zipseal is free;
+  optional support via [chosen provider], no features unlocked.”
 
 ### Store update (later)
 
@@ -153,11 +171,11 @@ that fixed HTTPS URL in the user's default browser.
   (never a `workflow_dispatch` rehearsal artifact); assert the tag/version
   matches `pyproject.toml` before download/upload.
 - In Partner Center update the listing description/privacy URL/contact and
-  complete the third-party purchase declaration (identify GitHub Sponsors as
-  provider; user confirms on GitHub in the browser; no digital goods/services
-  in return; record the actual amount model/price range). Record the
-  declaration, answers and submission date in `dev-docs/releasing.md`'s
-  Microsoft Store section.
+  complete the third-party purchase declaration (identify the chosen provider
+  — GitHub Sponsors or PayPal — as provider; user confirms on the provider's
+  page in the browser; no digital goods/services in return; record the actual
+  amount model/price range). Record the declaration, answers and submission
+  date in `dev-docs/releasing.md`'s Microsoft Store section.
 - Re-run WACK on a test-signed copy of the updated real-identity MSIX, submit,
   certify, publish, and record the clean-VM Store update acceptance.
 - If certification rejects the external donation link, stop and decide with
@@ -174,8 +192,8 @@ that fixed HTTPS URL in the user's default browser.
   startup; a `False` return and a raised `webbrowser.Error`/exception each
   show a status/log message without traceback and leave archive controls
   untouched.
-- Unit test for `SUPPORT_URL` (fixed HTTPS GitHub Sponsors URL, no user input)
-  and the browser-failure helper in a headless test where possible.
+- Unit test for `SUPPORT_URL` (fixed HTTPS URL of the chosen provider, no
+  user input) and the browser-failure helper in a headless test where possible.
 - Verify no network code is added to `src/zipseal/` beyond the browser
   handoff (no `urllib`/`http`/socket); privacy page and troubleshooting page
   state that the app opens the external browser only on click.
@@ -184,7 +202,7 @@ that fixed HTTPS URL in the user's default browser.
   artifact, WACK, Partner Center submission).
 - Manual: click Support on macOS, Windows (Store build after update) and
   Linux/AppImage (or headless Linux browser smoke), confirm the default
-  browser opens the GitHub Sponsors page; no archive/password UI changes;
+  browser opens the chosen provider's page; no archive/password UI changes;
   donate-free flow remains unchanged.
 
 ## Chunks (each a commit, each reviewed)
@@ -195,11 +213,14 @@ that fixed HTTPS URL in the user's default browser.
   archives the Store plan, update inbound links here, in
   `dev-docs/releasing.md` and in `CHANGELOG.dev.md` to the archive path.
 - [ ] **0. Maintainer setup (manual).** Enable GitHub Sponsors, finish
-  payout/tax/2FA, verify no benefits/rewards/tiers, record the canonical URL
-  and actual amount model/price range for the listing. No credentials in
-  repo.
+  payout/tax/2FA, verify no benefits/rewards/tiers, and record the canonical
+  URL and actual amount model/price range. If GitHub Sponsors approval is
+  still pending or rejected at first support release time, configure the
+  PayPal donation-link fallback instead and record that provider choice; no
+  credentials in repo.
 - [ ] **1. Support link and UI.** Add `SUPPORT_URL` in `gui.py`, the optional
-  “Support zipseal on GitHub Sponsors” control and browser-error handling in
+  provider-named Support control (“Support zipseal on GitHub Sponsors” or
+  “Support zipseal via PayPal”) and browser-error handling in
   `gui_view.py`, tests (`test_gui_view.py` + unit), `SPEC.md` §5.1,
   `user-docs/gui.md`, `user-docs/troubleshooting-app.md`, `user-docs/privacy.md`
   (reconciled no-network wording), `user-docs/README.md` (privacy summary
