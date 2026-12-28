@@ -7,6 +7,13 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Added
 
+- Microsoft Store MSIX packaging: Partner Center identity, manifest,
+  staging, and asset rendering (`packaging/msix.py`, `packaging/windows/`), `makeappx`
+  packing with cleanup, release-workflow MSIX artifact + unsigned
+  test-identity install smoke, artifact ignore policy, and the Store runbook
+  with a privacy page ([plan](dev-docs/plans/2026-12-27-windows-store-msix.md)).
+  Store submission, clean-VM acceptance, and Windows workflow rehearsal /
+  install-smoke verification remain pending.
 - Investigated distribution, signing and promotion options: Microsoft Store
   MSIX is the recommended Windows path (free account, Store re-signing, no
   SmartScreen prompt), with AppImageHub/AppStream, winget/Scoop and metadata

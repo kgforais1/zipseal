@@ -1,6 +1,6 @@
 # Releasing zipseal-gui
 
-Last reviewed: 2026-12-26
+Last reviewed: 2026-12-27
 
 The operator's runbook for the frozen GUI apps. The design and the phase order
 are in
@@ -407,6 +407,156 @@ VM, and that acceptance is **pending** (recorded in `TODO.md`).
     needed `qemu-x86_64-static -cpu max` on the arm64 Colima host; qemu 6.2's
     default CPU model segfaulted on the newer runtime. The draft was published
     on 2026-11-24. The strict clean-VM check remains open.
+
+## Microsoft Store (MSIX)
+
+The Store route ships the same frozen `zipseal-gui` as an MSIX. The Store
+re-signs unsigned packages for free after certification; the package is not a
+public GitHub Release asset. The plan and full store requirements are in
+[`dev-docs/plans/2026-12-27-windows-store-msix.md`](plans/2026-12-27-windows-store-msix.md).
+
+### Account and identity (permanent)
+
+The maintainer registered the free Individual Microsoft Store account with
+MFA and reserved the app name `zipseal`. Account type, country and publisher
+display name cannot be changed later. The public Partner Center values live in
+`packaging/windows/store-identity.json` and are not secrets:
+
+- Identity Name: `KevinGrizzard.Zipseal`
+- Publisher: `CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7`
+- Publisher display name: `Kevin Grizzard`
+- Package family name: `KevinGrizzard.Zipseal_4kqm9gaf52bz4`
+- Display name in the package: `zipseal`
+
+Never commit account passwords, MFA codes, signing keys or certificates; the
+Store route needs none.
+
+### Store version mapping
+
+The Store rejects a major version of 0. Every Store package uses
+`(major+1).minor.patch.0`, the fourth section always `0`:
+
+| Project version | Store version |
+|---|---|
+| `0.4.0` | `1.4.0.0` |
+| `0.4.1` | `1.4.1.0` |
+| `0.5.0` | `1.5.0.0` |
+| `1.0.0` | `2.0.0.0` |
+
+Store users see the mapped version (for example `1.4.x` for tag `v0.4.x`);
+README/release notes should mention that and that Store updates lag GitHub
+releases by the few business days certification takes. Never reuse a Store
+version; a new release always needs a higher project version.
+
+### Building and downloading the MSIX
+
+`release.yml`'s `build-windows` job builds the Store package after the zip:
+
+- workflow artifact `zipseal-gui-windows-msix` ->
+  `zipseal-gui-<version>-windows-x64.msix` (unsigned; the Store re-signs it);
+- workflow artifact `zipseal-gui-windows-msix-info` ->
+  `zipseal-gui-windows-msix-info.json` with the artifact name, lowercase
+  SHA-256 and runner.
+
+Download the artifact from the workflow run for the release tag:
+
+```sh
+gh run download <run-id> -n zipseal-gui-windows-msix
+gh run download <run-id> -n zipseal-gui-windows-msix-info
+```
+
+The first Store submission must use the **first release tag created after
+this packaging landed** (not `v0.4.0`, whose tag predates MSIX). A
+`workflow_dispatch` build is for rehearsal only: before the next version bump
+it still builds the old `pyproject.toml` version with the new workflow, so do
+not submit a dispatch artifact. The MSIX stays out of `SHA256SUMS`, GitHub
+Release assets and `publish`; the zip remains the direct download.
+
+### Submitting a release
+
+Before submitting, run the Windows App Certification Kit (WACK,
+`appcert.exe`) against a **test-signed copy** of the real-identity MSIX on a
+Windows 11 VM or runner where WACK is installed; the uploaded Store package
+stays unsigned. WACK installs the package it tests, so sign the copy with a
+throwaway self-signed test certificate whose subject exactly matches the
+manifest Publisher (`CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7`):
+
+```powershell
+Copy-Item ".\zipseal-gui-<version>-windows-x64.msix" ".\zipseal-gui-test-signed.msix"
+New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=2116AE5B-9FAC-41EB-A2B5-F1C493DC6CF7" -CertStoreLocation Cert:\CurrentUser\My
+Export-Certificate -Cert Cert:\CurrentUser\My\<thumbprint> -FilePath test-signing.cer
+Import-Certificate -FilePath test-signing.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+signtool.exe sign /fd SHA256 /sha1 <thumbprint> zipseal-gui-test-signed.msix
+```
+
+Use `signtool.exe` from the Windows SDK `bin\<version>\x64`, run WACK on
+`zipseal-gui-test-signed.msix`, and remove the test certificate and signed
+copy afterwards. Record the WACK result here. Keep the original downloaded
+`.msix` unchanged and unsigned for Partner Center; never upload the
+test-signed copy.
+
+To regenerate the listing logos for upload (not committed):
+
+```sh
+uv run --python 3.13.17 --group build python packaging/icons.py --target windows
+```
+
+This writes `build/icons/msix/AppTileLogo.png` (300x300) and the package
+assets. Then in Partner Center:
+
+1. **M3 listing:** description (reuse the README; see the plan for the
+   listing copy), category Utilities/Productivity, features, price **Free**,
+   all markets, age-rating questionnaire. Upload the 300x300 app tile/logo
+   generated at `build/icons/msix/AppTileLogo.png` (never committed) and at
+   least one screenshot of the real Windows app (1366x768 minimum PNG; four
+   recommended: empty window, inputs selected, password/progress, finished
+   archive). Use the GitHub Issues URL as support/website.
+2. **Privacy:** answer "no data collected" (zipseal has no network code or
+   telemetry). If Partner Center requests a privacy URL, link
+   `https://github.com/kgforais1/zipseal/blob/main/user-docs/privacy.md`.
+3. **Encryption/export:** declare the truth: zipseal encrypts files with
+   standard AES-256 (WinZip AE-2) using bundled non-proprietary Python
+   libraries (`stream-zip`/`stream-unzip` with their `pycryptodome` backend).
+   Record the exact Partner Center answer and any self-classified
+   ECCN below; do not claim exemption.
+4. **M4 submit:** upload the tagged `zipseal-gui-<version>-windows-x64.msix`,
+   then open **Submission options -> Restricted capabilities**, declare
+   `runFullTrust` and justify it: "zipseal is a full-trust Win32 desktop
+   archive utility packaged as MSIX. Users choose input files/folders and an
+   output folder through native dialogs; the app only reads/writes those
+   chosen paths and bundles its Python/Tk runtime with PyInstaller. It has no
+   network code or telemetry." Put the same in notes for certification.
+   Submit; fix any certification/listing feedback and resubmit. Once
+   certified, publish the listing.
+5. **M5 acceptance (clean Windows 11 VM):** install from the Store listing
+   (not from the GitHub zip), confirm no SmartScreen warning, launch, create
+   an archive with a generated password, open it in 7-Zip, and confirm the
+   files. Record the date, Windows build, Store version and Store link under
+   "Store acceptance" below; then update `README.md`, `user-docs/gui.md`,
+   `user-docs/troubleshooting-app.md`, `CHANGELOG.md`, delete the `TODO.md`
+   item and archive the plan.
+
+Updates: bump `pyproject.toml` and cut a new release tag as in "Tag to
+release"; the new workflow builds a new MSIX artifact; upload it in a new
+Partner Center submission. The Store delivers the update after certification.
+Store publication is manual for now; the Store submission API could automate
+it later without changing packaging.
+
+### Store acceptance
+
+Record each vX.Y.Z Store publication: date, Windows 11 build, Store version
+(from the mapped version), Store link, and M5 result. Pending entries:
+
+- **v0.5.0+ (first Store release):** not submitted yet. Pending account
+  verification completion, tagged release artifact, WACK, certification and
+  M5 clean-VM acceptance.
+
+### Encryption/export answer record
+
+- Partner Center answer: pending first submission. App uses standard
+  non-proprietary AES-256 file encryption via bundled Python libraries
+  (`stream-zip`/`stream-unzip` with `pycryptodome`). Record the exact
+  answer and any BIS/ECCN self-classification here at submission.
 
 ## Runner images
 
