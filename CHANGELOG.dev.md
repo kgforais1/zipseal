@@ -12,8 +12,9 @@ edits and refactors. User-visible changes go in [`CHANGELOG.md`](CHANGELOG.md).
   packing with cleanup, release-workflow MSIX artifact + unsigned
   test-identity install smoke, artifact ignore policy, and the Store runbook
   with a privacy page ([plan](dev-docs/plans/2026-12-27-windows-store-msix.md)).
-  Store submission, clean-VM acceptance, and Windows workflow rehearsal /
-  install-smoke verification remain pending.
+  The Windows workflow rehearsal (run 52223483071) verified the MSIX build and
+  test-identity install smoke; Store submission and clean-VM acceptance remain
+  pending.
 - Investigated distribution, signing and promotion options: Microsoft Store
   MSIX is the recommended Windows path (free account, Store re-signing, no
   SmartScreen prompt), with AppImageHub/AppStream, winget/Scoop and metadata

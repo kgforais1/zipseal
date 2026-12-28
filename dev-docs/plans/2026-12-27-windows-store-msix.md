@@ -356,7 +356,7 @@ else. Record the results (except any sign-in credentials) in
       availability on the runner is still unverified, so WACK stays a manual
       M4 step (with a test-signed copy per the runbook) and this box stays
       unticked until that sub-item is recorded.
-- [ ] **3. Release workflow MSIX artifact and install smoke.** Extend
+- [x] **3. Release workflow MSIX artifact and install smoke.** Extend
       `build-windows` to build the real MSIX with the M2 identity, upload
       `zipseal-gui-windows-msix` and the separate
       `zipseal-gui-windows-msix-info.json`, and run the unsigned install/
@@ -364,9 +364,11 @@ else. Record the results (except any sign-in credentials) in
       tests (no separate tests needed; `tests/test_packaging_msix.py` covers
       the units and the workflow is validated by CI); run a
       `workflow_dispatch` rehearsal on `main` to verify both artifact and
-      smoke. The workflow code is in place; this box stays unticked until the
-      rehearsal (or a tag) proves the MSIX build and install smoke on
-      `windows-2025`.
+      smoke. Verified by run 52223483071: `build-windows` built the 0.4.0
+      rehearsal MSIX and passed the install/self-test/gui-smoke/launch smoke
+      on `windows-2025`; the run's `build-macos` job was cancelled for runner
+      capacity (unrelated to Windows). The 0.4.0 artifact is rehearsal-only;
+      submit only the next release tag's MSIX.
 - [x] **4. Runbook and listing copy.** Add the Microsoft Store section,
       version mapping, Restricted capabilities/encryption/WACK instructions
       and M5 template to `dev-docs/releasing.md`; put the Store

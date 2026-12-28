@@ -613,3 +613,15 @@ The first green rehearsal ran 2026-11-19 (run 44590496069) on `main` at
 `8f9a814`: `check-hooks`, `check-test`, `check-audit` and `build-macos`
 passed, and `sign-macos`/`publish` were skipped as designed. The macOS
 `build.py` preflight ran on the headless runner.
+
+The Store/MSIX rehearsal ran 2026-12-27 (run 52223483071; started
+2026-12-28 04:20 UTC and rerun after the macOS runner was never acquired).
+Every check job (hooks, audit, tests including macOS), `build-linux`, and
+`build-windows` passed. `build-windows` built `zipseal-gui-0.4.0-windows-x64.msix`
+(sha256 `0c1f7b75dd725ccb2e75c65c75177b6490238df408c20e18d177efa3e4efb793`)
+and passed `Smoke the test-identity MSIX`: `Add-AppxPackage -AllowUnsigned`,
+the packaged `--self-test`, `--gui-smoke`, launch check, and cleanup. The
+`build-macos` job was cancelled because its runner was never acquired, so
+`sign-macos` and `publish` were skipped and the run is red only for that
+infrastructure cancellation. The 0.4.0 MSIX is a rehearsal artifact and must
+not be submitted; the first Store submission requires the next release tag.
