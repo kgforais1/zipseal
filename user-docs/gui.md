@@ -1,6 +1,6 @@
 # The zipseal window
 
-Last reviewed: 2026-12-26
+Last reviewed: 2026-12-28
 
 `zipseal-gui` opens a window that does the same job as the `zipseal` command.
 The archives are the same either way, and the same rules apply. Options the
@@ -93,7 +93,7 @@ anything.
 | `Compression level` | `0` to `9`. `6` is the default and `0` stores files without compressing them. |
 | `Hide names` | Nest each part's files inside one encrypted `payload.zip`, so names, sizes and dates are not readable without the password. |
 | `Follow symlinks` | Follow symlinks. Without it, they are skipped with a note in the log. |
-| `Overwrite existing files` | Replace outputs from an earlier run. Old outputs are restored if this run fails. |
+| `Overwrite existing files` | Replace outputs from an earlier run. zipseal tries to restore old outputs if this run fails; a failed restore warns and leaves a backup that may be the only copy of the old output—recover it before deleting. |
 | `Excludes` | One glob per line, such as `*.tmp`. `.DS_Store`, files starting with `._` and `Thumbs.db` are always skipped. |
 
 With several parts, they are named `bundle-volume01-of-03.zip` and so on. Every
@@ -134,9 +134,10 @@ After a successful run, a window shows the generated password once. Copy it
 with the `Copy` button or with your keyboard, then close the window.
 
 Either way of copying puts the password on your clipboard, and other apps
-can read a clipboard. zipseal clears it when you close that window, and again 60 seconds
-after you copy. Other apps can still take it in between, so copy it and move
-on. The password is never written to the log area.
+can read a clipboard. zipseal tries to clear it when you close that window or
+60 seconds after the most recent copy, whichever comes first, but only if the
+clipboard still holds the password. Other apps can still take it in between,
+so copy it and move on. The password is never written to the log area.
 
 You cannot close the main window while an archive is being written. That
 keeps a generated password from being lost before it is shown.

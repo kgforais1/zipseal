@@ -3,7 +3,7 @@
 Status: implemented; v0.4.0 released 2026-12-26 (macOS, Linux and Windows);
 the CLI is published on PyPI. The Windows app ships as an unsigned zip.
 Drafted 2026-10-07.
-Last reviewed: 2026-12-26
+Last reviewed: 2026-12-28
 
 `zipseal` is a CLI that takes files and folders and writes them into one
 password-protected zip, or into several zips that each stay under a size cap.
@@ -187,9 +187,11 @@ reaches the log area.
   nowhere else, and the controller drops it when a run fails.
 - It is shown only in a modal, after every part has verified, with a `Copy`
   button and a warning that other apps can read the clipboard.
-- Clearing the clipboard is best effort: on modal close, 60 seconds after a
-  copy, and when the window closes. Each clear compares `clipboard_get()`
-  inside a `TclError` guard and clears only what it still holds.
+- Clearing the clipboard is best effort: a timer clears it 60 seconds after
+  the most recent copy (restarted on each copy), or the modal closing clears
+  it earlier, whichever comes first, and the root closing clears what remains.
+  Each clear compares `clipboard_get()` inside a `TclError` guard and clears
+  only if it still holds the password.
 - Both password fields are cleared after every run, successful or not.
 - Nothing is persisted: no settings, no history, no recent files.
 - Error dialogs show `ZipsealError` messages only. An unexpected exception
@@ -375,10 +377,13 @@ ships unsigned starting with v0.4.0; its manual acceptance is pending (see
   exists, and then the `.temp` file is removed. A file that appears at a final
   name during the run is therefore never overwritten. If the filesystem does
   not support hard links, the run fails with exit 3 before writing.
-- With `--force`, each existing final name is first renamed to a private
-  backup name in the same folder. Then the new part is published. If any
-  step fails before every part is published, the run removes what it
-  published and restores every backup, so the previous outputs survive.
+- With `--force`, each existing final name is first renamed to a backup
+  name in the same folder. Then the new part is published. If any step fails
+  before every part is published, the run removes what it published and
+  tries to restore every backup. A failed restore prints a warning and leaves
+  that backup file in place; it may be the only remaining copy of the old
+  output, so preserve it and recover the old output before deleting the
+  backup. Otherwise the previous outputs are restored.
 - Publishing the last part is the commit point. After it, nothing is rolled
   back. The run then deletes the backups. If a deletion fails, the run keeps
   the new outputs and any remaining backups, prints a warning naming the

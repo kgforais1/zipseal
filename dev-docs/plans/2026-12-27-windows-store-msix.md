@@ -49,10 +49,11 @@ version, the package uses the explicit Store-version mapping in Design.
   URL (GitHub Issues works). Screenshots must be at least 1366x768 PNG (at
   least one; four recommended); the Partner Center app tile/Store listing
   logo is 300x300 PNG, separate from the 50x50 package `StoreLogo.png`.
-  A privacy policy URL is required if the listing collects/transmits
-  personal data and Microsoft may still ask for one based on capabilities;
-  zipseal has no network code or telemetry, so the policy statement is short
-  but must be a public HTTPS URL if requested.
+  A privacy policy URL is required for Store listing of Win32/Desktop Bridge
+  apps (they can access personal information), so include
+  `https://github.com/kgforais1/zipseal/blob/main/user-docs/privacy.md` from
+  the start rather than waiting to be asked. zipseal has no network code or
+  telemetry, so the policy statement is short.
 - **Encryption/export declaration:** zipseal does encrypt files (AES-256,
   WinZip AE-2, using non-proprietary bundled Python libraries
   (`stream-zip`/`stream-unzip` with `pycryptodome`)).
@@ -99,9 +100,9 @@ else. Record the results (except any sign-in credentials) in
       age-rating questionnaire. Answer the encryption/export question as
       above (declare AES-256 file encryption; record the exact answer and
       classification in `releasing.md`). Answer "no data collected" for
-      privacy and use the GitHub Issues URL as support/website; if Partner
-      Center requests a privacy URL, add `user-docs/privacy.md` with a short
-      data statement and link to its public HTTPS GitHub URL.
+      privacy and use the GitHub Issues URL as support/website. Provide
+      `user-docs/privacy.md`'s public HTTPS URL in the listing from the
+      start: `https://github.com/kgforais1/zipseal/blob/main/user-docs/privacy.md`.
 - [ ] **M4. Submit the package and certify.** Download the unsigned
       `zipseal-gui-<version>-windows-x64.msix` artifact from the first
       release tag created after this packaging landed (a `workflow_dispatch`
@@ -355,7 +356,7 @@ else. Record the results (except any sign-in credentials) in
       availability on the runner is still unverified, so WACK stays a manual
       M4 step (with a test-signed copy per the runbook) and this box stays
       unticked until that sub-item is recorded.
-- [ ] **3. Release workflow MSIX artifact and install smoke.** Extend
+- [x] **3. Release workflow MSIX artifact and install smoke.** Extend
       `build-windows` to build the real MSIX with the M2 identity, upload
       `zipseal-gui-windows-msix` and the separate
       `zipseal-gui-windows-msix-info.json`, and run the unsigned install/
@@ -363,9 +364,11 @@ else. Record the results (except any sign-in credentials) in
       tests (no separate tests needed; `tests/test_packaging_msix.py` covers
       the units and the workflow is validated by CI); run a
       `workflow_dispatch` rehearsal on `main` to verify both artifact and
-      smoke. The workflow code is in place; this box stays unticked until the
-      rehearsal (or a tag) proves the MSIX build and install smoke on
-      `windows-2025`.
+      smoke. Verified by run 52223483071: `build-windows` built the 0.4.0
+      rehearsal MSIX and passed the install/self-test/gui-smoke/launch smoke
+      on `windows-2025`; the run's `build-macos` job was cancelled for runner
+      capacity (unrelated to Windows). The 0.4.0 artifact is rehearsal-only;
+      submit only the next release tag's MSIX.
 - [x] **4. Runbook and listing copy.** Add the Microsoft Store section,
       version mapping, Restricted capabilities/encryption/WACK instructions
       and M5 template to `dev-docs/releasing.md`; put the Store

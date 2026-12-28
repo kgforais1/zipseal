@@ -8,7 +8,7 @@
 ![AES-256](https://img.shields.io/badge/encryption-AES--256-2E7D32)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/kgforais1/zipseal/blob/main/LICENSE)
 
-Last reviewed: 2026-12-26
+Last reviewed: 2026-12-28
 
 `zipseal` writes files and folders into AES-256 encrypted zips. It can split
 the output into parts that each stay under a size cap, such as an email
@@ -33,7 +33,9 @@ AES-256 parts: send part 2 alone and it still opens.
   final name. A failed run removes what it wrote, and warns about any file it
   could not remove.
 - Existing files are never overwritten unless you pass `--force`, and even
-  then the old ones are restored if the run fails.
+  then zipseal tries to restore the old ones if the run fails; a failed
+  restore warns and leaves a backup file that may be the only copy of the old
+  output, so recover the old output before deleting it.
 - The password never goes on the command line. It comes from a prompt, an
   environment variable, a file, or `--generate-password`.
 - Opens in Finder (macOS 11+), 7-Zip, Keka and `bsdtar`.
