@@ -225,8 +225,9 @@ zipseal only opens that fixed HTTPS URL in the user's default browser.
   `user-docs/gui.md`, `user-docs/troubleshooting-app.md`, `user-docs/privacy.md`
   (reconciled no-network wording), `user-docs/README.md` (privacy summary
   distinguishes zipseal's own no-network/no-telemetry behavior from the
-  optional GitHub browser handoff), README/user-docs links,
-  `.github/FUNDING.yml`, `dev-docs/releasing.md` privacy/update wording, and
+  optional browser handoff to the selected provider — GitHub Sponsors or
+  PayPal), README/user-docs links, `.github/FUNDING.yml` only if GitHub
+  Sponsors is selected, `dev-docs/releasing.md` privacy/update wording, and
   `CHANGELOG.md`/`CHANGELOG.dev.md` entries. Merge/release only after the
   prerequisite gate.
 - [ ] **2. Release and Store update.** Cut the first release after the
